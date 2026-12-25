@@ -138,13 +138,13 @@ function TripFlows({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,o
  const flexResume=fx.flexibleResume(newTrip?.resume);
  if(newTrip&&source.generalPreview&&!newTrip.initial&&!newTrip.resume){
   const initial={...nt.initialForm(),...require('./general-entry.cjs').entry(newTrip.destination)};
-  return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source)} onAnswer={()=>setNewTrip({initial:nt.initialForm()})} initial={initial}
+  return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source,setNewTrip)} initial={initial}
    onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
  }
  if(newTrip&&(!source.operatorPilot||source.calibrationLabel)&&!newTrip.initial&&(!newTrip.resume||flexResume))return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart initialStage={newTrip.stage} initialDestination={newTrip.destination??''} initialRequest={newTrip.request} account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}
   fixture={fixture} onSaved={onFlexibleSaved} resume={flexResume} onAttempt={pending.remember}/></ScreenBoundary>;
  // A render error here shows a message instead of closing the app (#21); the saved request stays.
- if(newTrip)return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source)} onAnswer={()=>setNewTrip({initial:nt.initialForm()})} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
+ if(newTrip)return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source,setNewTrip)} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
  const start=offline||source.calibrationReadOnly||source.calibrationRepair?null:()=>setNewTrip(source.operatorPilot&&pending.record?{resume:pending.record}:{});
  // A new trip still being built when the app closed (#320); reading it back needs the server.
  const resume=pending.record&&!offline?{...(source.operatorPilot?pilotReminder(pending.record):nt.pendingView(pending.record)),onResume:()=>setNewTrip({resume:pending.record}),onDismiss:source.operatorPilot?null:()=>pending.remember(null)}:null;
@@ -178,8 +178,9 @@ function requestFor(program,source,onChanged){
  if(!brm.activityBooking(program.requests,item?.activityId))return null;
  return <BookingRequestBlock key={item.id} list={program.requests} activityId={item.activityId} item={item} day={day} api={bookingApi(source,program.tripId)} onChanged={onChanged}/>;
 }
-function newTripApi(source){
+function newTripApi(source,setNewTrip){
  return {
+  openAnswer:()=>setNewTrip({initial:nt.initialForm()}),
   generalPreview:Platform.OS==='web'?source.generalPreview:undefined,
   acceptWholeJob:Platform.OS==='web'?source.acceptWholeJob:undefined,
   travelerCase:source.travelerCase,calibrationReadOnly:source.calibrationReadOnly,calibrationLabel:source.calibrationLabel,chargeNotice:source.chargeNotice,
