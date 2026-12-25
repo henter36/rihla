@@ -36,7 +36,7 @@ test('only reviewed catalog metadata authorizes an unexpired photo, never a clai
  for(const change of [{visitId:'x'},{dayId:'x'},{itemId:'v'},{identityVerified:false}]){
   assert.equal(photo([{...media,...change}]),null);
  }
- for(const change of [{delivery:'other'},{referrerPolicy:null},{attribution:''},{url:'javascript:void(0)'},{validUntil:'2026-12-23'}]){
+ for(const change of [{delivery:'other'},{referrerPolicy:null},{attribution:''},{url:'http://example.invalid/insecure'},{validUntil:'invalid'},{validUntil:'2026-12-23'}]){
   assert.equal(photo([{...media,displayImages:[{...image,...change}]}]),null);
  }
 });

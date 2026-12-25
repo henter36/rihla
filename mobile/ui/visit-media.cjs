@@ -4,7 +4,9 @@ const item=/^(venue|session):[a-f0-9]{64}$/;
 const nonempty=value=>typeof value==='string'&&value.trim()!=='';
 function approved(image,now){
  if(!image||image.delivery!=='remote_only'||image.referrerPolicy!=='no-referrer')return false;
- if(!nonempty(image.attribution)||!nonempty(image.licenseLabel)||!(Date.parse(image.validUntil)>now))return false;
+ if(!nonempty(image.attribution)||!nonempty(image.licenseLabel))return false;
+ const expires=Date.parse(image.validUntil);
+ if(!Number.isFinite(expires)||expires<=now)return false;
  try{
   const url=new URL(image.url);
   return url.protocol==='https:'&&!url.username&&!url.password&&!url.search&&!url.hash;
