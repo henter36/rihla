@@ -958,3 +958,36 @@ test('flexible date reference is trusted UTC request date; past proposal remains
  assert.throws(()=>buildGeneralCalibrationPreview({...input,requestId,requestReferenceDate:'2020-01-01'},
   {model:'synthetic-only',runId,createdAt:Date.parse('2027-06-04')}),/REFERENCE_WHOLE_INPUT_INVALID/);
 });
+
+test('V4 travel choices prompt requests suitable flight alternatives and lodging without manufacturing missing facts; historical tasks remain readable',()=>{
+ const {v}=flexibleDateFixture(),city=v.days[0].city,origin='مدينة انطلاق اختبارية';
+ const input={destination:city,origin,travelerScenario:{returnCity:origin}};
+ const s=snapshot(input),previous=referenceGeneralTaskDefinition({flexibleDates:true,legacyTravelOptions:true});
+ assert.match(s.requestBody.instructions,/بديل آخر بالطيران نفسه/);
+ assert.match(s.requestBody.instructions,/lodging\.options/);
+ assert.match(s.requestBody.instructions,/null عند غياب المعلومات/);
+ assert.notEqual(s.taskIdentity.fingerprint,previous.fingerprint);
+ assert.deepEqual(s.requestBody.text.format,previous.format);
+ const endpoint={city:origin,country:null,zone:'Asia/Riyadh'},stopId=v.journey.stops[0].id;
+ const outbound=segment('flight-out','outbound','origin',stopId,null,null,null);
+ outbound.alternatives=[{mode:'flight',durationMinutes:120,duration:unknown,cost:null,costEvidence:unknown,note:'خيار اصطناعي آخر'},
+  {mode:'rail',durationMinutes:null,duration:unknown,cost:null,costEvidence:unknown,note:null}];
+ v.journey.origin=endpoint;v.journey.returnCity=structuredClone(endpoint);
+ v.journey.outbound.segment=outbound;
+ v.journey.return.segment=segment('flight-return','return',stopId,'return_city',null,null,null);
+ const evidence={basis:'source_reported',citations:[{url:'https://example.invalid/synthetic-hotel',quote:'اختبار: سعر الليلة'}]};
+ v.journey.lodging=[{id:'stay',stopId,nights:v.days.slice(0,2).map(d=>d.date),chosenOptionId:null,
+  options:[{id:'a',name:'خيار مبيت اختبار 1',area:null,address:null,identity:unknown,location:unknown,
+   pricePerNight:{amount:100,currency:'SAR',unit:'room'},priceEvidence:evidence},
+  {id:'b',name:'خيار مبيت اختبار 2',area:null,address:null,identity:unknown,location:unknown,pricePerNight:null,priceEvidence:unknown}]}];
+ v.journey.dayBindings.slice(0,2).forEach(b=>{b.lodgingGroupId='stay'});
+ const raw=wrap(v),checked=review(s,raw);
+ assert.equal(checked.canSaveDraft,true);assert.deepEqual(checked.claims,v);
+ const old={...s,taskIdentity:{...s.taskIdentity,fingerprint:previous.fingerprint}};
+ assert.deepEqual(review(old,raw),checked);
+ const {dateProposal,...datedValue}=v;
+ const dated=snapshot({...input,startDate:dateProposal.startDate,endDate:dateProposal.endDate});
+ const priorDated=referenceGeneralTaskDefinition({legacyTravelOptions:true});
+ assert.deepEqual(review({...dated,taskIdentity:{...dated.taskIdentity,fingerprint:priorDated.fingerprint}},wrap(datedValue)),
+  review(dated,wrap(datedValue)));
+});
