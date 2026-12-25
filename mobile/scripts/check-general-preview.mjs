@@ -32,7 +32,7 @@ function controls(page){
 }
 async function firstStep(page,input){
  const {click,fill,date}=controls(page);
- await fill('إلى أين؟',input.destination);
+ if(input.destination)await fill('إلى أين؟',input.destination);
  await click('ابدأ');
  await click('تحديد التواريخ (اختياري)');
  await date(input.startDate);
@@ -152,7 +152,7 @@ async function verifyApproval(page,web,edit,requestId,lost,writes){
 }
 async function verifyRoute(page,label,input,journey){
  const stops=journey.stops.map(stop=>stop.city);
- const expectedCities={excursion:['مدريد','طليطلة'],bases:['سيول','سوون','بوسان','أولسان'],
+ const expectedCities={description:['زيورخ'],excursion:['مدريد','طليطلة'],bases:['سيول','سوون','بوسان','أولسان'],
   'CAL-11':['روما','فلورنسا','البندقية'],'CAL-12':['زيورخ','إنترلاكن','لوسيرن'],
   'CAL-14':['القاهرة','الأقصر'],'CAL-16':['سيول','بوسان']};
  assert.deepEqual(stops,expectedCities[label]??[input.destination]);
@@ -412,7 +412,10 @@ async function periodProbe(browser,description){
  }finally{await page.close();await web.close()}
 }
 if(ownerLauncher)await launcherProof();
-const cases=[...(process.argv.includes('--missing-leg')?[{...free,label:'gap'}]:[]),...(process.argv.includes('--multiple-bases')?[bases]:[]),excursion,free,...examples];
+const descriptionOnly={label:'description',input:{travelers:{adults:2,children:0},
+ planning:{zone:'Europe/Zurich'},startDate:'2027-04-11',endDate:'2027-04-14',
+ travelerScenario:{preferences:'رحلة عائلية\nأفضل المشي قرب البحيرة'}}};
+const cases=[...(process.argv.includes('--period-probe')?[descriptionOnly]:[]),...(process.argv.includes('--missing-leg')?[{...free,label:'gap'}]:[]),...(process.argv.includes('--multiple-bases')?[bases]:[]),excursion,free,...examples];
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
 try{
  let failed=0,blocked=0;
