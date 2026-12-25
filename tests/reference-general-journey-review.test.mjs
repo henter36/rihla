@@ -692,3 +692,57 @@ test('HTTP away-only draft saves and reopens partial calendar, protects fixed ap
  await host.close();host=open({...options,reopen:true,syntheticResponses:{}});base=await host.listen();
  assert.deepEqual(await call(path),after);assert.deepEqual(await call('/rehearsal/run',command),done);
 });
+
+function oneWayDayFixture(){
+ const zone='Asia/Seoul',date='2027-05-02',input={destination:'مدينتان',startDate:'2027-05-01',endDate:'2027-05-03',
+  travelers:{adults:2,children:0},planning:{zone},fixedAppointments:[{date,title:'موعد محمي',place:'مكان الموعد',start:960,duration:30}]};
+ const stops=[stop('old','مدينة أولى',zone,input.startDate,date),stop('new','مدينة ثانية',zone,date,input.endDate)];
+ const fixed=input.fixedAppointments[0],d=day('move-day',date,stops[1].city,zone,
+  [visit('fixed',fixed.title,fixed.place,fixed.start,fixed.duration,'user-fixed-1')]);
+ const stamp=time=>date+'T'+time+':00+09:00';
+ const timed=(id,from,to,p,a,duration)=>({...localLeg(id,from,to,duration),departAt:stamp(p),arriveAt:stamp(a)});
+ d.legs=[timed('pre','start','rail:from','09:15','09:45',30),
+  timed('after','rail:to','new-hotel','14:55','15:10',15),
+  timed('hotel-visit','new-hotel','fixed','15:30','15:45',15),
+  timed('final','fixed','end','16:30','16:45',15)];
+ const move={...segment('rail','intercity','old','new',stamp('10:00'),stamp('12:40'),160),
+  mode:'rail',fromPlace:place('محطة الانطلاق'),toPlace:place('محطة الوصول')};
+ const hotel={...place('فندق المدينة الثانية'),id:'new-hotel',area:null,pricePerNight:null,priceEvidence:unknown};
+ const days=[day('first',input.startDate,stops[0].city,zone),d,day('last',input.endDate,stops[1].city,zone)];
+ const v=result(days,stops,{intercity:[move],lodging:[{id:'new-lodging',stopId:'new',nights:[date],chosenOptionId:hotel.id,options:[hotel]}]});
+ v.journey.dayBindings[1].lodgingGroupId='new-lodging';
+ return {s:snapshot(input),v};
+}
+test('one-way day validates explicit connectors on each side of a main segment without rewriting the plan',()=>{
+ const {s,v}=oneWayDayFixture(),raw=wrap(v),a=review(s,raw);
+ assert.equal(a.canSave,true,JSON.stringify({issues:a.issues,pending:a.pending,ends:a.normalizedLegEndpoints}));
+ assert.deepEqual(a.claims,v);assert.deepEqual(a.normalizedLegEndpoints.filter(row=>row.dayId==='move-day'),[
+  {dayId:'move-day',legId:'pre',fromId:'move-day:start',toId:'rail:from'},
+  {dayId:'move-day',legId:'after',fromId:'rail:to',toId:'new-hotel'},
+  {dayId:'move-day',legId:'hotel-visit',fromId:'new-hotel',toId:'fixed'},
+  {dayId:'move-day',legId:'final',fromId:'fixed',toId:'move-day:end'}]);
+ const missing=structuredClone(v);missing.days[1].legs.pop();
+ const b=review(s,wrap(missing));
+ assert.equal(b.canSave,false);
+ assert.ok(b.pending.some(x=>x.dayId==='move-day'&&x.code==='LEG_MISSING'));
+ assert.deepEqual(b.claims,missing);
+});
+test('one-way day does not excuse collisions, wrong references, a changed fixed appointment or missing timing',()=>{
+ const {s,v}=oneWayDayFixture();
+ for(const mutate of [
+  b=>{b.days[1].legs[0].toId='rail:to'},
+  b=>{b.days[1].legs[1].fromId='rail:from'},
+  b=>{b.days[1].legs[0].arriveAt='2027-05-02T10:15:00+09:00';b.days[1].legs[0].durationMinutes=60},
+  b=>{b.days[1].legs[1].departAt='2027-05-02T12:30:00+09:00';b.days[1].legs[1].arriveAt='2027-05-02T12:45:00+09:00'},
+  b=>{b.days[1].visits[0].start=650},
+  b=>{b.days[1].visits[0].start++},
+  b=>{b.journey.intercity[0].arriveAt=null},
+  b=>{b.journey.intercity[0].fromStopId='new'},
+  b=>{b.days[2].legs.push(localLeg('reuse','rail:to','end'))},
+  b=>{b.days[1].legs.reverse()},
+  b=>{b.days[1].legs[2].fromId='other-hotel'}
+ ]){
+  const bad=structuredClone(v);mutate(bad);
+  assert.equal(review(s,wrap(bad)).canSave,false,mutate.toString());
+ }
+});
