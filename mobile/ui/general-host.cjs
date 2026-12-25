@@ -56,6 +56,7 @@ async function openGeneralWebSource(host){
   if(!match.id||match.revision!==draft.trip.revision+1)return null;
   const model=await get('/trips/'+encodeURIComponent(match.id)+'/model');
   if(model.requestId!==requestId||model.id!==match.id||model.revision!==match.revision||!sameJson(model.journey,draft.journey))return null;
+  if(draft.decision&&model.decision?.stage!=='draft')return null;
   return {id:match.id,revision:model.revision};
  }
  const operator=session.mode==='operator'&&!session.testOnly;

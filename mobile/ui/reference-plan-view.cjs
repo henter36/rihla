@@ -249,6 +249,10 @@ const {generalJourney,wholePlan,daySequence,legDay,legWindow,excursionLabel,comp
 function fromDraft(draft) {
   const plan = wholePlan(draft);
   if (plan && draft.status === 'itinerary_draft' && draft.bookingExecuted === false && Number.isInteger(draft.trip?.revision)) {
+    if(generalJourney(draft.journey)&&Object.hasOwn(draft,'canSaveDraft')){
+      const canSave=draft.canSaveDraft===true&&draft.decision?.canSaveDraft===true;
+      return {plan,journey:draft.journey,revision:draft.trip.revision,draftOnly:true,canSave};
+    }
     return {plan,journey:draft.journey,revision:draft.trip.revision,canSave:draft.canApprove === true};
   }
   if (!isReference(draft?.referencePlan) || !Number.isInteger(draft.trip?.revision)) return null;

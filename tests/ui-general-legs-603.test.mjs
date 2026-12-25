@@ -65,3 +65,36 @@ test('general legs retain supplied order across transfer anchors and incomplete 
  day.legs=[];
  assert.deepEqual(order(),['v']);
 });
+
+import {readiness,concerns,promote,canPromote} from '../mobile/ui/general-readiness.cjs';
+const allowed={canSaveDraft:true,canApprove:true,approvalBlockers:[],draftBlockers:[]};
+test('V4 separates unresolved transfer, unsafe identity, and legacy review',()=>{
+ const item={code:'LEG_MISSING',dayId:'d'};
+ const decision=readiness({...allowed,canApprove:false,approvalBlockers:[item]},'preview');
+ const source={...draft(),decision,canSaveDraft:true,canApprove:false};
+ const view=fromDraft(source);
+ assert.equal(view.canSave,true);
+ assert.equal(view.draftOnly,true);
+ assert.match(concerns(decision,view.plan.days)[0],/14 مارس 2027 · انتقال ناقص/);
+ assert.equal(canPromote({...source,revision:2}),false);
+ const conflict={code:'GENERAL_ID_CONFLICT'};
+ const blocked=readiness({...allowed,draftBlockers:[conflict],approvalBlockers:[conflict]},'preview');
+ assert.equal(fromDraft({...source,decision:blocked}).canSave,false);
+ assert.equal(readiness({canSave:true},'preview'),null);
+ assert.equal(fromDraft(draft()).draftOnly,undefined);
+ assert.equal(readiness({canSaveDraft:true},'preview').canSaveDraft,false);
+});
+test('approval of a saved revision survives lost receipt by one read, never retries the write',async()=>{
+ const model={...draft(),id:'trip',requestId:'request',revision:3,decision:readiness(allowed,'draft')};
+ const next={...model,revision:4,decision:readiness(allowed,'conditional')};
+ const calls=[];
+ const api={post:async(path,body)=>{calls.push([path,body]);throw Object.assign(new Error('lost'),{unverifiedReceipt:true})},
+  get:async path=>{calls.push(path);return next}};
+ assert.equal(await promote(api,model),next);
+ assert.equal(await promote(api,next),null);
+ assert.equal(await promote(api,{...model,decision:readiness({...allowed,canApprove:false},'draft')}),null);
+ assert.deepEqual(calls,[['/trips/trip/approve-draft',{baseRevision:3}],'/trips/trip/model']);
+ for(const change of [{id:'other'},{requestId:'other'},{revision:5},{journey:{}},{decision:model.decision}]){
+  assert.equal(await promote({post:async()=>{},get:async()=>({...next,...change})},model),null);
+ }
+});

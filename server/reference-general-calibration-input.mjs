@@ -42,9 +42,9 @@ export function buildGeneralCalibrationPreview(input,{model,runId}){
  input=canonicalInput(input);
  const {travelerScenario,...form}=input;
  if(Object.hasOwn(form,'consent')||(travelerScenario!==undefined&&!scenarioValid(travelerScenario)))throw fail('GENERAL_CALIBRATION_INPUT_INVALID');
- const {modelInput,tripDays,ownedAppointments}=referenceWholeInput(form,{rehearsal:true});
+ const {modelInput,tripDays,ownedAppointments}=referenceWholeInput(form,{rehearsal:true,general:true});
  if(!travelDatesValid(modelInput,travelerScenario)||!travelAppointmentsValid(ownedAppointments,travelerScenario))throw fail('GENERAL_CALIBRATION_INPUT_INVALID');
- const {task,strategy,version,fingerprint,...definition}=referenceGeneralTaskDefinition();
+ const {task,strategy,version,fingerprint,...definition}=referenceGeneralTaskDefinition({flexibleDates:modelInput.startDate===null||modelInput.endDate===null});
  const requestBody=referencePlanRequestBody({...modelInput,ownedAppointments,...(travelerScenario===undefined?{}:{travelerScenario})},{...definition,tripDays},model);
  return freeze({mode:'rehearsal',runId,requestId:form.requestId,input:structuredClone(input),
   status:'preview',contractGaps:[],inputFingerprint:inputFingerprint(input),

@@ -74,7 +74,7 @@ export async function openRehearsal(directory,owner){
    if(!match)throw refused(404);
    return client.request('/rehearsal/trips/'+encodeURIComponent(match.id));
   },
-  save:binding=>client.request('/rehearsal/trips',{requestId:id,binding}),
+  save:(binding,intent,baseRevision)=>client.request('/rehearsal/trips',{requestId:id,binding,intent,baseRevision}),
   preview:command=>client.request('/rehearsal/trips/edit-preview',command),
   approve:(command,previewFingerprint)=>client.request('/rehearsal/trips/edit-approve',{command,previewFingerprint})
  };

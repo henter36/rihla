@@ -26,7 +26,7 @@ export async function ownerSession(access,owner,requestId){
   trips:{
    list:()=>api.trips.list(),
    detail:key=>api.trips.get(key),
-   save:binding=>api.trips.save(binding.requestId??id,binding),
+   save:(binding,...intent)=>api.trips.save(binding.requestId??id,binding,...intent),
    preview:command=>api.trips.previewEdit(command),
    approve:(command,fingerprint)=>api.trips.approveEdit(command,fingerprint)
   },

@@ -180,11 +180,12 @@ function exampleReturn(claims,input,arrivalDay){
  claims.days.push(day);
  j.dayBindings.push({dayId:day.id,stopId:'return_city',lodgingGroupId:null});
 }
-export function testOperatorResponse(body,{nextDay=false,arrivalDay=false}={}){
+export function testOperatorResponse(body,{nextDay=false,arrivalDay=false,missingLeg=false}={}){
  const modelInput=JSON.parse(body.input);
  const {startDate,endDate,ownedAppointments,travelerScenario}=modelInput;
  const tripDays=1+(Date.parse(endDate)-Date.parse(startDate))/86400000;
  const claims=journeyClaims(modelInput,{modelInput,ownedAppointments,tripDays},travelerScenario);
+ if(missingLeg)claims.days.at(-1).legs.pop();
  if(nextDay&&travelerScenario?.dateLineCrossing)exampleReturn(claims,modelInput,arrivalDay);
  return {id:'operator-test',status:'completed',output:[
   {type:'web_search_call',status:'completed',action:{sources:[{url:'https://example.invalid/search'}]}},

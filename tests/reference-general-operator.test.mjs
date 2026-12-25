@@ -539,3 +539,44 @@ test('archive and body failure stages are different without reporting a fabricat
  await assert.rejects(calibrationLoopback(server.address().port,5000,v=>{diagnostic=v},()=>assert.fail('incomplete body must not archive')),{code:'PROVIDER_ERROR'});
  assert.equal(diagnostic.failureStage,'reading_body');assert.equal(diagnostic.httpStatus,200);assert.equal(diagnostic.providerRequestId,'req_local');
 });
+
+test('operator: a destination with no dates or traveler count spends at most one test transport attempt, preserves proposal and recovers unchanged',async t=>{
+ const dir=directory(t),input={destination:'وجهة حرة بلا تاريخ'},authorization=grant(dir,{maxRequests:1});
+ const proposal={startDate:'2027-06-05',endDate:'2027-06-07',durationDays:3,reason:'اختيار اصطناعي للفترة'};
+ let attempts=0,original;
+ const options={directory:dir,testOnly:true,model,env,grant:authorization,owners:[owner,other],
+  testTransport:async body=>{
+   attempts++;
+   const context=JSON.parse(body.input);
+   assert.equal(context.startDate,null);assert.equal(context.endDate,null);assert.equal(context.travelers,null);
+   assert.equal(body.text.format.name,'rihla_reference_general_flexible_v4');
+   // Only the artificial responder constructs the synthetic proposed interval.
+   original=syntheticResponse({...body,input:JSON.stringify({...context,startDate:proposal.startDate,endDate:proposal.endDate})});
+   const part=original.output[1].content[0];
+   part.text=JSON.stringify({...JSON.parse(part.text),dateProposal:proposal});
+   return original;
+  }};
+ let host=open(options);t.after(()=>host.close());
+ let base=await host.listen(),token=host.accounts[0].token,wrong=host.accounts[1].token;
+ const command=await lock(base,token,input);
+ await call(base,wrong,'/general/run',command,404);
+ await Promise.all([call(base,token,'/general/run',command),call(base,token,'/general/run',command)]);
+ const done=await call(base,token,'/general/sessions/'+command.requestId);
+ assert.equal(done.status,'completed');assert.equal(done.networkExecuted,false);
+ assert.deepEqual(done.review.dateProposal,proposal);assert.equal(attempts,1);
+ const resultPath='/general/sessions/'+command.requestId+'/result',result=await call(base,token,resultPath);
+ assert.deepEqual(result.response,original);assert.deepEqual(result.context.input,{...input,requestId:command.requestId});
+ assert.deepEqual(result.claims.dateProposal,proposal);
+ const saved=await call(base,token,'/general/trips',{...command,intent:'draft'}),path='/general/trips/'+saved.trip.id;
+ const trip=await call(base,token,path);
+ assert.equal(trip.readiness,'draft');assert.deepEqual(trip.dateProposal,proposal);assert.equal(trip.startDate,proposal.startDate);
+ assert.equal(trip.endDate,proposal.endDate);assert.deepEqual(trip.plan,result.claims);
+ const duplicate=await lock(base,token,input);
+ assert.equal((await call(base,token,'/general/run',duplicate)).requestId,command.requestId);
+ await host.close();
+ host=open({directory:dir,testOnly:true,reopen:true,recoveryOnly:true,model:'changed',owners:[owner,other]});
+ base=await host.listen();token=host.accounts[0].token;
+ assert.deepEqual(await call(base,token,'/general/run',command),done);
+ assert.deepEqual(await call(base,token,resultPath),result);assert.deepEqual(await call(base,token,path),trip);
+ assert.equal(attempts,1);
+});

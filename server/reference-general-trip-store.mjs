@@ -17,8 +17,9 @@ function atomic(db,fn){
 }
 const saved=trip=>({status:'saved',trip:{id:trip.id,revision:trip.revision},bookingExecuted:false});
 function view(record){
- const {status:reviewStatus,issues,pending,normalizedLegEndpoints,approvalBlockers,draftBlockers,canApprove,canSaveDraft}=reviewStoredGeneralPlan(record);
- return {...record.trip,reviewStatus,issues,pending,normalizedLegEndpoints,approvalBlockers,draftBlockers,canApprove,canSaveDraft};
+ const {status:reviewStatus,issues,pending,normalizedLegEndpoints,approvalBlockers,draftBlockers,canApprove,canSaveDraft,dateProposal}=reviewStoredGeneralPlan(record);
+ return {...record.trip,reviewStatus,issues,pending,normalizedLegEndpoints,approvalBlockers,draftBlockers,canApprove,canSaveDraft,
+  ...(dateProposal?{dateProposal}:{})};
 }
 function boundRecord(record,state){
  if(state.status!=='completed'||record.trip.receiptId!==state.receipt?.receiptId||record.trip.requestFingerprint!==state.snapshot?.requestFingerprint||

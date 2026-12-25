@@ -18,7 +18,7 @@ function ItemRow({item,onOpenVisit,day,visitEdit}){
 }
 
 import JourneyOptions from '../JourneyOptions';
-export default function DayScreen({view,journey,visitEdit,readOnly,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onSearchWish,needsMatch,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed,bookings,onBookings,onRecheck,onReturnPlan}){
+export default function DayScreen({view,decision,journey,visitEdit,readOnly,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onSearchWish,needsMatch,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed,bookings,onBookings,onRecheck,onReturnPlan}){
  const day=journey?.referencePlan?.days.find(d=>d.id===view.dayId);
  const sameAnchor=day?.visits.length===0&&day.legs.length===0&&view.startPlace===view.endPlace;
  return <View style={{flex:1}}>
@@ -31,6 +31,7 @@ export default function DayScreen({view,journey,visitEdit,readOnly,tripTitle,onS
   </View>
   <View style={s.chipsBar}><DayChips chips={view.chips} onSelect={onSelectDay}/></View>
   <ScrollView key={view.dayId} contentContainerStyle={s.body}>
+   {decision}
    <JourneyOptions journey={journey} dayId={view.dayId}/>
    <Gaps items={gaps} onOpenUrl={onOpenUrl}/>
    {view.empty?<Card><Txt>{view.title}</Txt></Card>:<>
