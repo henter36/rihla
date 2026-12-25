@@ -1,0 +1,82 @@
+const {fullDate}=require('./format.cjs');
+const modes=new Map(Object.entries({
+ walk:'مشي',walking:'مشي',on_foot:'مشي',flight:'طيران',air:'طيران',plane:'طيران',fly:'طيران',
+ train:'قطار',rail:'قطار',metro:'مترو',subway:'مترو',tram:'ترام',bus:'حافلة',coach:'حافلة',
+ car:'سيارة',driving:'سيارة',drive:'سيارة',rental_car:'سيارة مستأجرة',taxi:'سيارة أجرة',
+ transit:'نقل عام',public_transport:'نقل عام',public_transit:'نقل عام',shuttle:'حافلة نقل',
+ ferry:'عبّارة',boat:'قارب',bike:'دراجة',bicycle:'دراجة',cycling:'دراجة',rideshare:'سيارة عبر تطبيق',
+ private_transfer:'نقل خاص',unknown:'وسيلة التنقل غير محددة'
+}));
+function modeLabel(mode){
+ const key=mode?.trim().toLowerCase().replace(/[ -]+/g,'_');
+ return modes.get(key)||mode?.trim()||'وسيلة التنقل غير محددة';
+}
+// Keep the provider's wall clock and offset even across midnight and date lines.
+function localStamp(value){
+ const match=/^(?:(\d{4}-\d{2}-\d{2})[T ])?(\d\d:\d\d(?::\d\d(?:\.\d+)?)?)(Z|[+-]\d\d:\d\d)?$/.exec(value);
+ if(!match)return {date:fullDate(value)||value,clock:null};
+ const [,date,time,zone]=match;
+ const offset=zone==='Z'?'UTC':zone&&'UTC'+zone;
+ return {date:fullDate(date)||date,clock:offset?time+' ('+offset+')':time};
+}
+function localText(value){
+ const {date,clock}=localStamp(value);
+ return [date,clock&&'\u2066'+clock+'\u2069'].filter(Boolean).join(' · ');
+}
+const {sameJson}=require('./program-refresh.cjs');
+const causes={
+ APPOINTMENT_DATE_CONFLICT:'تغيّر تاريخ الموعد الثابت',APPOINTMENT_TIME_CONFLICT:'تغيّر وقت الموعد الثابت',
+ APPOINTMENT_TIMING_UNRESOLVED:'توقيت الموعد الثابت يحتاج مراجعة',APPOINTMENT_UNRESOLVED:'لم يتضح موضع الموعد الثابت',
+ DAY_LODGING_UNRESOLVED:'المبيت غير مرتبط بخيار محدد',DAY_STOP_UNRESOLVED:'محطة اليوم غير محسومة',
+ ENTRY_OVERLAP:'تداخل في البرنامج',ENTRY_TIME_CONFLICT:'تعارض في توقيت الفقرة',ENTRY_TIMING_UNRESOLVED:'التوقيت غير محسوم',
+ LODGING_CHOICE_AMBIGUOUS:'أكثر من ترشيح للمبيت',LODGING_DATE_CONFLICT:'تعارض في تواريخ الإقامة',
+ TRANSPORT_LINK_UNRESOLVED:'طرفا الانتقال يحتاجان مراجعة',TRAVELER_DATE_CONFLICT:'التاريخ يخالف طلبك',
+ TRAVELER_ORIGIN_CONFLICT:'نقطة البداية تخالف طلبك',TRAVELER_RETURN_CONFLICT:'العودة تخالف طلبك',
+ TRAVEL_LINK_UNRESOLVED:'محطات السفر غير محسومة',TRAVEL_ORDER_CONFLICT:'تعارض في ترتيب السفر',
+ TRAVEL_TIME_CONFLICT:'تعارض في أوقات السفر',TRAVEL_TIMING_UNRESOLVED:'أوقات السفر غير محسومة'
+};
+function explain(view,{code,id}){
+ const day=view.days.find(d=>d.id===id||d.schedule.some(e=>e.id===id));
+ const item=day?.schedule.find(e=>e.id===id);
+ const stay=view.lodging.find(s=>s.id===id);
+ return [causes[code]??'تفصيل يحتاج مراجعة',localText(day?.date),item?.title,stay?.city].filter(Boolean).join(' · ');
+}
+function safeLink(value){
+ try{
+  const url=new URL(value);
+  return url.protocol==='https:'&&!url.username&&!url.password?url.href:null;
+ }catch{return null}
+}
+function canSave(result){
+ return result.status==='projected'&&result.view.days.some(day=>day.schedule.length)&&result.review.conflicts.length===0;
+}
+function answerReader({get,post,generalPreview}){
+ const id=generalPreview.requestId;
+ async function read(trip){
+  const model=trip?await get('/trips/'+encodeURIComponent(trip.id)+'/model'):await generalPreview.read();
+  if(model.requestId!==id||model.id!==trip?.id||model.revision!==(trip?.revision??1))throw new Error('Answer changed');
+  return model;
+ }
+ async function save(draft){
+  if(!canSave(draft)||draft.requestId!==id||draft.revision!==1)throw new Error('Invalid draft');
+  try{await post('/itineraries/'+id+'/approve',{saveMode:'draft',baseRevision:1,acceptTentativeActivities:true})}
+  catch(error){if(!error.unverifiedReceipt)throw error}
+  const matches=(await get('/me/trips')).trips.filter(t=>t.requestId===id);
+  if(matches.length!==1||!matches[0].id||matches[0].revision!==2)throw new Error('Missing receipt');
+  const model=await read(matches[0]);
+  if(model.status!=='projected'||!sameJson(model.view,draft.view)||!sameJson(model.review,draft.review))throw new Error('Answer mismatch');
+  return model;
+ }
+ async function edit(model,choice){
+  const {id:tripId,revision}=model;
+  const command={activityId:choice.id,baseRevision:revision,delta:choice.delta};
+  try{await post('/trips/'+encodeURIComponent(tripId)+'/reference-visit-edit/approve',command)}
+  catch(error){if(!error.unverifiedReceipt)throw error}
+  const saved=await read({id:tripId,revision:revision+1});
+  const entry=saved.view.days.flatMap(d=>d.schedule).find(e=>e.id===choice.id);
+  if(entry?.start!==choice.start||saved.review.conflicts.length)throw new Error('Unverified change');
+  return saved;
+ }
+ return {read,save,edit};
+}
+module.exports={modeLabel,localStamp,localText,answerReader,explain,safeLink,canSave};
