@@ -7,6 +7,7 @@ const {contractNotes}=require('./general-traveler-fields.cjs');
 const {proposalState}=require('./general-proposal.cjs');
 const {resumable}=require('./general-identity.cjs');
 const {fullDate}=require('./format.cjs');
+const {needsPeriod,flexibleRequest}=require('./general-entry.cjs');
 const gap={gap:10};
 
 function LocalTime({customZone,label,value,onChange,Field}){
@@ -63,7 +64,8 @@ export function PreviewAction({form,session,locked,onLock,onDraft}){
  const lock=useRef(false);
  const [busy,setBusy]=useState(false);
  let input,problem;
- try{input=previewRequest(form,session.requestId)}catch(e){problem=e.message}
+ const flexible=needsPeriod(form);
+ try{input=flexible?flexibleRequest(form,session.requestId):previewRequest(form,session.requestId)}catch(e){problem=e.message}
  const [pending,setPending]=useState('');
  const [ready,setReady]=useState(resumable(session.initial)?session.initial:null);
  async function execute(action){
@@ -74,7 +76,7 @@ export function PreviewAction({form,session,locked,onLock,onDraft}){
    setReady(resumable(state)?state:null);
    if(state.status==='completed'){onDraft(await session.read());return}
    if(!state.recoveryOnly&&state.locked===false)onLock(false);
-   setPending(progressMessage(state));
+   setPending(flexible&&state.status==='session_open'?'لم يقبل المشغّل طلب الفترة المرنة. لم يبدأ البحث، وتفاصيلك باقية للتعديل.':progressMessage(state));
   }catch{
    setReady(null);
    setPending('تعذر التحقق من النتيجة. استرجع الطلب نفسه دون إعادة إرساله.');
@@ -87,7 +89,8 @@ export function PreviewAction({form,session,locked,onLock,onDraft}){
  return <View style={gap}>
   <Card style={{gap:8,backgroundColor:'#e6f5ee'}}>
   <Txt weight="bold">{input?.destination||'ملخص الرحلة'}</Txt>
-  {input&&<Txt>{fullDate(input.startDate)} — {fullDate(input.endDate)} · {input.planning.zone||'التوقيت غير محدد'}{'\n'}
+  {flexible&&<Txt>سيظهر اقتراح الفترة وسبب اختيارها مع البرنامج. لا حجز تلقائي.</Txt>}
+  {!flexible&&input&&<Txt>{fullDate(input.startDate)} — {fullDate(input.endDate)} · {input.planning.zone||'التوقيت غير محدد'}{'\n'}
    {input.origin||'الانطلاق غير محدد'} · {input.travelerScenario?.returnCity||'العودة غير محددة'}{'\n'}
    {localWindow(input.travelerScenario?.arrival,'الوصول غير محسوم')} · {localWindow(input.travelerScenario?.departure,'المغادرة غير محسومة')}{'\n'}
    {input.planning.basePlace||'المبيت غير محدد'} · التكلفة غير مؤكدة</Txt>}

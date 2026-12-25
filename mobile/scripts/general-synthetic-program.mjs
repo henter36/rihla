@@ -181,10 +181,18 @@ function exampleReturn(claims,input,arrivalDay){
  j.dayBindings.push({dayId:day.id,stopId:'return_city',lodgingGroupId:null});
 }
 export function testOperatorResponse(body,{nextDay=false,arrivalDay=false,missingLeg=false}={}){
- const modelInput=JSON.parse(body.input);
+ const submitted=JSON.parse(body.input);
+ const flexible=body.text.format.name==='rihla_reference_general_flexible_v4';
+ const durationDays=submitted.durationDays??3;
+ const first=submitted.startDate??(submitted.endDate?dateAt(submitted.endDate,1-durationDays):'2027-06-05');
+ const dateProposal=flexible?{startDate:first,endDate:dateAt(first,durationDays-1),durationDays,
+  reason:'فترة تجريبية تجمع يومين للزيارة ويومًا للعودة'}:null;
+ const modelInput=flexible?{...submitted,...dateProposal,destination:zoneFor(submitted.destination)?submitted.destination:'زيورخ',
+  planning:{...submitted.planning,zone:submitted.planning.zone??zoneFor(submitted.destination)??'Europe/Zurich'}}:submitted;
  const {startDate,endDate,ownedAppointments,travelerScenario}=modelInput;
  const tripDays=1+(Date.parse(endDate)-Date.parse(startDate))/86400000;
  const claims=journeyClaims(modelInput,{modelInput,ownedAppointments,tripDays},travelerScenario);
+ if(flexible)claims.dateProposal=dateProposal;
  if(missingLeg)claims.days.at(-1).legs.pop();
  if(nextDay&&travelerScenario?.dateLineCrossing)exampleReturn(claims,modelInput,arrivalDay);
  return {id:'operator-test',status:'completed',output:[

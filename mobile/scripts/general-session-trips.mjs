@@ -12,13 +12,15 @@ import {normalizeWholeReferenceEndpoints} from '../../server/reference-whole-end
 function requireMatch(ok){
  if(!ok)throw Object.assign(new Error('Rehearsal readback mismatch'),{status:409});
 }
-function projected(claims,input,endpoints,mode,response){
+function projected(claims,input,endpoints,mode,response,proposal){
  requireMatch(claims?.schemaVersion===4&&claims.result==='plan');
  const days=endpoints===undefined?legacyDays(claims):displayDays(claims.days,endpoints);
  const {plan}=projectUnverifiedReferenceDraft({...claims,days},{retainEvents:true});
+ const dateProposal=claims.dateProposal??proposal;
  const route=JSON.parse(JSON.stringify(claims.journey,(key,value)=>key==='citations'?[]:value));
  return {...route,version:mode==='operator'?'general-v4':'synthetic-rehearsal',referencePlan:plan,modelDetails:modelDetails(claims,response),
-  startDate:input.startDate,endDate:input.endDate,travelers:input.travelers,
+  ...(dateProposal?{dateProposal}:{}),
+  startDate:dateProposal?.startDate??input.startDate,endDate:dateProposal?.endDate??input.endDate,travelers:input.travelers??null,
   windows:input.travelerScenario??{},bookingExecuted:false};
 }
 function legacyDays(claims){
@@ -29,11 +31,17 @@ function legacyDays(claims){
  const {days}=normalizeWholeReferenceEndpoints({journey,days:structuredClone(claims.days)}).plan;
  return days;
 }
-function summary({id,revision,requestId,journey:j}){
+function mediaFor(activityMedia,requestId){
+ if(!Array.isArray(activityMedia))return {};
+ const rows=activityMedia.filter(row=>row?.requestId===requestId);
+ return rows.length?{activityMedia:rows}:{};
+}
+function summary({id,revision,requestId,journey:j,decision}){
  const days=j.referencePlan.days;
  return {id,revision,requestId,kind:'private_reference_trip',destination:j.stops.map(s=>s.city).join(' — '),
+  draftStage:decision?.stage,proposedDates:Boolean(j.dateProposal),
   phase:'before',startDate:j.startDate,endDate:j.endDate,zone:days[0].zone,
-  travelers:j.travelers.adults+j.travelers.children,travelerParty:j.travelers,
+  travelers:j.travelers?j.travelers.adults+j.travelers.children:null,travelerParty:j.travelers,
   stages:{plan:planCoverage(j).progress,book:{done:null,total:null},link:{done:null,total:null},
    manage:{done:null,total:null}},actionCount:0,image:null};
 }
@@ -63,20 +71,24 @@ export function sessionTrips(host){
  const {trips}=host;
  let reviewed;
  async function draft(){
-  const {claims,context,review,response}=await host.result();
-  const journey=projected(claims,context.input,review.normalizedLegEndpoints,host.mode,response);
+  const {claims,context,review,response,activityMedia}=await host.result();
+  if(claims?.result==='needs_input'){
+   reviewed=null;
+   return {...projectUnverifiedReferenceDraft(claims),requestId:host.id,bookingExecuted:false};
+  }
+  const journey=projected(claims,context.input,review.normalizedLegEndpoints,host.mode,response,review.dateProposal);
   const decision=decisions.readiness(review,'preview');
   const allowed=decision?decision.canSaveDraft:eligible(review);
   reviewed=allowed?structuredClone(claims):null;
   const flags=decision?{decision,canSaveDraft:decision.canSaveDraft,canApprove:decision.canApprove}:{canApprove:eligible(review)};
-  return {status:'itinerary_draft',requestId:host.id,trip:{revision:1},...flags,review,journey,bookingExecuted:false};
+  return {...mediaFor(activityMedia,host.id),status:'itinerary_draft',requestId:host.id,trip:{revision:1},...flags,review,journey,bookingExecuted:false};
  }
  async function model(key){
   const trip=await trips.detail(key);
   requireMatch(trip?.requestId===host.id&&trip.id===key&&Number.isSafeInteger(trip.revision));
-  const {context,response}=await host.result();
+  const {context,response,activityMedia}=await host.result();
   const decision=decisions.readiness(trip,trip.readiness);
-  return {...(decision?{decision}:{}),id:key,kind:'private_reference_trip',requestId:host.id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints,host.mode,response)};
+  return {...mediaFor(activityMedia,host.id),...(decision?{decision}:{}),id:key,kind:'private_reference_trip',requestId:host.id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints,host.mode,response,trip.dateProposal)};
  }
  async function list(){
   const items=await trips.list();

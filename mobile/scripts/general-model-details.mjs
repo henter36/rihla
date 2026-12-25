@@ -22,7 +22,7 @@ function visitDetail(v){
  if(Number.isInteger(v.openingStart))times.push('يفتح '+clock(v.openingStart));
  if(Number.isInteger(v.openingEnd))times.push('يغلق '+clock(v.openingEnd));
  const price=v.price&&Number.isFinite(v.price.amount)?v.price.amount+' '+v.price.currency:null;
- return detail(v.title,v,[v.note,...times,price,availability[v.availability]]);
+ return {...detail(v.title,v,[v.note,...times,price,availability[v.availability]]),...(v.id?{visitId:v.id}:{})};
 }
 function responseEntries(response){
  const entries=[];
