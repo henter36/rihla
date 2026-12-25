@@ -98,7 +98,7 @@ function buildFields(form, requestId, now, build) {
   // «من المسافرون؟» (owner, 11 Dec): asked in the first step; GenerationInput.travelers.
   if (!Number.isInteger(form.adults) || form.adults < 1 || form.adults > MAX_PARTY) throw new Error(`عدد البالغين من 1 إلى ${MAX_PARTY}.`);
   if (!Number.isInteger(form.children) || form.children < 0 || form.children > MAX_PARTY) throw new Error(`عدد الأطفال من 0 إلى ${MAX_PARTY}.`);
-  const body = build===gf.previewFields ? build(legacy,requestId,now) : build(legacy, requestId, true, now);
+  const body = build===gf.previewFields ? build(legacy,requestId,now,form.preferences) : build(legacy, requestId, true, now);
   return withTravelers(form,body,build===gf.previewFields);
 }
 function withTravelers(form,body,preview) {

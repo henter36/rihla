@@ -31,9 +31,13 @@ function range(form,change){
 }
 function flexibleRequest(form,requestId){
  const destination=form.destination.trim();
- const scenario=travelerScenario(destination?form:{...form,preferences:''});
+ const scenario=travelerScenario(form);
  if(!destination&&!form.preferences?.trim())throw new Error('اكتب وجهة أو صف الرحلة التي تريدها.');
- const input={requestId,destination:destination||form.preferences.trim()};
+ if(destination.length>200||/\p{Cc}/u.test(destination)){
+  throw new Error('اكتب الوجهة في سطر واحد حتى 200 حرف، وضع التفاصيل في «رغباتك وقيود الرحلة».');
+ }
+ const input={requestId};
+ if(destination)input.destination=destination;
  if(form.partySelected)input.travelers={adults:form.adults,children:form.children};
  if(form.durationDays)input.durationDays=form.durationDays;
  if(scenario)input.travelerScenario=scenario;
