@@ -13,6 +13,7 @@ import {PreviewFields,PreviewAction} from '../TravelerPreview';
 import PartialDraft from './PartialDraft';
 import {TravelDates} from '../TripChoices';
 const {needsPeriod,range}=require('../general-entry.cjs');
+import {VisitMediaContext} from '../VisitCover';
 import GeneralDecision from '../GeneralDecision';
 import ReferencePlan from '../ReferencePlan';
 const nt=require('../new-trip-model.cjs');
@@ -161,7 +162,11 @@ function TravelDetails({form,item,set}){
  </>;
 }
 function GeneralBasics({form,onChange}){
- const set=(key,value)=>onChange(changeBase(form,key,value));
+ const set=(key,value)=>{
+  const next=changeBase(form,key,value);
+  if(['adults','children','childAges'].includes(key))next.partySelected=true;
+  onChange(next);
+ };
  const when={start:form.startDate,end:form.lastDate};
  const flexible=needsPeriod(form);
  return <View style={s.gap}>
@@ -173,10 +178,19 @@ function GeneralBasics({form,onChange}){
    <TravelDates when={when} min={pm.localToday()} put={change=>onChange(range(form,change))}/>
    {!flexible&&<Txt>{f.tripLength(when.start,when.end)}</Txt>}
   </Card>:<Button variant="outline" title="تحديد التواريخ (اختياري)" onPress={()=>set('openDates',true)}/>}
-  {(!flexible||form.customize)&&<>
+  {flexible&&form.fixed?.map(a=><Txt key={a.date+a.start}>موعد ثابت · {a.title} · {f.fullDate(a.date)} · {a.start}</Txt>)}
+  {flexible&&form.customize&&<>
+   {form.durationDays?<><Stepper label="مدة الرحلة بالأيام" value={form.durationDays} min={1} max={nt.MAX_DAYS} onChange={v=>set('durationDays',v)}/>
+    <Button variant="quiet" title="اترك المدة للاقتراح" onPress={()=>set('durationDays',null)}/></>:
+    <Button variant="outline" title="تحديد المدة بالأيام" onPress={()=>set('durationDays',1)}/>}
+   <Button variant="quiet" title={form.partySelected?'اترك عدد المسافرين مفتوحًا':'تحديد عدد المسافرين'} onPress={()=>set('partySelected',!form.partySelected)}/>
+  </>}
+  {(!flexible||form.partySelected)&&<>
    <Stepper label="البالغون" value={form.adults} min={1} max={nt.MAX_PARTY} onChange={v=>set('adults',v)}/>
    <Stepper label="الأطفال" value={form.children} min={0} max={nt.MAX_PARTY} onChange={v=>set('children',v)}/>
    <TravelDetails form={form} set={set}/>
+  </>}
+  {(!flexible||form.customize)&&<>
    {flexible?<><Field label="مدينة المغادرة" value={form.origin??''} onChange={v=>set('origin',v)}/>
     <Field label="المبيت (اختياري)" value={form.basePlace} onChange={v=>set('basePlace',v)}/>
     <Field label="الميزانية المستهدفة للرحلة كاملة" value={form.budget??''} onChange={v=>set('budget',v)}/>
@@ -347,6 +361,11 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  // picking or route review here, those are the model's (owner, 11 Dec).
  const stepFor=d=>rv.fromDraft(d)?'plan':'draft';
  const showDraft=(d,id)=>{
+  if(previewOnly&&d?.status==='needs_input'&&d.requestId===id&&typeof d.question==='string'){
+   setOutcome({title:'نحتاج معلومة منك',question:d.question,reviewText:d.reason,hint:'لم يُنشأ برنامج أو يُنفّذ حجز.'});
+   setStep('outcome');
+   return;
+  }
   if(d?.journey&&(d.requestId!==id||!rv.fromDraft(d)))throw new Error('تعذّر التحقق من برنامج الرحلة.');
   setWait(null);setDraft(d);setStep(stepFor(d))};
  // #320: the server keeps the accepted request; this screen only reads its state while open.
@@ -594,7 +613,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    requestId={attempt} tripId={draft.trip.id} revision={reference.revision} onBack={onCancel}
    approve={api.approveReference} onSaved={id=>{onAttempt?.(null);onSaved(id,form.destination.trim(),true)}}/>}
   {step==='plan'&&planned&&<>
-   <View testID="traveler-program"><GeneralDecision model={draft}/><ReferencePlan view={planned} journey={reference.journey}/></View>
+   <View testID="traveler-program"><GeneralDecision model={draft}/><VisitMediaContext.Provider value={draft.activityMedia}><ReferencePlan view={planned} journey={reference.journey}/></VisitMediaContext.Provider></View>
    {api.calibrationReadOnly&&<>
     <Banner tone="info" text={api.chargeNotice}/>
     <Button title="العودة إلى رحلاتي" onPress={onCancel}/>
@@ -627,7 +646,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    </Card>
    {outcome.view&&<ReferencePlan view={outcome.view}/>}
    {api.operatorPilot&&attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={checkPrevious}/>}
-   <Button title={pilotExitLabel(api,'عدّل الطلب')} onPress={()=>{if(api.operatorPilot){onCancel();return}setOutcome(null);setDraft(null);setAttempt(null);onAttempt?.(null);setStep('basics')}}/></>}
+   <Button title={previewOnly?'العودة إلى رحلاتي':pilotExitLabel(api,'عدّل الطلب')} onPress={()=>{if(previewOnly||api.operatorPilot){onCancel();return}setOutcome(null);setDraft(null);setAttempt(null);onAttempt?.(null);setStep('basics')}}/></>}
 
   {step==='route'&&note&&<Banner tone="info" text={note}/>}
   {step==='route'&&routeView&&<><RouteStep view={routeView} locality={locality} search={api.search} open={open} onOpen={setOpen} onPick={pick} onMode={mode}

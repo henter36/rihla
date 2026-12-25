@@ -1,6 +1,23 @@
 const {travelerScenario}=require('./general-traveler-fields.cjs');
-const {daysBetween}=require('./format.cjs');
+const {fullDate,daysCount,daysBetween}=require('./format.cjs');
 
+const {parseTime}=require('../trip-presentation.cjs');
+
+function planning(form){
+ const result={};
+ if(form.basePlace?.trim())result.basePlace=form.basePlace.trim();
+ if(form.appointmentZone?.trim())result.zone=form.appointmentZone.trim();
+ if(form.travelModes?.length)result.mobility={kind:'prefer',modes:form.travelModes};
+ for(const key of ['start','end'])if(form.selectedHours?.[key])result[key]=parseTime(form[key]);
+ return result;
+}
+function preferences(form){
+ const prefs={};
+ if(form.partySelected&&form.children&&form.childAges?.length)prefs.childAges=form.childAges.slice(0,form.children);
+ if(form.interests?.length)prefs.interests=form.interests;
+ if(form.wholePace)prefs.maxDailyActivities=require('./new-trip-model.cjs').PACES.find(p=>p.value===form.wholePace)?.max;
+ return prefs;
+}
 // Do not serialize the dated form's default fortnight or three-day duration.
 function entry(destination=''){
  return {destination,startDate:'',lastDate:'',days:null,openDates:false};
@@ -8,18 +25,26 @@ function entry(destination=''){
 function range(form,change){
  const {start,end}={start:form.startDate,end:form.lastDate,...change};
  const difference=daysBetween(start,end);
- return {...form,startDate:start??'',lastDate:end??'',days:difference===null?null:difference+1};
+ const next={...form,startDate:start??'',lastDate:end??'',days:difference===null?null:difference+1};
+ if(form.startDate&&form.lastDate&&difference===null)next.customize=true;
+ return next;
 }
 function flexibleRequest(form,requestId){
  const destination=form.destination.trim();
- const scenario=travelerScenario(form);
- if(!destination&&!scenario?.preferences)throw new Error('اكتب وجهة أو صف الرحلة التي تريدها.');
- const input={requestId,travelers:{adults:form.adults,children:form.children}};
- if(destination)input.destination=destination;
+ const scenario=travelerScenario(destination?form:{...form,preferences:''});
+ if(!destination&&!form.preferences?.trim())throw new Error('اكتب وجهة أو صف الرحلة التي تريدها.');
+ const input={requestId,destination:destination||form.preferences.trim()};
+ if(form.partySelected)input.travelers={adults:form.adults,children:form.children};
+ if(form.durationDays)input.durationDays=form.durationDays;
  if(scenario)input.travelerScenario=scenario;
  if(form.origin?.trim())input.origin=form.origin.trim();
- if(form.basePlace?.trim())input.planning={basePlace:form.basePlace.trim()};
- if(form.children&&form.childAges?.length)input.activityPreferences={childAges:form.childAges.slice(0,form.children)};
+ if(input.origin&&form.originCountry?.trim())input.originCountry=form.originCountry.trim();
+ const plan=planning(form),prefs=preferences(form);
+ if(Object.keys(plan).length)input.planning=plan;
+ if(Object.keys(prefs).length)input.activityPreferences=prefs;
+ if(form.fixed?.length)input.fixedAppointments=form.fixed.map(({date,title,place,start,duration})=>({
+  date,title:title.trim(),place:place.trim(),start:parseTime(start),duration:Number(duration)
+ }));
  if(form.startDate)input.startDate=form.startDate;
  if(form.lastDate)input.endDate=form.lastDate;
  return input;
@@ -27,4 +52,11 @@ function flexibleRequest(form,requestId){
 function needsPeriod(form){
  return Object.hasOwn(form,'lastDate')&&(!form.startDate||!form.lastDate);
 }
-module.exports={entry,range,flexibleRequest,needsPeriod};
+function periodView(proposal){
+ if(!proposal)return null;
+ const {startDate,endDate,durationDays,reason}=proposal;
+ const start=fullDate(startDate),end=fullDate(endDate);
+ if(!start||!end||!Number.isInteger(durationDays)||durationDays<1||typeof reason!=='string'||!reason.trim())return null;
+ return {label:start+' — '+end+' · '+daysCount(durationDays),reason};
+}
+module.exports={entry,range,flexibleRequest,needsPeriod,periodView};
