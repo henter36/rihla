@@ -3,6 +3,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {projectUnverifiedReferenceDraft} from '../../server/reference-draft-projection.mjs';
 
+import planCoverage from '../ui/plan-coverage.cjs';
 import {modelDetails} from './general-model-details.mjs';
 import {displayDays} from './general-display-endpoints.mjs';
 import {normalizeWholeReferenceEndpoints} from '../../server/reference-whole-endpoint-aliases.mjs';
@@ -32,7 +33,7 @@ function summary({id,revision,requestId,journey:j}){
  return {id,revision,requestId,kind:'private_reference_trip',destination:j.stops.map(s=>s.city).join(' — '),
   phase:'before',startDate:j.startDate,endDate:j.endDate,zone:days[0].zone,
   travelers:j.travelers.adults+j.travelers.children,travelerParty:j.travelers,
-  stages:{plan:{done:days.length,total:days.length},book:{done:null,total:null},link:{done:null,total:null},
+  stages:{plan:planCoverage(j).progress,book:{done:null,total:null},link:{done:null,total:null},
    manage:{done:null,total:null}},actionCount:0,image:null};
 }
 function eligible(review){
