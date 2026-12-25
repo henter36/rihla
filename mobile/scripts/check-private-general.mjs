@@ -9,6 +9,7 @@ import {readGeneralOperatorStore} from '../../scripts/research-general-operator-
 import {exportGeneralOperatorWeb,restrictDesktopEnvironment} from '../../scripts/research-general-operator-web.mjs';
 import {openGeneralOperatorAccess} from '../../server/reference-general-operator-access.mjs';
 import {enterTravelerWeb,startGeneralOperator} from './general-browser.mjs';
+import {openSavedModel,waitForDraft,checkPromotion,expectedDrops} from './replay-decision.mjs';
 import {previewRecordedVisit} from './recorded-visit.mjs';
 import {clock,fullDate} from '../ui/format.cjs';
 import {journeyRows,legWindow} from '../ui/whole-journey.cjs';
@@ -259,32 +260,17 @@ async function run(browser,site,settings,out,row,lost,report){
   if(draft.decision){
    assert.equal(before.decision.stage,'draft');
    assert.equal(before.decision.canApprove,draft.canApprove);
-   assert.equal(await button('اعتمد البرنامج للتخطيط').count(),draft.canApprove?1:0);
+   await waitForDraft(page,button,draft.canApprove);
   }
   const reviewStart=await count();
   await inspectDays(page,out,'07',before.journey,report);
   report.reviewInteractions+=(await count())-reviewStart;
   report.stage='preview';
-  const change=await previewRecordedVisit(page,before.journey,controls(page));
-  await shot('08-preview',button('حفظ التعديل'));
-  report.stage='edit';
-  const [after]=await Promise.all([read('/model'),click('حفظ التعديل')]);
-  const saved=page.getByText('حُفظ وقت الزيارة في «رحلاتي».',{exact:true});
-  await saved.waitFor();
-  await shot('09-edited',saved);
+  const after=await editOrKeep(page,before,report,read,shot);
+  report.fixed=before.journey.referencePlan.days.flatMap(d=>d.visits).filter(v=>v.kind==='protected').length;
   report.interactions=await count();
   report.flowInteractions=report.interactions-report.reviewInteractions;
-  const expected=structuredClone(before);
-  expected.revision++;
-  const visits=expected.journey.referencePlan.days.flatMap(d=>d.visits);
-  report.fixed=visits.filter(v=>v.kind==='protected').length;
-  const v=visits.find(item=>item.id===change.id);
-  assert.equal(v.kind,'place');
-  assert.equal(v.protectedActivityId,null);
-  assert.notEqual(v.start,change.start);
-  v.start=change.start;
-  assert.deepEqual(after,expected);
-  assert.deepEqual(web.dropped(),stages);
+  assert.deepEqual(web.dropped(),expectedDrops(lost,report.edit==='saved'));
   report.drops=web.dropped();
   report.stage='reopen';
   await web.close();
@@ -304,8 +290,28 @@ async function run(browser,site,settings,out,row,lost,report){
   assert.equal(report.forbidden,0);
   assert.equal(report.omittedSources,0);
   assert.ok(report.days.every(d=>d.missing===0&&d.rendered===d.legs&&d.mismatches.length===0));
-  if(again.decision)await confirmDecision(page,again,report,shot);
+  report.stage='approval';
+  const approved=await confirmDecision(page,again,report,shot,read);
   report.finalInteractions=report.interactions+await count();
+  if(approved){
+   report.stage='approval-reopen';
+   await web.close();
+   web=await startGeneralOperator(site,settings);
+   await page.unrouteAll({behavior:'wait'});
+   await guard(page,web,report);
+   await enterTravelerWeb(page,web);
+   const persisted=await openSavedModel(read,click);
+   assert.deepEqual(persisted,approved);
+   const notice=page.getByText(/اعتمدت البرنامج للتخطيط فقط/);
+   await notice.waitFor();
+   assert.equal(await button('اعتمد البرنامج للتخطيط').count(),0);
+   await shot('12-approved-reopened',notice);
+   report.approvalReopened=persisted.revision;
+   report.finalInteractions+=await count();
+  }
+  assert.equal(report.forbidden,0);
+  assert.deepEqual(api.result(row.requestId).response,raw.response);
+  assert.equal(api.recover(row.requestId).receipt.receiptId,row.receiptId);
   report.stage='passed';
  }catch(error){
   await shot('failure').catch(()=>{});
@@ -313,7 +319,35 @@ async function run(browser,site,settings,out,row,lost,report){
  }finally{await page.close();await web.close()}
 }
 
-async function confirmDecision(page,model,report,shot){
+async function editOrKeep(page,before,report,read,shot){
+  const {button,click}=controls(page);
+  const change=await previewRecordedVisit(page,before.journey,controls(page),{allowUnavailable:before.decision?.canApprove===false});
+  if(!change){
+   report.edit='unavailable';
+   await shot('08-no-eligible-preview');
+   return before;
+  }
+  await shot('08-preview',button('حفظ التعديل'));
+  report.stage='edit';
+  const [after]=await Promise.all([read('/model'),click('حفظ التعديل')]);
+  const saved=page.getByText('حُفظ وقت الزيارة في «رحلاتي».',{exact:true});
+  await saved.waitFor();
+  await shot('09-edited',saved);
+  const expected=structuredClone(before);
+  expected.revision++;
+  const visits=expected.journey.referencePlan.days.flatMap(d=>d.visits);
+  const v=visits.find(item=>item.id===change.id);
+  assert.equal(v.kind,'place');
+  assert.equal(v.protectedActivityId,null);
+  assert.notEqual(v.start,change.start);
+  v.start=change.start;
+  assert.deepEqual(after,expected);
+  report.edit='saved';
+  return after;
+}
+
+async function confirmDecision(page,model,report,shot,read){
+ await waitForDraft(page,controls(page).button,model.decision.canApprove);
  const approve=controls(page).button('اعتمد البرنامج للتخطيط');
  if(!model.decision.canApprove){
   assert.equal(await approve.count(),0);
@@ -321,11 +355,13 @@ async function confirmDecision(page,model,report,shot){
   report.approval='blocked';
   return;
  }
- await approve.click();
+ const [approved]=await Promise.all([read('/model'),approve.click()]);
+ checkPromotion(model,approved);
  const notice=page.getByText(/اعتمدت البرنامج للتخطيط فقط/);
  await notice.waitFor();
  await shot('11-approved',notice);
  report.approval='conditional';
+ return approved;
 }
 async function exercise(browser,site,root,evidence,row,lost){
  const dir=mkdtempSync(join(root,'ledger-'));

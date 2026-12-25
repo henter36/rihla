@@ -67,7 +67,7 @@ async function previewTime(page,controls,start){
  await page.getByText('أوقات التنقل بالتوقيت المحلي',{exact:true}).waitFor();
  return response.json();
 }
-export async function previewRecordedVisit(page,journey,controls){
+export async function previewRecordedVisit(page,journey,controls,{allowUnavailable=false}={}){
  for(const visit of recordedVisits(journey)){
   await controls.selectDay(visit.index+1);
   await controls.button('معاينة وقت آخر').nth(visit.position).click();
@@ -77,5 +77,6 @@ export async function previewRecordedVisit(page,journey,controls){
   }
   await controls.click('إغلاق المعاينة');
  }
+ if(allowUnavailable)return null;
  throw new Error('No eligible visit');
 }
