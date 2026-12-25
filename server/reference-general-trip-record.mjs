@@ -21,17 +21,21 @@ export function readGeneralReferenceTripRecord(record){
  if(!fields(trip,['id','revision','requestId','receiptId','requestFingerprint','destination','startDate','endDate','plan','bookingExecuted','readiness'])||
   !uuid(trip.id)||!uuid(trip.requestId)||!uuid(trip.receiptId)||trip.id===trip.requestId||
   !digest(trip.requestFingerprint)||!Number.isSafeInteger(trip.revision)||trip.revision<2||
-  trip.bookingExecuted!==false||trip.readiness!=='conditional'||!context||
+  trip.bookingExecuted!==false||!['conditional','draft'].includes(trip.readiness)||!context||
   trip.destination!==context.destination||trip.startDate!==context.startDate||trip.endDate!==context.endDate)throw invalid();
- if(!reviewStoredGeneralPlan(record).canSave)throw invalid();
+ const review=reviewStoredGeneralPlan(record);
+ if(!review.canSaveDraft||trip.readiness==='conditional'&&!review.canApprove)throw invalid();
  return structuredClone(record);
 }
-export function prepareGeneralReferenceTrip({id,state,receiptScope='single_offline_rehearsal'}){
+export function prepareGeneralReferenceTrip({id,state,receiptScope='single_offline_rehearsal',intent='approve'}){
  if(state?.status!=='completed'||state.receipt?.scope!==receiptScope)throw invalid();
- const {snapshot,result,receipt}=state,review=reviewGeneralJourneyResponse(snapshot,result.response);
- if(!review.canSave)throw fail('GENERAL_TRIP_REVIEW_REQUIRED');
+ const {snapshot,result,receipt}=state;
+ let review;
+ try{review=reviewGeneralJourneyResponse(snapshot,result.response)}
+ catch{throw fail('GENERAL_TRIP_REVIEW_REQUIRED')}
+ if(!['draft','approve'].includes(intent)||!review.canSaveDraft||intent==='approve'&&!review.canApprove)throw fail('GENERAL_TRIP_REVIEW_REQUIRED');
  const context=JSON.parse(snapshot.requestBody.input),{destination,startDate,endDate}=context;
  return readGeneralReferenceTripRecord({kind:'private_reference_trip',schemaVersion:5,taskIdentity:snapshot.taskIdentity,context,
   trip:{id,revision:2,requestId:snapshot.requestId,receiptId:receipt.receiptId,requestFingerprint:snapshot.requestFingerprint,
-   destination,startDate,endDate,plan:review.claims,bookingExecuted:false,readiness:'conditional'}});
+   destination,startDate,endDate,plan:review.claims,bookingExecuted:false,readiness:intent==='draft'?'draft':'conditional'}});
 }

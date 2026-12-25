@@ -59,8 +59,11 @@ function dispatchRead(path,api){
 }
 function dispatchTripWrite(path,body,trips){
  if(path==='/rehearsal/trips'){
-  if(!exact(body,['requestId','binding']))throw invalid();
-  return state(200,trips.save(body.requestId,body.binding));
+  if(exact(body,['requestId','binding']))return state(200,trips.save(body.requestId,body.binding));
+  if(exact(body,['requestId','binding','intent'])&&body.intent==='draft')return state(200,trips.save(body.requestId,body.binding,'draft'));
+  if(exact(body,['requestId','binding','intent','baseRevision'])&&body.intent==='approve'&&
+   Number.isSafeInteger(body.baseRevision)&&body.baseRevision>=2)return state(200,trips.save(body.requestId,body.binding,'approve',body.baseRevision));
+  throw invalid();
  }
  if(path==='/rehearsal/trips/edit-preview')return state(200,trips.previewEdit(body));
  if(!exact(body,['command','previewFingerprint']))throw invalid();
