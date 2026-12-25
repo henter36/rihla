@@ -16,20 +16,27 @@ import {journeyRows,legWindow} from '../ui/whole-journey.cjs';
 const {RIHLA_GENERAL_STORE:store,RIHLA_GENERAL_OWNER_ID:owner,RIHLA_PLAN_MODEL:model,CHROME_BIN:executablePath}=process.env;
 // With explicit labels an unrelated missing or blocked trip must not prevent replay.
 const supported=['CAL-09','CAL-10','CAL-11','CAL-12','CAL-14','CAL-15','CAL-16','CAL-17','CAL-18','CAL-19','CAL-20'];
-const labels=process.argv.length===2?supported.slice(0,4):process.argv.slice(2);
+// Free requests have no fixture label. A local alias requires an exact
+// archived response digest, never a guess from city or execution order.
+const args=process.argv.length===2?supported.slice(0,4):process.argv.slice(2);
+const labels=args.map(value=>value.split('=')[0]);
 const lookup='استرجع الطلب السابق دون بحث جديد';
 const database='general-operator.sqlite';
 const normalize=s=>s.replace(/[\s\u200e\u200f]+/g,' ').trim();
 
 function originals(){
  const claims=readGeneralOperatorStore(store,owner).claims;
- return labels.map(label=>{
-  const rows=claims.filter(c=>c.case===label);
+ const selected=args.map(value=>{
+  const [label,digest]=value.split('=');
+  if(digest!==undefined)assert.ok(value===label+'='+digest&&/^[a-f0-9]{64}$/.test(digest));
+  const rows=claims.filter(c=>digest?c.original?.sha256===digest:c.case===label);
   assert.equal(rows.length,1);
   const row=rows[0];
-  assert.ok(row.original?.sha256&&row.review);
-  return row;
+  assert.ok(row.original?.sha256&&row.review&&(row.case===label||row.case===null));
+  return {...row,case:label,localAlias:row.case===null};
  });
+ assert.equal(new Set(selected.map(row=>row.requestId)).size,selected.length);
+ return selected;
 }
 async function snapshot(dir,row){
  const file=join(dir,database);
@@ -187,13 +194,14 @@ async function guard(page,web,report){
 async function run(browser,site,settings,out,row,lost,report){
  const stages=lost?['save','edit']:[];
  let web=await startGeneralOperator(site,settings,{dropStages:stages});
- const page=await browser.newPage({serviceWorkers:'block',viewport:{width:1360,height:960}});
+ const page=await browser.newPage({serviceWorkers:'block',viewport:lost?{width:390,height:844}:{width:1360,height:960}});
  page.setDefaultTimeout(12000);
  const {click,button}=controls(page);
  const read=path=>page.waitForResponse(r=>r.url().endsWith(path)&&r.ok()).then(r=>r.json());
  const shot=(name,target)=>capture(page,out,name,target);
  const count=()=>page.evaluate(()=>window.countControls());
  try{
+  report.viewport=page.viewportSize();
   await guard(page,web,report);
   await enterTravelerWeb(page,web);
   await button(lookup).waitFor();
@@ -297,6 +305,7 @@ async function run(browser,site,settings,out,row,lost,report){
   assert.equal(report.omittedSources,0);
   assert.ok(report.days.every(d=>d.missing===0&&d.rendered===d.legs&&d.mismatches.length===0));
   if(again.decision)await confirmDecision(page,again,report,shot);
+  report.finalInteractions=report.interactions+await count();
   report.stage='passed';
  }catch(error){
   await shot('failure').catch(()=>{});
@@ -335,7 +344,7 @@ async function exercise(browser,site,root,evidence,row,lost){
  }finally{
   access?.close();
   rmSync(dir,{recursive:true,force:true});
-  writeFileSync(join(out,'steps.json'),JSON.stringify(report,null,2));
+  writeFileSync(join(out,'steps.json'),JSON.stringify({...report,localAlias:row.localAlias,sha256:row.original.sha256},null,2));
   console.log(JSON.stringify(report));
  }
 }
