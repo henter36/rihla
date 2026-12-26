@@ -301,3 +301,80 @@ test('free native owner command uses the actual operator, full local wire archiv
  }finally{db.close()}
  assert.equal(existsSync(join(dir,'general-operator.sqlite')),false);
 });
+
+// Vienna-shaped counterexample, not the private Vienna archive. The existing
+// airport transfer ends at 06:55; a 07:50 flight leaves its buffer unresolved.
+function optionAnswer(){
+ const answer=nativeAnswer(),home={city:'Riyadh',country:null,zone:'Asia/Riyadh'},base={city:input.destination,country:null,zone:'Europe/Madrid'};
+ const airport=place('Test airport'),hotel=place('Hotel A');
+ const fare=(amount,currency,unit)=>({amount,currency,unit,basis:'estimate',observedAt:'2026-12-25',evidence:[]});
+ const flight=(departure,arrival,amount)=>({mode:'flight',carrier:'Synthetic',serviceNumber:null,departurePlace:airport,arrivalPlace:null,
+  departure,arrival,durationMinutes:null,connections:[],price:fare(amount,'EUR','per person'),bookingUrl:null,note:null,evidence:[]});
+ const stay=(name,recommended,amount)=>({name,address:null,area:null,room:null,pricePerNight:fare(amount,'SAR','room/night'),bookingUrl:null,note:null,evidence:[],recommended});
+ answer.returnCity=home;
+ answer.return={from:base,to:home,recommended:flight('2027-05-05T11:00+02:00','2027-05-05T17:00+03:00',200),
+  alternatives:[flight('2027-05-05T07:50+02:00','2027-05-05T13:00+03:00',150),
+   flight('2027-05-05T06:45+02:00','2027-05-05T12:00+03:00',100),
+   flight('2027-05-04T10:15+02:00','2027-05-04T16:00+03:00',90)],note:null};
+ answer.lodging=[{city:input.destination,checkIn:input.startDate,checkOut:input.endDate,options:[stay('Hotel A',true,300),stay('Hotel B',false,250)],note:null}];
+ answer.days[0].overnightCity=input.destination;
+ answer.days.push({date:input.endDate,city:input.destination,zone:'Europe/Madrid',overnightCity:null,startPlace:hotel,endPlace:airport,
+  schedule:[{...entry('Airport transfer','Test airport','06:30','06:55'),kind:'transport',place:null,from:hotel,to:airport,durationMinutes:25}],
+  optionalIdeas:[],note:null});
+ return answer;
+}
+test('option edits are durable and isolated: early airport alternative, fixed time, unchanged archive, one synthetic call',async t=>{
+ const dir=directory(t),authorization=grant(dir),answer=optionAnswer();
+ const response=raw();response.output[0].content[0].text=JSON.stringify(answer);
+ const bytes=Buffer.from(JSON.stringify(response,null,2));let calls=0;
+ const options={directory:dir,testOnly:true,model,env,grant:authorization,owners:[owner,other],
+  testTransport:async(_body,callbacks)=>{calls++;callbacks.onRawResponse(bytes,{httpStatus:200,providerRequestId:null});return response;}};
+ let host=open({...options,travelerAnswer:true});t.after(()=>host.close());
+ let base=await host.listen(),token=host.accounts[0].token;
+ const command=await lock(base,token,{...input,travelers:{adults:2,children:0},travelerScenario:{returnCity:'Riyadh'}});
+ await call(base,token,'/general/run',command);
+ const save=await call(base,token,'/general/trips',{...command,intent:'draft'}),tripId=save.trip.id,path='/general/trips/'+tripId;
+ const original=await call(base,token,path);
+ const select={tripId,baseRevision:2,kind:'select_travel',targetId:'return',optionId:'return-alternative-1'};
+ const previewPath='/general/trips/edit-preview',approvePath='/general/trips/edit-approve';
+ await call(base,token,previewPath,{...select,optionId:'return-alternative-2'},409);
+ await call(base,token,previewPath,{...select,optionId:'return-alternative-3'},409);
+ await call(base,token,previewPath,{...select,optionId:'outbound-alternative-1'},409);
+ await call(base,host.accounts[1].token,previewPath,select,404);
+ const preview=await call(base,token,previewPath,select);
+ assert.equal(preview.status,'option_edit_preview');assert.equal(preview.previousOptionId,'return-recommended');
+ assert.ok(preview.review.unresolved.some(o=>o.code==='SELECTED_TRAVEL_CONNECTION_REVIEW'));
+ assert.deepEqual(preview.costSummary.totals,[{currency:'EUR',amount:300}]);
+ const approve={command:select,previewFingerprint:preview.previewFingerprint};
+ const applied=await call(base,token,approvePath,approve);
+ assert.equal(applied.trip.revision,3);
+ await call(base,token,previewPath,{...select,optionId:'return-recommended'},409);
+ const hotel={tripId,baseRevision:3,kind:'select_lodging',targetId:'stay-1',optionId:'stay-1-option-2'};
+ const hp=await call(base,token,previewPath,hotel);
+ assert.ok(hp.review.unresolved.some(o=>o.code==='SELECTED_LODGING_CONNECTION_REVIEW'));
+ const ha={command:hotel,previewFingerprint:hp.previewFingerprint};
+ assert.equal((await call(base,token,approvePath,ha)).trip.revision,4);
+ // Existing visit-edit shape still composes with option overlays.
+ const visit={tripId,baseRevision:4,activityId:'day-1-entry-2',proposedStart:795};
+ const vp=await call(base,token,previewPath,visit);
+ assert.equal((await call(base,token,approvePath,{command:visit,previewFingerprint:vp.previewFingerprint})).trip.revision,5);
+ await host.close();host=open({...options,reopen:true,travelerAnswer:false});base=await host.listen();token=host.accounts[0].token;
+ assert.deepEqual(await call(base,token,approvePath,approve),applied);
+ assert.equal((await call(base,token,approvePath,ha)).trip.revision,4);
+ const saved=await call(base,token,path);
+ assert.equal(saved.revision,5);assert.equal(saved.view.return.selectedOptionId,'return-alternative-1');
+ assert.deepEqual(saved.view.return.recommended,original.view.return.recommended);
+ assert.deepEqual(saved.view.return.alternatives,original.view.return.alternatives);
+ assert.equal(saved.view.lodging[0].selectedOptionId,'stay-1-option-2');
+ assert.deepEqual(saved.view.lodging[0].options,original.view.lodging[0].options);
+ assert.equal(saved.view.days[0].schedule[0].start,'10:00');
+ assert.equal(saved.view.days[0].schedule[1].start,'13:15');
+ assert.deepEqual(saved.view.days[1],original.view.days[1]);
+ assert.equal(saved.bookingExecuted,false);assert.equal(calls,1);
+ await host.close();
+ const db=new DatabaseSync(join(dir,'general-operator-test.sqlite'),{readOnly:true});
+ try{
+  const receipt=JSON.parse(db.prepare('SELECT receipt FROM general_operator_requests WHERE request_id=?').get(command.requestId).receipt);
+  assert.deepEqual(openGeneralOperatorArchive(dir).read(receipt).bytes,bytes);
+ }finally{db.close()}
+});

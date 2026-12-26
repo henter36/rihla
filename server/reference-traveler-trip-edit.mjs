@@ -3,6 +3,7 @@
 import {projectTravelerAnswer} from './reference-traveler-answer-projection.mjs';
 import {fail,jsonHash} from './reference-general-rehearsal-record.mjs';
 import {localInstant} from './research-transport.mjs';
+import {deriveTravelerOptionEdit,isOptionEdit} from './reference-traveler-option-edit.mjs';
 const invalid=()=>fail('REFERENCE_EDIT_INVALID');
 const conflict=()=>fail('REFERENCE_EDIT_WINDOW_CONFLICT');
 const normalize=v=>typeof v==='string'?v.normalize('NFKC').trim().toLowerCase():null;
@@ -34,7 +35,7 @@ function travelConflict(projected,day,start,end,context){
  if(arrivals&&a<Date.parse(arrivals.earliest)||departures&&b>Date.parse(departures.latest))throw conflict();
  const segments=[projected.view.outbound,...projected.view.intercity,projected.view.return];
  for(const segment of segments){
-  const p=instant(segment?.recommended?.departure),q=instant(segment?.recommended?.arrival);
+  const p=instant(segment?.selectedOption?.departure),q=instant(segment?.selectedOption?.arrival);
   if(p!==null&&q!==null&&a<q&&b>p)throw conflict();
  }
 }
@@ -43,6 +44,7 @@ function newFindings(before,after){
  return after.some(f=>!existing.has(jsonHash(f)));
 }
 export function deriveTravelerAnswerEdit(projected,context,command){
+ if(isOptionEdit(command))return deriveTravelerOptionEdit(projected,context,command);
  const {day,entry,i,j}=target(projected,command.activityId);
  const start=minute(entry.start),end=minute(entry.end),next=command.proposedStart;
  if(isProtected(day,entry,context,start))throw fail('REFERENCE_EDIT_PROTECTED');
@@ -53,7 +55,7 @@ export function deriveTravelerAnswerEdit(projected,context,command){
  travelConflict(projected,day,next,nextEnd,context);
  const answer=structuredClone(projected.original);
  Object.assign(answer.days[i].schedule[j],{start:stamp(next),end:stamp(nextEnd)});
- const changed=projectTravelerAnswer(answer,context);
+ const changed=projectTravelerAnswer(answer,context,projected.selections);
  if(newFindings(projected.review.conflicts,changed.review.conflicts)||
   newFindings(projected.review.unresolved,changed.review.unresolved.filter(f=>f.code.startsWith('APPOINTMENT_'))))throw conflict();
  return {changed,previousStart:start};

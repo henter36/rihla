@@ -1,12 +1,14 @@
 // Native private owned-trip record: reference to write-ahead answer, not a
 // duplicate model response and not a legacy itinerary. Only explicit edits.
 import {fail,uuid} from './reference-general-rehearsal-record.mjs';
+import {isOptionEditRecord} from './reference-traveler-option-edit.mjs';
 const invalid=()=>fail('GENERAL_TRIP_RECORD_INVALID');
 const exact=(v,keys)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const digest=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const optionalText=v=>v===null||typeof v==='string';
 export const isTravelerAnswerTrip=record=>record?.kind==='private_reference_trip'&&record.schemaVersion===6;
 function validEdit(edit,index){
+ if(isOptionEditRecord(edit,index))return true;
  return exact(edit,['baseRevision','activityId','proposedStart','previewFingerprint'])&&edit.baseRevision===index+2&&
   typeof edit.activityId==='string'&&Boolean(edit.activityId.trim())&&Number.isSafeInteger(edit.proposedStart)&&
   edit.proposedStart>=0&&edit.proposedStart<1440&&digest(edit.previewFingerprint);
