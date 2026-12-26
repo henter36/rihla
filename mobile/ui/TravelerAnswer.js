@@ -34,8 +34,8 @@ function FlightTime({label,value}){
   {clock&&<Txt testID="travel-clock" dir="ltr" style={s.clock} weight="semibold">{clock}</Txt>}
  </View>;
 }
-function Place({label,item}){
- return item?<Line>{join(label,item.name,item.address!==item.name&&item.address)}</Line>:null;
+function Place({label,item,title}){
+ return item?<Line>{join(label,item.name!==title&&item.name,item.address!==item.name&&item.address!==title&&item.address)}</Line>:null;
 }
 function Details({item,price,required}){
  return <>
@@ -64,7 +64,7 @@ function Stay({stay}){
   {!stay.options.length&&<Line>خيار المبيت غير محدد</Line>}
   {stay.options.map(o=><View key={o.id} style={s.card}>
    <Title>{join(o.name,o.recommended?'موصى به':null)}</Title>
-   <Line>{join(o.area,o.address)}</Line><Line>الغرفة · {o.room||'غير محددة'}</Line>
+   <Line>{join(o.area,o.address!==o.area&&o.address)}</Line><Line>الغرفة · {o.room||'غير محددة'}</Line>
    <Details item={o} price={o.pricePerNight} required/>
   </View>)}
  </>;
@@ -79,7 +79,7 @@ function Entry({entry:e,day,editing}){
   <Txt weight="semibold">{join(kinds[e.kind],span(e.start,e.end),duration(e.durationMinutes))}</Txt>
   <Title>{e.title}</Title>
   {e.kind==='activity'&&<LocalPhoto label={e.place?.name} art={placeArt({city:e.place?.city||day.city,zone:day.zone,place:e.place?.name,address:e.place?.address})}/>}
-  {e.place?.name!==e.title&&<Place item={e.place}/>}<Place label="من" item={e.from}/><Place label="إلى" item={e.to}/>
+  <Place item={e.place} title={e.title}/><Place label="من" item={e.from}/><Place label="إلى" item={e.to}/>
   <Line>{e.mode?modeLabel(e.mode):null}</Line>
   {editing?.choices.filter(choice=>choice.id===e.id).map(choice=><Button key={choice.delta} variant="quiet"
    disabled={editing.busy} title={'غيّر وقت '+e.title+' إلى '+choice.start} onPress={()=>editing.change(choice)}/>)}
@@ -121,7 +121,7 @@ function Program({model,editing}){
    <Txt style={s.light}>{span(v.period?.startDate,v.period?.endDate)}</Txt></View>
   <Line>التكلفة الإجمالية غير محسومة. راجع الأسعار المتاحة لكل خيار.</Line>
   <Line>{v.period?.reason}</Line><Line>{v.question}</Line>
-  {!!review.conflicts.length&&<Txt style={s.error}>يتعذر الحفظ · {review.conflicts.map(f=>explain(v,f)).join('، ')}</Txt>}
+  {!!review.conflicts.length&&<Txt style={s.error}>يتعذر الحفظ · <Readable>{review.conflicts.map(f=>explain(v,f)).join('، ')}</Readable></Txt>}
   {!!incomplete&&<View style={s.warn}><Title>خطة تحتاج استكمالًا</Title>{gaps.map((x,i)=><Line key={i}>{x}</Line>)}</View>}
   <Line>الانطلاق · {endpoint(v.origin)||'غير محدد'}</Line>
   {v.stops.map(stop=><Line key={stop.id}>{join(endpoint(stop),span(stop.arrivalDate,stop.departureDate))}</Line>)}

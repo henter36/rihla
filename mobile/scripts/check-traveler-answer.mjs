@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {ownerSession} from './general-owner.mjs';
 import {startGeneralOperator,enterTravelerWeb} from './general-browser.mjs';
 import {openGeneralOperatorAccess} from '../../server/reference-general-operator-access.mjs';
 import {openGeneralOperatorArchive} from '../../server/reference-general-operator-archive.mjs';
@@ -91,6 +92,7 @@ async function submit(page,click){
  await click('ابدأ');
  await page.getByText('وين ودّك تروح؟').waitFor();
  if(process.env.RIHLA_PHONE_PROOF==='1'&&page.viewportSize().width===390)console.log('ENTRY '+(await page.screenshot({type:'jpeg',quality:60})).toString('base64'));
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await click('مدريد');
  await fill('مدينة المغادرة','الرياض');
  await click('أكتب');
@@ -185,6 +187,7 @@ async function exercise(browser,loss,viewport){
   await page.getByTestId('traveler-program').waitFor();
   const ms=Math.round(performance.now()-submittedAt);
   if(!loss&&process.env.RIHLA_PHONE_PROOF==='1'&&viewport.width===320)console.log('SUMMARY '+(await page.screenshot({type:'jpeg',quality:60})).toString('base64'));
+  const throughSubmit=clicks;
   assert.equal(inputs.length,1);
   assert.equal(inputs[0].travelerScenario.preferences,wishes);
   assert.equal(inputs[0].destination,madrid.city);
@@ -205,6 +208,8 @@ async function exercise(browser,loss,viewport){
   assert.deepEqual(web.dropped(),loss?['run','save']:[]);
   if(!official)assert.deepEqual(access.forOwner(owner).trips.list()[0].view.lodging[0].options[0].pricePerNight.evidence,evidence);
   assert.equal(access.forOwner('another-owner').trips.list().length,0);
+  assert.equal((await ownerSession(access,owner,undefined,true)).previousOrigin,origin.city);
+  assert.equal((await ownerSession(access,'another-owner',undefined,true)).previousOrigin,null);
   await page.close();await web.close();launches.pop();access.close();access=null;
   await launch();await click('افتح البرنامج');await check();
   assert.equal(await button('احفظ في رحلاتي').count(),0);
@@ -224,7 +229,7 @@ async function exercise(browser,loss,viewport){
   assert.equal(actions.length,2);
   assert.equal(actions[0],'/itineraries/'+requestId+'/approve');
   assert.match(actions[1],/^\/trips\/[a-f0-9-]+\/reference-visit-edit\/approve$/);
-  console.log({official,viewport,loss,tableMs:ms,interactions:clicks,ownedTrips:1,revision:3,edits:1,syntheticCalls:1,paidCalls:0,unchanged:true});
+  console.log({official,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:3,edits:1,syntheticCalls:1,paidCalls:0,unchanged:true});
  }catch(error){
   console.error(await page?.locator('body').innerText().then(t=>t.slice(0,350)).catch(()=>''));throw error;
  }finally{

@@ -123,6 +123,7 @@ export default function RequestChoices({form:f,onChange:change,Field,Fixed,More}
   <Group {...common} name="تاريخ السفر" value={f.month||[fullDate(f.startDate),fullDate(f.lastDate)].filter(Boolean).join(' — ')||f.when}><Dates {...controls}/></Group>
   {!(f.startDate&&f.lastDate)&&<Group {...common} name="كم المدة؟" value={f.durationDays&&f.durationDays+' أيام'}>
    <Grid items={Object.keys(days)} selected={Object.keys(days).filter(k=>days[k]===f.durationDays)} pick={key=>put('durationDays',{durationDays:days[key]})}/>
+   {!!f.durationDays&&<Stepper label="مدة الرحلة بالأيام" min={1} max={14} value={f.durationDays} onChange={durationDays=>put('durationDays',{durationDays})}/>}
   </Group>}
   <Group {...common} name="من معك؟" value={f.party&&f.party+' · '+(f.adults+f.children)}><Party {...controls}/></Group>
   <Group {...common} name="وش تحب؟" value={f.interests.map(k=>interests[k]).filter(Boolean).join('، ')}><Likes {...controls}/></Group>

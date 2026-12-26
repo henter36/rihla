@@ -18,7 +18,7 @@ function LocalTime({customZone,label,value,onChange,Field}){
   {customZone&&<Field label={'فرق توقيت '+label+' عن UTC'} placeholder="+03:00" value={value.offset} onChange={v=>set('offset',v)}/>}
  </View>;
 }
-function WindowFields({label,date,value,onChange,Field}){
+export function WindowFields({label,date,value,onChange,Field}){
  if(!value)return <Button variant="outline" title={'أضف وقت '+label} onPress={()=>onChange({from:{date,time:'',offset:''}})}/>;
  return <Card style={gap}>
   <Button variant="quiet" title={value.customZone?'استخدم توقيت البرنامج':'حدّد فرق توقيت '+label+' يدويًا'} onPress={()=>onChange({...value,customZone:!value.customZone,from:{...value.from,offset:''},to:value.to?{...value.to,offset:''}:null})}/>

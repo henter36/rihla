@@ -14,7 +14,7 @@ function previousOrigin(api){
   const [trip]=api.trips.list();
   if(!trip?.requestId)return null;
   const input=api.result(trip.requestId).context?.input;
-  if(input?.requestId===trip.requestId&&typeof input.origin==='string')return input.origin;
+  if(input!=null&&input.requestId===trip.requestId&&typeof input.origin==='string')return input.origin;
  }catch{/* An unavailable prior trip cannot block a new request. */}
  return null;
 }
