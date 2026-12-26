@@ -1,4 +1,4 @@
-import React,{useRef,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {View} from 'react-native';
 import {Banner,Button,Card,Txt} from './components';
 import {DatePicker,TimePicker} from './Pickers';
@@ -60,7 +60,21 @@ function progressMessage(state){
  if(state.status==='unknown_outcome')return 'لم يتضح مصير الطلب. يمكنك التحقق دون تكرار الإعداد.';
  return 'لم تكتمل النتيجة بعد. يمكنك التحقق دون تكرار الطلب.';
 }
-export function PreviewAction({form,session,locked,onLock,onDraft}){
+function Elapsed(){
+ const [seconds,show]=useState(0);
+ useEffect(()=>{
+  const start=Date.now();
+  const interval=setInterval(()=>show(Math.floor((Date.now()-start)/1000)),1000);
+  return ()=>clearInterval(interval);
+ },[]);
+ return <Card style={gap}>
+  <Txt weight="bold">نعدّ برنامج رحلتك</Txt>
+  <Txt>مضى {seconds} ثانية</Txt>
+  <Txt>بعد تثبيت الطلب يمكنك مغادرة الصفحة والعودة لاسترجاع النتيجة دون إرسال جديد.</Txt>
+ </Card>;
+}
+export function PreviewAction({form:fields,session,locked,onLock,onDraft}){
+ const form=fields.choices?require('./request-choices.cjs').forSubmission(fields,zoneFor(fields.destination)):fields;
  const lock=useRef(false);
  const [busy,setBusy]=useState(false);
  let input,problem;
@@ -82,12 +96,13 @@ export function PreviewAction({form,session,locked,onLock,onDraft}){
    setPending('تعذر التحقق من النتيجة. استرجع الطلب نفسه دون إعادة إرساله.');
   }finally{lock.current=false;setBusy(false)}
  }
+ if(locked&&busy&&form.choices)return <Elapsed/>;
  if(locked)return <View style={gap}>
   <Txt>{busy?'نعدّ برنامجك ونراجع أوقات الرحلة…':pending||progressMessage(session.initial)}</Txt>
   {!busy&&<Button title={ready?'أكمل الطلب نفسه':'استرجع الطلب السابق دون بحث جديد'} onPress={()=>execute(ready?'resume':'read')}/>}
  </View>;
  return <View style={gap}>
-  <Card style={{gap:8,backgroundColor:'#e6f5ee'}}>
+  {form.choices?<Txt>{session.notice}</Txt>:<Card style={{gap:8,backgroundColor:'#e6f5ee'}}>
   <Txt weight="bold">{input?.destination||(input?'الوجهة مفتوحة للاقتراح':'ملخص الرحلة')}</Txt>
   {flexible&&<Txt>سيظهر اقتراح الفترة وسبب اختيارها مع البرنامج. لا حجز تلقائي.</Txt>}
   {!flexible&&input&&<Txt>{fullDate(input.startDate)} — {fullDate(input.endDate)} · {input.planning.zone||'التوقيت غير محدد'}{'\n'}
@@ -95,7 +110,7 @@ export function PreviewAction({form,session,locked,onLock,onDraft}){
    {localWindow(input.travelerScenario?.arrival,'الوصول غير محسوم')} · {localWindow(input.travelerScenario?.departure,'المغادرة غير محسومة')}{'\n'}
    {input.planning.basePlace||'المبيت غير محدد'} · التكلفة غير مؤكدة</Txt>}
   <Txt>{session.notice}</Txt>
-  </Card>
+  </Card>}
   {pending!==''&&<Banner tone="info" text={pending}/>}
   <Button title="اقترح البرنامج" disabled={busy||!!problem} onPress={()=>execute('new')}/>
   {problem&&<Banner tone="warn" text={problem}/>}

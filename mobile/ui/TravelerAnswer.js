@@ -1,5 +1,5 @@
 import React,{useState,useEffect,useRef} from 'react';
-import {Linking,View,ScrollView,StyleSheet} from 'react-native';
+import {Linking,Pressable,View,ScrollView,StyleSheet} from 'react-native';
 import {Txt,Button} from './components';
 import LocalPhoto from './LocalPhoto';
 const {placeArt}=require('./local-art.cjs');
@@ -8,14 +8,20 @@ const {color:c,size,radius}=require('./tokens.cjs');
 const basis={published:'منشور',estimate:'تقديري',traveler:'من المسافر',unknown:'غير محسوم'};
 const kinds={activity:'نشاط',transport:'انتقال',meal:'وجبة',rest:'راحة',other:'فقرة'};
 const join=(...parts)=>parts.filter(Boolean).join(' · ');
-const endpoint=p=>join(p?.city,p?.country,p?.zone);
+const endpoint=p=>join(p?.city,p?.country);
 const duration=n=>n===null?'المدة غير محددة':n+' دقيقة';
 const span=(a,b)=>[localText(a)||'غير محدد',localText(b)||'غير محدد'].join(' — ');
+function Readable({children}){
+ if(typeof children!=='string')return React.Children.map(children,item=>typeof item==='string'?<Readable>{item}</Readable>:item);
+ const {text,sources}=require('./answer-copy.cjs').copy(children);
+ return <>{text}{sources.map((href,i)=><Txt key={href} accessibilityRole="link" style={s.url}
+  onPress={()=>Linking.openURL(href).catch(()=>{})}>{sources.length===1?'  المصدر':'  ['+(i+1)+']'}</Txt>)}</>;
+}
 function Line({children}){
- return children?<Txt style={s.line}>{children}</Txt>:null;
+ return children?<Txt style={s.line}><Readable>{children}</Readable></Txt>:null;
 }
 function Title({children}){
- return <Txt weight="bold" style={s.title}>{children}</Txt>;
+ return <Txt weight="bold" style={s.title}><Readable>{children}</Readable></Txt>;
 }
 function Booking({value}){
  const url=safeLink(value);
@@ -29,7 +35,7 @@ function FlightTime({label,value}){
  </View>;
 }
 function Place({label,item}){
- return item?<Line>{join(label,item.name,item.address,endpoint(item))}</Line>:null;
+ return item?<Line>{join(label,item.name,item.address!==item.name&&item.address)}</Line>:null;
 }
 function Details({item,price,required}){
  return <>
@@ -64,25 +70,39 @@ function Stay({stay}){
  </>;
 }
 function Entry({entry:e,day,editing}){
- return <View style={e.kind==='transport'?s.leg:s.card}>
+ if(e.kind==='transport')return <View style={s.leg}>
+  <Line>{join(modeLabel(e.mode),e.title,duration(e.durationMinutes),span(e.start,e.end))}</Line>
+  {(e.from||e.to)&&<Line>{span(e.from?.name,e.to?.name)}</Line>}
+  <Line>{e.description}</Line><Details item={e} price={e.price}/>
+ </View>;
+ return <View style={s.card}>
   <Txt weight="semibold">{join(kinds[e.kind],span(e.start,e.end),duration(e.durationMinutes))}</Txt>
   <Title>{e.title}</Title>
   {e.kind==='activity'&&<LocalPhoto label={e.place?.name} art={placeArt({city:e.place?.city||day.city,zone:day.zone,place:e.place?.name,address:e.place?.address})}/>}
-  <Place item={e.place}/><Place label="من" item={e.from}/><Place label="إلى" item={e.to}/>
-  <Line>{e.mode||e.kind==='transport'?modeLabel(e.mode):null}</Line>
+  {e.place?.name!==e.title&&<Place item={e.place}/>}<Place label="من" item={e.from}/><Place label="إلى" item={e.to}/>
+  <Line>{e.mode?modeLabel(e.mode):null}</Line>
   {editing?.choices.filter(choice=>choice.id===e.id).map(choice=><Button key={choice.delta} variant="quiet"
    disabled={editing.busy} title={'غيّر وقت '+e.title+' إلى '+choice.start} onPress={()=>editing.change(choice)}/>)}
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
  </View>;
 }
 function Days({days,editing}){
- const [index,select]=useState(0);
+ const [index,select]=useState(null);
  const d=days[index];
- if(!d)return <Line>لم يرد جدول يومي</Line>;
+ if(!days.length)return <Line>لم يرد جدول يومي</Line>;
+ if(!d)return <>
+  <Title>برنامج الأيام</Title>
+  {days.map((day,i)=><Pressable accessibilityRole="button" accessibilityLabel={'عرض اليوم '+(i+1)}
+   key={day.id} style={s.overview} onPress={()=>select(i)}>
+   <Txt weight="bold" style={s.day}>{join('اليوم '+(i+1),localText(day.date),day.city)}  ‹</Txt>
+   <Txt numberOfLines={2}><Readable>{day.schedule.filter(e=>e.kind==='activity').map(e=>e.title).join(' · ')||day.schedule[0]?.title||'اليوم غير مكتمل'}</Readable></Txt>
+  </Pressable>)}
+ </>;
  return <>
+  <Button variant="quiet" title="ملخص الأيام" onPress={()=>select(null)}/>
   <ScrollView horizontal contentContainerStyle={s.tabs}>{days.map((day,i)=><Button key={day.id}
    variant={i===index?'primary':'quiet'} title={join('اليوم '+(i+1),localText(day.date))} onPress={()=>select(i)}/>)}</ScrollView>
-  <Title>{join(d.city,localText(d.date)||'التاريخ غير محدد',d.zone)}</Title>
+  <Title>{join(d.city,localText(d.date)||'التاريخ غير محدد')}</Title>
   <Line>{d.note}</Line><Place label="البداية" item={d.startPlace}/>
   {!d.schedule.length&&<Line>اليوم غير مكتمل</Line>}
   {d.schedule.map(e=><Entry editing={editing} key={e.id} entry={e} day={d}/>)}
@@ -97,8 +117,9 @@ function Program({model,editing}){
  const gaps=[...v.unresolved,...review.unresolved.map(f=>explain(v,f))];
  const incomplete=gaps.length||v.question||v.days.some(d=>!d.schedule.length);
  return <>
-  <View style={s.hero}><Txt weight="bold" style={s.heading}>{v.overview||'برنامج الرحلة'}</Txt>
+  <View style={s.hero}><Txt weight="bold" style={s.heading}><Readable>{v.overview||'برنامج الرحلة'}</Readable></Txt>
    <Txt style={s.light}>{span(v.period?.startDate,v.period?.endDate)}</Txt></View>
+  <Line>التكلفة الإجمالية غير محسومة. راجع الأسعار المتاحة لكل خيار.</Line>
   <Line>{v.period?.reason}</Line><Line>{v.question}</Line>
   {!!review.conflicts.length&&<Txt style={s.error}>يتعذر الحفظ · {review.conflicts.map(f=>explain(v,f)).join('، ')}</Txt>}
   {!!incomplete&&<View style={s.warn}><Title>خطة تحتاج استكمالًا</Title>{gaps.map((x,i)=><Line key={i}>{x}</Line>)}</View>}
@@ -137,19 +158,22 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
    onSaved(saved.id,saved.view.stops.map(x=>x.city).join(' — '),true,saved.revision);
   }catch{fail(true)}
  }
- return <ScrollView contentContainerStyle={s.body}>
+ return <View style={{flex:1}}><ScrollView contentContainerStyle={s.body}>
   {error&&<Txt style={s.error}>تعذر التحقق من النسخة. راجع رحلاتي قبل المحاولة مجددًا.</Txt>}
   {model?.status==='projected'?<View testID="traveler-program" style={s.stack}>
    <Title>{trip?'مسودة محفوظة':'مسودة البرنامج'}</Title><Program model={model} editing={trip&&model.choices?{choices:model.choices,busy,change}:null}/>
-   {!trip&&!error&&canSave(model)&&<Button title="احفظ في رحلاتي" disabled={busy} onPress={save}/>}
+
   </View>:model&&<Txt>تعذر عرض الجدول من الأرشيف. لم يُرسل طلب جديد.</Txt>}
   <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy&&!error} onPress={onBack}/>
- </ScrollView>;
+ </ScrollView>
+  {model&&!trip&&!error&&canSave(model)&&<View style={s.footer}><Button title="احفظ في رحلاتي" disabled={busy} onPress={save}/></View>}
+ </View>;
 }
 const block={padding:12,borderRadius:radius.card,gap:5};
 const s=StyleSheet.create({
  body:{width:'100%',maxWidth:820,alignSelf:'center',padding:16,gap:16,backgroundColor:c.bg},
- stack:{gap:12},tabs:{gap:8},card:{...block,backgroundColor:c.surface},leg:{...block,backgroundColor:c.primarySoft},
+ stack:{gap:12},tabs:{gap:8},card:{...block,backgroundColor:c.surface},leg:{paddingVertical:3,paddingHorizontal:8,borderStartWidth:2,borderColor:c.primary},
+ overview:{...block,backgroundColor:c.surface},day:{color:c.primary},footer:{padding:10,backgroundColor:c.surface},
  hero:{...block,backgroundColor:c.header},heading:{fontSize:size.xl,color:c.onHeader},light:{color:c.onHeaderMuted},
  title:{fontSize:size.lg,color:c.primary},line:{color:c.text},url:{color:c.primary,textDecorationLine:'underline'},
  warn:{...block,backgroundColor:c.warnBg},error:{color:c.dangerFg},time:{flexDirection:'row-reverse',flexWrap:'wrap',columnGap:10,alignItems:'center'},

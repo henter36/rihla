@@ -9,6 +9,10 @@ import {startGeneralOperator,enterTravelerWeb} from './general-browser.mjs';
 import {openGeneralOperatorAccess} from '../../server/reference-general-operator-access.mjs';
 import {openGeneralOperatorArchive} from '../../server/reference-general-operator-archive.mjs';
 import {jsonHash} from '../../server/reference-general-rehearsal-record.mjs';
+import {generalOperatorLaunchOptions} from '../../scripts/research-general-operator-web.mjs';
+import {syntheticTravelerAnswerTransport} from '../../scripts/research-general-traveler-answer-fixture.mjs';
+const official=process.argv.includes('--test-answer');
+const wishes='رحلة عائلية هادئة مع متاحف';
 const evidence=[{claim:'Private evidence claim',basis:'published',url:'https://example.test/price',excerpt:'Private evidence excerpt',observedAt:'2026-12-25'}];
 const origin={city:'الرياض',country:'السعودية',zone:'Asia/Riyadh'};
 const madrid={city:'مدريد',country:'إسبانيا',zone:'Europe/Madrid'};
@@ -48,16 +52,23 @@ function operator(directory){
  const now=Date.now();
  const response={id:'web-synthetic',status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(sample())}]}],
   usage:{input_tokens:100,output_tokens:200,input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:20}}};
- const bytes=Buffer.from(JSON.stringify(response,null,2));
+ let bytes=Buffer.from(JSON.stringify(response,null,2));
  let calls=0;
  const grant={storageDirectory:directory,ownerId:owner,model,scope:'operator_test',grantId:randomUUID(),decisionRef:'synthetic-web',
   ratesFingerprint:jsonHash(rates),approvedAt:now-10000,expiresAt:now+3600000,maxRequests:1,perRequestMicros:10000000,
   totalMicros:10000000,timeoutMs:900000,requestFingerprints:null,inputTokenAllowance:500000};
+ const setup=official?generalOperatorLaunchOptions(['--test-answer',directory],{CHROME_BIN:process.env.CHROME_BIN,RIHLA_GENERAL_OWNER_ID:owner}):null;
  const access=openGeneralOperatorAccess(directory,{model,testOnly:true,travelerAnswer:true,grant,
   env:{RIHLA_OPENAI_RATES_JSON:JSON.stringify({[model]:rates})},
+  ...setup?.options,
   testTransport:async(body,callbacks)=>{
    assert.equal(++calls,1);
    assert.equal(body.text.format.name,'rihla_traveler_answer_v1');
+   if(official){
+    const raw=await syntheticTravelerAnswerTransport(body,callbacks);
+    bytes=Buffer.from(JSON.stringify(raw,null,2));
+    return raw;
+   }
    callbacks.onRawResponse(bytes,{httpStatus:200,providerRequestId:null});
    return response;
   }});
@@ -77,15 +88,23 @@ function operator(directory){
 }
 async function submit(page,click){
  const fill=(name,value)=>click(page.getByRole('textbox',{name,exact:true}),value);
- await fill('إلى أين؟',madrid.city);await click('ابدأ');
- await click('تحديد التواريخ (اختياري)');
+ await click('ابدأ');
+ await click('مدريد');
+ await fill('مدينة المغادرة','الرياض');
+ await click('أكتب');
+ await fill('رغباتك وقيود الرحلة',wishes);
+ await click('أختار');
+ assert.equal(await page.getByRole('textbox',{name:'مدينة المغادرة'}).inputValue(),'الرياض');
+ await click('تاريخ محدد');
  for(const day of ['2027-05-04','2027-05-08']){
   const target=page.getByRole('button',{name:day,exact:true});
   for(let n=0;n<6&&!await target.count();n++)await click('الشهر التالي');
   await click(day);
  }
- await fill('المنطقة الزمنية للبرنامج والمواعيد',madrid.zone);
- await click(page.getByRole('button',{name:/تفاصيل إضافية/}));
+ await click('عائلة');
+ await click('زيادة الأطفال');
+ await page.getByText(/عمر الطفل 1 · ؟/).waitFor();
+ await click('موعد ثابت');
  await click('+ أضف موعدًا ثابتًا');
  await fill('اسم الموعد','Fixed museum');await fill('المكان','Fixed museum');
  await click(page.getByText(/^اليوم 2 ·/));
@@ -113,7 +132,7 @@ async function exercise(browser,loss,viewport){
  const root=mkdtempSync(join(tmpdir(),'rihla-answer-'));
  const fixture=operator(root);
  let access=fixture.access,requestId;
- const launches=[],writes=[];
+ const launches=[],writes=[],inputs=[];
  let page,web,submittedAt,clicks=0;
  const button=name=>page.getByRole('button',{name,exact:true});
  async function click(target,value){
@@ -129,7 +148,10 @@ async function exercise(browser,loss,viewport){
   page=await browser.newPage({serviceWorkers:'block',viewport});
   page.setDefaultTimeout(9000);
   page.on('pageerror',e=>console.error(e.message.slice(0,150)));
-  page.on('request',r=>{if(r.method()==='POST')writes.push(new URL(r.url()).pathname)});
+  page.on('request',r=>{
+   if(r.method()==='POST')writes.push(new URL(r.url()).pathname);
+   if(r.url().endsWith('/general/preview'))inputs.push(r.postDataJSON().input);
+  });
   launches.push(web);
   const session=page.waitForResponse(r=>r.url().endsWith('/general/sessions')).then(r=>r.json());
   await enterTravelerWeb(page,web);
@@ -142,7 +164,13 @@ async function exercise(browser,loss,viewport){
  }
  async function check(){
   await page.getByTestId('traveler-program').waitFor();
+  if(await button('عرض اليوم 1').count())await click(official?'عرض اليوم 2':'عرض اليوم 1');
   const content=await page.getByTestId('traveler-program').innerText();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  if(official){
+   for(const label of ['Fixed museum','زيارة مرنة تجريبية','ناقل تجريبي أ','مبيت تجريبي ب'])assert.ok(content.includes(label),label);
+   return;
+  }
   for(const text of ['رحلة عائلية إلى مدريد','Carrier A','Carrier B','Carrier C','Carrier D','Hotel A','Hotel B','100 EUR','للغرفة في الليلة','تقديري','25 ديسمبر 2026',
    'Fixed museum','10:00','11:00','Rest','To park','Unconfirmed event','أسعار الطيران غير محسومة','No confirmed booking',
    'لم يرد برنامج لهذه الفترة · 6 مايو 2027 · 7 مايو 2027','وسيلة التنقل غير محددة','4 مايو 2027','8 مايو 2027','مشي','طيران','رابط الحجز'])assert.ok(content.includes(text),text);
@@ -154,6 +182,14 @@ async function exercise(browser,loss,viewport){
   await launch();
   await page.getByTestId('traveler-program').waitFor();
   const ms=Math.round(performance.now()-submittedAt);
+  assert.equal(inputs.length,1);
+  assert.equal(inputs[0].travelerScenario.preferences,wishes);
+  assert.equal(inputs[0].destination,madrid.city);
+  assert.equal(inputs[0].travelers.children,1);
+  assert.equal(inputs[0].activityPreferences?.childAges,undefined);
+  const footer=await button('احفظ في رحلاتي').boundingBox();
+  assert.ok(footer&&footer.y+footer.height<=viewport.height);
+
   await check();
   if(!loss&&process.env.RIHLA_PHONE_PROOF==='1'){
    const card=page.getByTestId('travel-option').first();
@@ -164,19 +200,20 @@ async function exercise(browser,loss,viewport){
   await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
   await check();
   assert.deepEqual(web.dropped(),loss?['run','save']:[]);
-  assert.deepEqual(access.forOwner(owner).trips.list()[0].view.lodging[0].options[0].pricePerNight.evidence,evidence);
+  if(!official)assert.deepEqual(access.forOwner(owner).trips.list()[0].view.lodging[0].options[0].pricePerNight.evidence,evidence);
   assert.equal(access.forOwner('another-owner').trips.list().length,0);
   await page.close();await web.close();launches.pop();access.close();access=null;
   await launch();await click('افتح البرنامج');await check();
   assert.equal(await button('احفظ في رحلاتي').count(),0);
   assert.equal(await page.getByRole('button',{name:/غيّر وقت Fixed museum/}).count(),0);
-  await click('غيّر وقت Park visit إلى 12:45');
-  await page.getByText(/12:45\u2069 — \u206613:15/).waitFor();
+  const changed=official?/11:30. — .12:30/:/12:45. — .13:15/;
+  await click(official?'غيّر وقت زيارة مرنة تجريبية إلى 11:30':'غيّر وقت Park visit إلى 12:45');
+  await page.getByText(changed).first().waitFor();
   await check();
   assert.deepEqual(web.dropped(),loss?['edit']:[]);
   await page.close();await web.close();launches.pop();access.close();access=null;
   await launch();await click('افتح البرنامج');await check();
-  await page.getByText(/12:45\u2069 — \u206613:15/).waitFor();
+  await page.getByText(changed).first().waitFor();
   await page.getByText(/10:00\u2069 — \u206611:00/).waitFor();
   fixture.verify(requestId);
   const actions=writes.filter(p=>p!=='/general/sessions');
@@ -184,7 +221,7 @@ async function exercise(browser,loss,viewport){
   assert.equal(actions.length,2);
   assert.equal(actions[0],'/itineraries/'+requestId+'/approve');
   assert.match(actions[1],/^\/trips\/[a-f0-9-]+\/reference-visit-edit\/approve$/);
-  console.log({viewport,loss,tableMs:ms,interactions:clicks,ownedTrips:1,revision:3,edits:1,syntheticCalls:1,paidCalls:0,unchanged:true});
+  console.log({official,viewport,loss,tableMs:ms,interactions:clicks,ownedTrips:1,revision:3,edits:1,syntheticCalls:1,paidCalls:0,unchanged:true});
  }catch(error){
   console.error(await page?.locator('body').innerText().then(t=>t.slice(0,350)).catch(()=>''));throw error;
  }finally{
@@ -195,4 +232,4 @@ async function exercise(browser,loss,viewport){
  }
 }
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
-try{for(const viewport of [{width:360,height:800},{width:390,height:844},{width:410,height:880}])for(const loss of [false,true])await exercise(browser,loss,viewport)}finally{await browser.close()}
+try{for(const viewport of [{width:360,height:800},{width:390,height:844},{width:320,height:740}])for(const loss of [false,true])await exercise(browser,loss,viewport)}finally{await browser.close()}

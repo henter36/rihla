@@ -32,7 +32,7 @@ function travelerScenario(fields){
  const result={};
  for(const key of ['preferences','returnCity','returnArrivalDate','returnArrivalZone']){
   const value=fields[key]?.trim();
-  if(value)result[key]=value;
+  if(value)result[key]=fields.choices&&key==='preferences'?fields[key]:value;
  }
  for(const key of ['arrival','departure']){
   if(fields[key])result[key]=interval(fields[key],fields[key].customZone?null:fields.appointmentZone);
