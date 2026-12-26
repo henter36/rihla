@@ -41,90 +41,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px soli
 <sc-for list="{{groups}}" as="g" hint-placeholder-count="5">
 <div style="display: flex; flex-direction: column; gap: 5px">
 <h2 style="margin: 0; font-size: 15px; font-weight: 700">{{g.label}}</h2>
-<div style="display: grid; grid-template-columns: repeat({{g.cols}}, minmax(0, 1fr)); gap: 7px">
-<sc-for list="{{g.items}}" as="c" hint-placeholder-count="4">
-<button onClick="{{c.pick}}" aria-pressed="{{c.on}}" style="min-height: 44px; padding: 4px; border-radius: 12px; border: 1.5px solid {{c.line}}; background: {{c.bg}}; color: {{c.fg}}; font-size: 14px; font-weight: 600; cursor: pointer">{{c.label}}</button>
-</sc-for>
-</div>
-<sc-if value="{{g.months}}" hint-placeholder-val="{{false}}">
-<div style="background: #FFFFFF; border-radius: 14px; padding: 10px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px">
-<sc-for list="{{monthItems}}" as="m" hint-placeholder-count="12">
-<button onClick="{{m.pick}}" aria-pressed="{{m.on}}" style="min-height: 44px; padding: 2px; border-radius: 10px; border: 1.5px solid {{m.line}}; background: {{m.bg}}; color: {{m.fg}}; font-size: 14px; font-weight: 600; cursor: pointer">{{m.label}}</button>
-</sc-for>
-</div>
-</sc-if>
-<sc-if value="{{g.cal}}" hint-placeholder-val="{{false}}">
-<div style="background: #FFFFFF; border-radius: 14px; padding: 8px 10px 12px; display: flex; flex-direction: column; gap: 4px">
-<div style="display: flex; align-items: center; justify-content: space-between">
-<button onClick="{{calPrev}}" aria-label="الشهر السابق" style="width: 44px; height: 44px; border: 0; background: transparent; cursor: pointer"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4l6 6-6 6" fill="none" stroke="#0F5A52" stroke-width="2.2"></path></svg></button>
-<strong style="font-size: 16px">{{calTitle}}</strong>
-<button onClick="{{calNext}}" aria-label="الشهر التالي" style="width: 44px; height: 44px; border: 0; background: transparent; cursor: pointer"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6" fill="none" stroke="#0F5A52" stroke-width="2.2"></path></svg></button>
-</div>
-<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 3px">
-<sc-for list="{{weekNames}}" as="w" hint-placeholder-count="7"><span style="text-align: center; font-size: 13px; color: #5C6B68">{{w}}</span></sc-for>
-<sc-for list="{{calDays}}" as="d" hint-placeholder-count="31">
-<button onClick="{{d.pick}}" disabled="{{d.off}}" aria-label="{{d.name}}" aria-pressed="{{d.on}}" style="height: 42px; border: 0; padding: 0; border-radius: {{d.round}}; background: {{d.bg}}; color: {{d.fg}}; font-size: 15px; font-weight: {{d.w}}; visibility: {{d.vis}}; cursor: pointer">{{d.n}}</button>
-</sc-for>
-</div>
-<span style="text-align: center; font-size: 14px; color: #5C6B68">{{calHint}}</span>
-</div>
-</sc-if>
-<sc-if value="{{g.city}}" hint-placeholder-val="{{false}}">
-<div style="background: #FFFFFF; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
-<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #5C6B68">ابحث عن مدينة أو دولة
-<input type="text" value="{{cityText}}" onChange="{{cityType}}" style="box-sizing: border-box; width: 100%; min-height: 46px; padding: 8px 12px; border: 1.5px solid #B9C7C3; border-radius: 10px; background: #FFFFFF; color: #1C2B29; font-family: inherit; font-size: 16px">
-</label>
-<sc-for list="{{cityHits}}" as="h" hint-placeholder-count="4">
-<button onClick="{{h.pick}}" style="min-height: 46px; padding: 4px 8px; border: 0; border-bottom: 1px solid #EFEAE1; background: transparent; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: right; color: #1C2B29; font-size: 15px; cursor: pointer"><strong>{{h.name}}</strong><span style="font-size: 13px; color: #5C6B68">{{h.land}}</span></button>
-</sc-for>
-</div>
-</sc-if>
-<sc-if value="{{g.party}}" hint-placeholder-val="{{false}}">
-<div style="background: #FFFFFF; border-radius: 14px; padding: 6px 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); column-gap: 14px">
-<sc-for list="{{party}}" as="p" hint-placeholder-count="2">
-<div style="display: flex; align-items: center; justify-content: space-between">
-<span style="font-size: 14px">{{p.label}}</span>
-<div style="display: flex; align-items: center">
-<button onClick="{{p.more}}" aria-label="{{p.moreLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">+</button>
-<strong style="font-size: 17px">{{p.n}}</strong>
-<button onClick="{{p.less}}" aria-label="{{p.lessLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">−</button>
-</div>
-</div>
-</sc-for>
-</div>
-</sc-if>
-<sc-if value="{{g.ages}}" hint-placeholder-val="{{false}}">
-<div style="background: #FFFFFF; border-radius: 14px; padding: 4px 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); column-gap: 14px">
-<sc-for list="{{kidAges}}" as="k" hint-placeholder-count="2">
-<div style="display: flex; align-items: center; justify-content: space-between">
-<span style="font-size: 14px">{{k.label}}</span>
-<div style="display: flex; align-items: center">
-<button onClick="{{k.more}}" aria-label="{{k.moreLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">+</button>
-<strong style="min-width: 18px; text-align: center; font-size: 16px; color: {{k.fg}}">{{k.n}}</strong>
-<button onClick="{{k.less}}" aria-label="{{k.lessLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">−</button>
-</div>
-</div>
-</sc-for>
-</div>
-</sc-if>
-<sc-if value="{{g.booked}}" hint-placeholder-val="{{false}}">
-<div style="display: flex; flex-direction: column; gap: 6px">
-<sc-for list="{{bookings}}" as="b" hint-placeholder-count="1">
-<div style="background: #FFFFFF; border-radius: 14px; overflow: hidden">
-<button onClick="{{b.toggle}}" aria-expanded="{{b.open}}" style="width: 100%; min-height: 50px; padding: 6px 14px; border: 0; background: transparent; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: right; color: #1C2B29; font-size: 14px; cursor: pointer"><span style="font-weight: 600">{{b.sum}}</span><span style="flex: none; color: #0F5A52; font-weight: 700">{{b.act}}</span></button>
-<sc-if value="{{b.open}}" hint-placeholder-val="{{false}}">
-<div style="padding: 0 14px 14px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
-<sc-for list="{{b.fields}}" as="x" hint-placeholder-count="3">
-<label style="grid-column: {{x.span}}; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #5C6B68">{{x.label}}
-<input type="{{x.type}}" value="{{x.value}}" onChange="{{x.change}}" style="box-sizing: border-box; width: 100%; min-height: 46px; padding: 8px 12px; border: 1.5px solid #B9C7C3; border-radius: 10px; background: #FFFFFF; color: #1C2B29; font-family: inherit; font-size: 16px">
-</label>
-</sc-for>
-</div>
-</sc-if>
-</div>
-</sc-for>
-</div>
-</sc-if>
+<sc-use name="choices"></sc-use>
 </div>
 </sc-for>
 </div>
@@ -146,90 +63,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px soli
 </button>
 <sc-if value="{{g.open}}" hint-placeholder-val="{{false}}">
 <div style="padding: 2px 10px 12px; display: flex; flex-direction: column; gap: 6px">
-<div style="display: grid; grid-template-columns: repeat({{g.cols}}, minmax(0, 1fr)); gap: 7px">
-<sc-for list="{{g.items}}" as="c" hint-placeholder-count="4">
-<button onClick="{{c.pick}}" aria-pressed="{{c.on}}" style="min-height: 44px; padding: 4px; border-radius: 12px; border: 1.5px solid {{c.line}}; background: {{c.bg}}; color: {{c.fg}}; font-size: 14px; font-weight: 600; cursor: pointer">{{c.label}}</button>
-</sc-for>
-</div>
-<sc-if value="{{g.months}}" hint-placeholder-val="{{false}}">
-<div style="background: #FFFFFF; border-radius: 14px; padding: 10px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px">
-<sc-for list="{{monthItems}}" as="m" hint-placeholder-count="12">
-<button onClick="{{m.pick}}" aria-pressed="{{m.on}}" style="min-height: 44px; padding: 2px; border-radius: 10px; border: 1.5px solid {{m.line}}; background: {{m.bg}}; color: {{m.fg}}; font-size: 14px; font-weight: 600; cursor: pointer">{{m.label}}</button>
-</sc-for>
-</div>
-</sc-if>
-<sc-if value="{{g.cal}}" hint-placeholder-val="{{false}}">
-<div style="background: #FFFFFF; border-radius: 14px; padding: 8px 10px 12px; display: flex; flex-direction: column; gap: 4px">
-<div style="display: flex; align-items: center; justify-content: space-between">
-<button onClick="{{calPrev}}" aria-label="الشهر السابق" style="width: 44px; height: 44px; border: 0; background: transparent; cursor: pointer"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4l6 6-6 6" fill="none" stroke="#0F5A52" stroke-width="2.2"></path></svg></button>
-<strong style="font-size: 16px">{{calTitle}}</strong>
-<button onClick="{{calNext}}" aria-label="الشهر التالي" style="width: 44px; height: 44px; border: 0; background: transparent; cursor: pointer"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6" fill="none" stroke="#0F5A52" stroke-width="2.2"></path></svg></button>
-</div>
-<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 3px">
-<sc-for list="{{weekNames}}" as="w" hint-placeholder-count="7"><span style="text-align: center; font-size: 13px; color: #5C6B68">{{w}}</span></sc-for>
-<sc-for list="{{calDays}}" as="d" hint-placeholder-count="31">
-<button onClick="{{d.pick}}" disabled="{{d.off}}" aria-label="{{d.name}}" aria-pressed="{{d.on}}" style="height: 42px; border: 0; padding: 0; border-radius: {{d.round}}; background: {{d.bg}}; color: {{d.fg}}; font-size: 15px; font-weight: {{d.w}}; visibility: {{d.vis}}; cursor: pointer">{{d.n}}</button>
-</sc-for>
-</div>
-<span style="text-align: center; font-size: 14px; color: #5C6B68">{{calHint}}</span>
-</div>
-</sc-if>
-<sc-if value="{{g.city}}" hint-placeholder-val="{{false}}">
-<div style="background: #FFFFFF; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
-<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #5C6B68">ابحث عن مدينة أو دولة
-<input type="text" value="{{cityText}}" onChange="{{cityType}}" style="box-sizing: border-box; width: 100%; min-height: 46px; padding: 8px 12px; border: 1.5px solid #B9C7C3; border-radius: 10px; background: #FFFFFF; color: #1C2B29; font-family: inherit; font-size: 16px">
-</label>
-<sc-for list="{{cityHits}}" as="h" hint-placeholder-count="4">
-<button onClick="{{h.pick}}" style="min-height: 46px; padding: 4px 8px; border: 0; border-bottom: 1px solid #EFEAE1; background: transparent; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: right; color: #1C2B29; font-size: 15px; cursor: pointer"><strong>{{h.name}}</strong><span style="font-size: 13px; color: #5C6B68">{{h.land}}</span></button>
-</sc-for>
-</div>
-</sc-if>
-<sc-if value="{{g.party}}" hint-placeholder-val="{{false}}">
-<div style="background: #FFFFFF; border-radius: 14px; padding: 6px 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); column-gap: 14px">
-<sc-for list="{{party}}" as="p" hint-placeholder-count="2">
-<div style="display: flex; align-items: center; justify-content: space-between">
-<span style="font-size: 14px">{{p.label}}</span>
-<div style="display: flex; align-items: center">
-<button onClick="{{p.more}}" aria-label="{{p.moreLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">+</button>
-<strong style="font-size: 17px">{{p.n}}</strong>
-<button onClick="{{p.less}}" aria-label="{{p.lessLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">−</button>
-</div>
-</div>
-</sc-for>
-</div>
-</sc-if>
-<sc-if value="{{g.ages}}" hint-placeholder-val="{{false}}">
-<div style="background: #FFFFFF; border-radius: 14px; padding: 4px 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); column-gap: 14px">
-<sc-for list="{{kidAges}}" as="k" hint-placeholder-count="2">
-<div style="display: flex; align-items: center; justify-content: space-between">
-<span style="font-size: 14px">{{k.label}}</span>
-<div style="display: flex; align-items: center">
-<button onClick="{{k.more}}" aria-label="{{k.moreLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">+</button>
-<strong style="min-width: 18px; text-align: center; font-size: 16px; color: {{k.fg}}">{{k.n}}</strong>
-<button onClick="{{k.less}}" aria-label="{{k.lessLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">−</button>
-</div>
-</div>
-</sc-for>
-</div>
-</sc-if>
-<sc-if value="{{g.booked}}" hint-placeholder-val="{{false}}">
-<div style="display: flex; flex-direction: column; gap: 6px">
-<sc-for list="{{bookings}}" as="b" hint-placeholder-count="1">
-<div style="background: #FFFFFF; border-radius: 14px; overflow: hidden">
-<button onClick="{{b.toggle}}" aria-expanded="{{b.open}}" style="width: 100%; min-height: 50px; padding: 6px 14px; border: 0; background: transparent; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: right; color: #1C2B29; font-size: 14px; cursor: pointer"><span style="font-weight: 600">{{b.sum}}</span><span style="flex: none; color: #0F5A52; font-weight: 700">{{b.act}}</span></button>
-<sc-if value="{{b.open}}" hint-placeholder-val="{{false}}">
-<div style="padding: 0 14px 14px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
-<sc-for list="{{b.fields}}" as="x" hint-placeholder-count="3">
-<label style="grid-column: {{x.span}}; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #5C6B68">{{x.label}}
-<input type="{{x.type}}" value="{{x.value}}" onChange="{{x.change}}" style="box-sizing: border-box; width: 100%; min-height: 46px; padding: 8px 12px; border: 1.5px solid #B9C7C3; border-radius: 10px; background: #FFFFFF; color: #1C2B29; font-family: inherit; font-size: 16px">
-</label>
-</sc-for>
-</div>
-</sc-if>
-</div>
-</sc-for>
-</div>
-</sc-if>
+<sc-use name="choices"></sc-use>
 </div>
 </sc-if>
 </div>
@@ -438,6 +272,92 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px soli
 </sc-if>
 </div>
 </template>
+<template id="choices">
+<div style="display: grid; grid-template-columns: repeat({{g.cols}}, minmax(0, 1fr)); gap: 7px">
+<sc-for list="{{g.items}}" as="c" hint-placeholder-count="4">
+<button onClick="{{c.pick}}" aria-pressed="{{c.on}}" style="min-height: 44px; padding: 4px; border-radius: 12px; border: 1.5px solid {{c.line}}; background: {{c.bg}}; color: {{c.fg}}; font-size: 14px; font-weight: 600; cursor: pointer">{{c.label}}</button>
+</sc-for>
+</div>
+<sc-if value="{{g.months}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border-radius: 14px; padding: 10px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px">
+<sc-for list="{{monthItems}}" as="m" hint-placeholder-count="12">
+<button onClick="{{m.pick}}" aria-pressed="{{m.on}}" style="min-height: 44px; padding: 2px; border-radius: 10px; border: 1.5px solid {{m.line}}; background: {{m.bg}}; color: {{m.fg}}; font-size: 14px; font-weight: 600; cursor: pointer">{{m.label}}</button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{g.cal}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border-radius: 14px; padding: 8px 10px 12px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<button onClick="{{calPrev}}" aria-label="الشهر السابق" style="width: 44px; height: 44px; border: 0; background: transparent; cursor: pointer"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4l6 6-6 6" fill="none" stroke="#0F5A52" stroke-width="2.2"></path></svg></button>
+<strong style="font-size: 16px">{{calTitle}}</strong>
+<button onClick="{{calNext}}" aria-label="الشهر التالي" style="width: 44px; height: 44px; border: 0; background: transparent; cursor: pointer"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6" fill="none" stroke="#0F5A52" stroke-width="2.2"></path></svg></button>
+</div>
+<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 3px">
+<sc-for list="{{weekNames}}" as="w" hint-placeholder-count="7"><span style="text-align: center; font-size: 13px; color: #5C6B68">{{w}}</span></sc-for>
+<sc-for list="{{calDays}}" as="d" hint-placeholder-count="31">
+<button onClick="{{d.pick}}" disabled="{{d.off}}" aria-label="{{d.name}}" aria-pressed="{{d.on}}" style="height: 42px; border: 0; padding: 0; border-radius: {{d.round}}; background: {{d.bg}}; color: {{d.fg}}; font-size: 15px; font-weight: {{d.w}}; visibility: {{d.vis}}; cursor: pointer">{{d.n}}</button>
+</sc-for>
+</div>
+<span style="text-align: center; font-size: 14px; color: #5C6B68">{{calHint}}</span>
+</div>
+</sc-if>
+<sc-if value="{{g.city}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #5C6B68">ابحث عن مدينة أو دولة
+<input type="text" value="{{cityText}}" onChange="{{cityType}}" style="box-sizing: border-box; width: 100%; min-height: 46px; padding: 8px 12px; border: 1.5px solid #B9C7C3; border-radius: 10px; background: #FFFFFF; color: #1C2B29; font-family: inherit; font-size: 16px">
+</label>
+<sc-for list="{{cityHits}}" as="h" hint-placeholder-count="4">
+<button onClick="{{h.pick}}" style="min-height: 46px; padding: 4px 8px; border: 0; border-bottom: 1px solid #EFEAE1; background: transparent; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: right; color: #1C2B29; font-size: 15px; cursor: pointer"><strong>{{h.name}}</strong><span style="font-size: 13px; color: #5C6B68">{{h.land}}</span></button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{g.party}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border-radius: 14px; padding: 6px 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); column-gap: 14px">
+<sc-for list="{{party}}" as="p" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<span style="font-size: 14px">{{p.label}}</span>
+<div style="display: flex; align-items: center">
+<button onClick="{{p.more}}" aria-label="{{p.moreLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">+</button>
+<strong style="font-size: 17px">{{p.n}}</strong>
+<button onClick="{{p.less}}" aria-label="{{p.lessLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">−</button>
+</div>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{g.ages}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border-radius: 14px; padding: 4px 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); column-gap: 14px">
+<sc-for list="{{kidAges}}" as="k" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<span style="font-size: 14px">{{k.label}}</span>
+<div style="display: flex; align-items: center">
+<button onClick="{{k.more}}" aria-label="{{k.moreLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">+</button>
+<strong style="min-width: 18px; text-align: center; font-size: 16px; color: {{k.fg}}">{{k.n}}</strong>
+<button onClick="{{k.less}}" aria-label="{{k.lessLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">−</button>
+</div>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{g.booked}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{bookings}}" as="b" hint-placeholder-count="1">
+<div style="background: #FFFFFF; border-radius: 14px; overflow: hidden">
+<button onClick="{{b.toggle}}" aria-expanded="{{b.open}}" style="width: 100%; min-height: 50px; padding: 6px 14px; border: 0; background: transparent; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: right; color: #1C2B29; font-size: 14px; cursor: pointer"><span style="font-weight: 600">{{b.sum}}</span><span style="flex: none; color: #0F5A52; font-weight: 700">{{b.act}}</span></button>
+<sc-if value="{{b.open}}" hint-placeholder-val="{{false}}">
+<div style="padding: 0 14px 14px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{b.fields}}" as="x" hint-placeholder-count="3">
+<label style="grid-column: {{x.span}}; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #5C6B68">{{x.label}}
+<input type="{{x.type}}" value="{{x.value}}" onChange="{{x.change}}" style="box-sizing: border-box; width: 100%; min-height: 46px; padding: 8px 12px; border: 1.5px solid #B9C7C3; border-radius: 10px; background: #FFFFFF; color: #1C2B29; font-family: inherit; font-size: 16px">
+</label>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</sc-if>
+</template>
 <script>
 {
 // Minimal template runtime for this prototype only. Values are set as text or
@@ -613,6 +533,7 @@ function render(node, scope, out) {
   const tag = node.localName, kids = (to, s) => node.childNodes.forEach((n) => render(n, s, to));
   if (tag === 'sc-if') { if (read(node.getAttribute('value').match(whole)[1], scope)) kids(out, scope); return; }
   if (tag === 'sc-for') { (read(node.getAttribute('list').match(whole)[1], scope) ?? []).forEach((item) => kids(out, { ...scope, [node.getAttribute('as')]: item })); return; }
+  if (tag === 'sc-use') { document.getElementById(node.getAttribute('name')).content.childNodes.forEach((n) => render(n, scope, out)); return; }
   const el = document.createElementNS(node.namespaceURI, node.nodeName.toLowerCase() === tag ? tag : node.localName);
   let value;
   for (const { name, value: raw } of node.attributes) {
