@@ -3,6 +3,10 @@ const cities=['مدريد','إسطنبول','فيينا','باريس','لندن'
 const interests={culture:'متاحف',family:'أماكن أطفال',nature:'طبيعة',shopping:'تسوق',food:'مطاعم'};
 const normal=text=>text.trim().replace(/[أإآ]/g,'ا').toLowerCase();
 const search=value=>cities.filter(city=>normal(city).includes(normal(value))).slice(0,6);
+function partySuggestion(text){
+ if(text.includes('وحدي'))return 'وحدي';
+ return text.includes('زوجان')?'زوجان':null;
+}
 function infer(form,preferences){
  const manual=form.manual??{};
  const text=normal(preferences).replace(/[٠-٩]/g,n=>'٠١٢٣٤٥٦٧٨٩'.indexOf(n));
@@ -17,10 +21,9 @@ function infer(form,preferences){
  }
  if(!manual.interests)next.interests=Object.keys(interests).filter(key=>text.includes(normal(interests[key])));
  if(!manual.party){
-  const single=text.includes('وحدي'),couple=text.includes('زوجان');
-  next.party=single?'وحدي':couple?'زوجان':null;
+  next.party=partySuggestion(text);
   next.partySelected=Boolean(next.party);
-  next.adults=couple?2:1;
+  next.adults=next.party==='زوجان'?2:1;
  }
  return next;
 }
@@ -36,7 +39,7 @@ function forSubmission(form,zone){
  if(form.hotelNote?.trim())extras.push('فندق محجوز · '+form.hotelNote.trim());
  if(form.suggestCity&&!form.destination)extras.push('اقترح وجهة مناسبة');
  if(form.party==='أصدقاء')extras.push('رحلة أصدقاء');
- if(form.children&&ages.length===form.children&&ages.every(Number.isInteger))next.childAges=ages;
+ if(form.children&&ages.length===form.children&&ages.every(age=>Number.isInteger(age)))next.childAges=ages;
  else if(form.children){
   delete next.childAges;
   ages.forEach((age,i)=>{if(Number.isInteger(age))extras.push('عمر الطفل '+(i+1)+' · '+age+' سنة')});

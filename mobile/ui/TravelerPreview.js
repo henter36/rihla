@@ -74,7 +74,7 @@ function Elapsed(){
  </Card>;
 }
 export function PreviewAction({form:fields,session,locked,onLock,onDraft}){
- const form=fields.choices?require('./request-choices.cjs').forSubmission(fields,zoneFor(fields.destination)):fields;
+ const form=fields.choices?require('./request-choices.cjs').forSubmission(fields,zoneFor(fields.destination,true)):fields;
  const lock=useRef(false);
  const [busy,setBusy]=useState(false);
  let input,problem;

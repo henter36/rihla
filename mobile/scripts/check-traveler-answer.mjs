@@ -89,6 +89,8 @@ function operator(directory){
 async function submit(page,click){
  const fill=(name,value)=>click(page.getByRole('textbox',{name,exact:true}),value);
  await click('ابدأ');
+ await page.getByText('وين ودّك تروح؟').waitFor();
+ if(process.env.RIHLA_PHONE_PROOF==='1'&&page.viewportSize().width===390)console.log('ENTRY '+(await page.screenshot({type:'jpeg',quality:60})).toString('base64'));
  await click('مدريد');
  await fill('مدينة المغادرة','الرياض');
  await click('أكتب');
@@ -143,7 +145,7 @@ async function exercise(browser,loss,viewport){
  }
  async function launch(){
   if(requestId)access=openGeneralOperatorAccess(root,{testOnly:true,model,reopen:true,recoveryOnly:true});
-  web=await startGeneralOperator(process.argv[2],{access,owner,requestId,testOnly:true,recoveryOnly:!!requestId},
+  web=await startGeneralOperator(process.argv[2],{access,owner,requestId,testOnly:true,travelerAnswer:true,recoveryOnly:!!requestId},
    {dropStages:loss?['run','save','edit']:[]});
   page=await browser.newPage({serviceWorkers:'block',viewport});
   page.setDefaultTimeout(9000);
@@ -182,6 +184,7 @@ async function exercise(browser,loss,viewport){
   await launch();
   await page.getByTestId('traveler-program').waitFor();
   const ms=Math.round(performance.now()-submittedAt);
+  if(!loss&&process.env.RIHLA_PHONE_PROOF==='1'&&viewport.width===320)console.log('SUMMARY '+(await page.screenshot({type:'jpeg',quality:60})).toString('base64'));
   assert.equal(inputs.length,1);
   assert.equal(inputs[0].travelerScenario.preferences,wishes);
   assert.equal(inputs[0].destination,madrid.city);
