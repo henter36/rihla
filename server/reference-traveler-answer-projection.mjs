@@ -83,7 +83,7 @@ function projectStays(answer,conflicts,unresolved,selections){
  return numbered(answer.lodging,'stay').map(stay=>{
   const options=numbered(stay.options,stay.id+'-option'),selected=options.filter(o=>o.recommended);
   if(date(stay.checkIn)&&date(stay.checkOut)&&stay.checkOut<=stay.checkIn)conflicts.push(finding('LODGING_DATE_CONFLICT',stay.id));
-  if(selected.length>1)unresolved.push(finding('LODGING_CHOICE_AMBIGUOUS',stay.id));
+  if(selected.length>1&&selections[stay.id]===undefined)unresolved.push(finding('LODGING_CHOICE_AMBIGUOUS',stay.id));
   return {...stay,options,selectedOptionId:selections[stay.id]??(selected.length===1?selected[0].id:null)};
  });
 }
@@ -295,8 +295,8 @@ function reviewSelectedWindow(segment,context,conflicts,unresolved){
 function reviewSelectedOptions(days,segments,lodging,selections,context,conflicts,unresolved){
  for(const segment of segments){
   const option=segment?.selectedOption;
-  if(!option||selections[segment.id]===undefined||option.id===segment.recommended?.id)continue;
-  unresolved.push(finding('SELECTED_TRAVEL_CONNECTION_REVIEW',segment.id));
+  if(!option||selections[segment.id]===undefined)continue;
+  if(option.id!==segment.recommended?.id)unresolved.push(finding('SELECTED_TRAVEL_CONNECTION_REVIEW',segment.id));
   reviewSelectedWindow(segment,context,conflicts,unresolved);
   for(const day of days)for(const entry of day.schedule)reviewOptionTiming(day,entry,option,segment,conflicts);
  }

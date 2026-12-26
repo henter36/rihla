@@ -222,3 +222,13 @@ test('selected travel respects an explicit arrival window without mistaking offs
  answer.outbound.alternatives[0].arrival='2027-05-04T08:00Z';
  assert.ok(!projectTravelerAnswer(answer,ctx,selection).review.conflicts.some(o=>o.code==='SELECTED_TRAVEL_WINDOW_REVIEW'));
 });
+
+test('explicitly returning to the original recommendation still reviews current itinerary timing',()=>{
+ const answer=sample();
+ answer.return.recommended.departure='2027-05-05T09:45+02:00';
+ answer.return.recommended.arrival='2027-05-05T16:00+03:00';
+ const p=projectTravelerAnswer(answer,context,{return:'return-recommended'});
+ assert.ok(p.review.conflicts.some(o=>o.code==='SELECTED_TRAVEL_ACTIVITY_CONFLICT'&&o.id==='day-1-entry-2'));
+ assert.equal(p.view.return.selectedOption.id,'return-recommended');
+ assert.deepEqual(p.original,answer);
+});
