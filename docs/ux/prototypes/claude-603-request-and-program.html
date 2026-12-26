@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>رِحلة: طلب الرحلة وعرض البرنامج (#603)</title>
+<style>
+body{margin:0;background:#DDD8CE;color:#1C2B29;font:15px/1.6 'IBM Plex Sans Arabic',system-ui,sans-serif}
+.lab{max-width:760px;margin:auto;padding:16px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.lab nav{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.lab nav button{min-height:44px;padding:4px 12px;border:1px solid #5C6B68;border-radius:10px;background:#fff;color:#1C2B29;font:inherit;cursor:pointer}
+.lab nav button[aria-pressed=true]{background:#1C2B29;color:#fff}
+#phone{width:100%;max-width:390px;border-radius:22px;overflow:hidden;box-shadow:0 8px 30px #0003}
+#phone>div>div{width:100%!important}
+button,textarea,input{font-family:inherit}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid #E9B872;outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="lab">
+<strong>لوحة التجربة، ليست من التطبيق. الأماكن والأسعار والخريطة افتراضية.</strong>
+<nav id="lab" aria-label="شاشات التصميم"></nav>
+<div id="phone"></div>
+</div>
+<template id="screen">
+<div dir="rtl" style="width: 390px; height: {{h}}; box-sizing: border-box; position: relative; display: flex; flex-direction: column; background: #F6F3EE; color: #1C2B29; font-family: 'IBM Plex Sans Arabic', sans-serif; font-size: 15px; line-height: 1.6; overflow: hidden">
+
+<div style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column">
+
+<sc-if value="{{isForm}}" hint-placeholder-val="{{true}}">
+<div style="padding: 14px 16px 8px; display: flex; flex-direction: column; gap: 12px">
+<h1 style="margin: 0; font-size: 26px; line-height: 1.3; font-weight: 700; color: #0F3D39">وين ودّك تروح؟</h1>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 14px; background: #E6E0D6">
+<sc-for list="{{modes}}" as="m" hint-placeholder-count="2">
+<button onClick="{{m.pick}}" aria-pressed="{{m.on}}" style="min-height: 44px; border: 0; border-radius: 11px; background: {{m.bg}}; color: {{m.fg}}; font-size: 15px; font-weight: 700; cursor: pointer">{{m.label}}</button>
+</sc-for>
+</div>
+
+<sc-if value="{{isChoose}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="5">
+<div style="display: flex; flex-direction: column; gap: 5px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 700">{{g.label}}</h2>
+<div style="display: grid; grid-template-columns: repeat({{g.cols}}, minmax(0, 1fr)); gap: 7px">
+<sc-for list="{{g.items}}" as="c" hint-placeholder-count="4">
+<button onClick="{{c.pick}}" aria-pressed="{{c.on}}" style="min-height: 44px; padding: 4px; border-radius: 12px; border: 1.5px solid {{c.line}}; background: {{c.bg}}; color: {{c.fg}}; font-size: 14px; font-weight: 600; cursor: pointer">{{c.label}}</button>
+</sc-for>
+</div>
+<sc-if value="{{g.months}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border-radius: 14px; padding: 10px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px">
+<sc-for list="{{monthItems}}" as="m" hint-placeholder-count="12">
+<button onClick="{{m.pick}}" aria-pressed="{{m.on}}" style="min-height: 44px; padding: 2px; border-radius: 10px; border: 1.5px solid {{m.line}}; background: {{m.bg}}; color: {{m.fg}}; font-size: 14px; font-weight: 600; cursor: pointer">{{m.label}}</button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{g.cal}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border-radius: 14px; padding: 8px 10px 12px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<button onClick="{{calPrev}}" aria-label="الشهر السابق" style="width: 44px; height: 44px; border: 0; background: transparent; cursor: pointer"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4l6 6-6 6" fill="none" stroke="#0F5A52" stroke-width="2.2"></path></svg></button>
+<strong style="font-size: 16px">{{calTitle}}</strong>
+<button onClick="{{calNext}}" aria-label="الشهر التالي" style="width: 44px; height: 44px; border: 0; background: transparent; cursor: pointer"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6" fill="none" stroke="#0F5A52" stroke-width="2.2"></path></svg></button>
+</div>
+<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 3px">
+<sc-for list="{{weekNames}}" as="w" hint-placeholder-count="7"><span style="text-align: center; font-size: 13px; color: #5C6B68">{{w}}</span></sc-for>
+<sc-for list="{{calDays}}" as="d" hint-placeholder-count="31">
+<button onClick="{{d.pick}}" disabled="{{d.off}}" aria-label="{{d.name}}" aria-pressed="{{d.on}}" style="height: 42px; border: 0; padding: 0; border-radius: {{d.round}}; background: {{d.bg}}; color: {{d.fg}}; font-size: 15px; font-weight: {{d.w}}; visibility: {{d.vis}}; cursor: pointer">{{d.n}}</button>
+</sc-for>
+</div>
+<span style="text-align: center; font-size: 14px; color: #5C6B68">{{calHint}}</span>
+</div>
+</sc-if>
+<sc-if value="{{g.city}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #5C6B68">ابحث عن مدينة أو دولة
+<input type="text" value="{{cityText}}" onChange="{{cityType}}" style="box-sizing: border-box; width: 100%; min-height: 46px; padding: 8px 12px; border: 1.5px solid #B9C7C3; border-radius: 10px; background: #FFFFFF; color: #1C2B29; font-family: inherit; font-size: 16px">
+</label>
+<sc-for list="{{cityHits}}" as="h" hint-placeholder-count="4">
+<button onClick="{{h.pick}}" style="min-height: 46px; padding: 4px 8px; border: 0; border-bottom: 1px solid #EFEAE1; background: transparent; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: right; color: #1C2B29; font-size: 15px; cursor: pointer"><strong>{{h.name}}</strong><span style="font-size: 13px; color: #5C6B68">{{h.land}}</span></button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{g.party}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border-radius: 14px; padding: 6px 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); column-gap: 14px">
+<sc-for list="{{party}}" as="p" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<span style="font-size: 14px">{{p.label}}</span>
+<div style="display: flex; align-items: center">
+<button onClick="{{p.more}}" aria-label="{{p.moreLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">+</button>
+<strong style="font-size: 17px">{{p.n}}</strong>
+<button onClick="{{p.less}}" aria-label="{{p.lessLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">−</button>
+</div>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{g.ages}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border-radius: 14px; padding: 4px 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); column-gap: 14px">
+<sc-for list="{{kidAges}}" as="k" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<span style="font-size: 14px">{{k.label}}</span>
+<div style="display: flex; align-items: center">
+<button onClick="{{k.more}}" aria-label="{{k.moreLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">+</button>
+<strong style="min-width: 18px; text-align: center; font-size: 16px; color: {{k.fg}}">{{k.n}}</strong>
+<button onClick="{{k.less}}" aria-label="{{k.lessLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">−</button>
+</div>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{g.booked}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{bookings}}" as="b" hint-placeholder-count="1">
+<div style="background: #FFFFFF; border-radius: 14px; overflow: hidden">
+<button onClick="{{b.toggle}}" aria-expanded="{{b.open}}" style="width: 100%; min-height: 50px; padding: 6px 14px; border: 0; background: transparent; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: right; color: #1C2B29; font-size: 14px; cursor: pointer"><span style="font-weight: 600">{{b.sum}}</span><span style="flex: none; color: #0F5A52; font-weight: 700">{{b.act}}</span></button>
+<sc-if value="{{b.open}}" hint-placeholder-val="{{false}}">
+<div style="padding: 0 14px 14px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{b.fields}}" as="x" hint-placeholder-count="3">
+<label style="grid-column: {{x.span}}; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #5C6B68">{{x.label}}
+<input type="{{x.type}}" value="{{x.value}}" onChange="{{x.change}}" style="box-sizing: border-box; width: 100%; min-height: 46px; padding: 8px 12px; border: 1.5px solid #B9C7C3; border-radius: 10px; background: #FFFFFF; color: #1C2B29; font-family: inherit; font-size: 16px">
+</label>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{isWrite}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<label style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 15px; font-weight: 700">اكتب رحلتك بكلماتك</span>
+<textarea rows="4" value="{{text}}" onChange="{{type}}" style="box-sizing: border-box; width: 100%; padding: 12px 14px; border: 1.5px solid #0F5A52; border-radius: 14px; background: #FFFFFF; color: #1C2B29; font-size: 16px; line-height: 1.7; resize: none"></textarea>
+</label>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 700">هذا ما فهمناه. اضغط لتعديله</h2>
+<div style="background: #FFFFFF; border-radius: 14px; overflow: hidden">
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="6">
+<div style="border-bottom: 1px solid #EFEAE1; background: {{g.rowBg}}">
+<button onClick="{{g.toggle}}" aria-expanded="{{g.open}}" style="width: 100%; min-height: 48px; padding: 6px 14px; border: 0; background: transparent; display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: right; color: #1C2B29; font-size: 15px; cursor: pointer">
+<span style="flex: none; color: #5C6B68">{{g.short}}</span><span style="font-weight: 600; text-align: left">{{g.value}}</span>
+</button>
+<sc-if value="{{g.open}}" hint-placeholder-val="{{false}}">
+<div style="padding: 2px 10px 12px; display: flex; flex-direction: column; gap: 6px">
+<div style="display: grid; grid-template-columns: repeat({{g.cols}}, minmax(0, 1fr)); gap: 7px">
+<sc-for list="{{g.items}}" as="c" hint-placeholder-count="4">
+<button onClick="{{c.pick}}" aria-pressed="{{c.on}}" style="min-height: 44px; padding: 4px; border-radius: 12px; border: 1.5px solid {{c.line}}; background: {{c.bg}}; color: {{c.fg}}; font-size: 14px; font-weight: 600; cursor: pointer">{{c.label}}</button>
+</sc-for>
+</div>
+<sc-if value="{{g.months}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border-radius: 14px; padding: 10px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px">
+<sc-for list="{{monthItems}}" as="m" hint-placeholder-count="12">
+<button onClick="{{m.pick}}" aria-pressed="{{m.on}}" style="min-height: 44px; padding: 2px; border-radius: 10px; border: 1.5px solid {{m.line}}; background: {{m.bg}}; color: {{m.fg}}; font-size: 14px; font-weight: 600; cursor: pointer">{{m.label}}</button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{g.cal}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border-radius: 14px; padding: 8px 10px 12px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<button onClick="{{calPrev}}" aria-label="الشهر السابق" style="width: 44px; height: 44px; border: 0; background: transparent; cursor: pointer"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4l6 6-6 6" fill="none" stroke="#0F5A52" stroke-width="2.2"></path></svg></button>
+<strong style="font-size: 16px">{{calTitle}}</strong>
+<button onClick="{{calNext}}" aria-label="الشهر التالي" style="width: 44px; height: 44px; border: 0; background: transparent; cursor: pointer"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6" fill="none" stroke="#0F5A52" stroke-width="2.2"></path></svg></button>
+</div>
+<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 3px">
+<sc-for list="{{weekNames}}" as="w" hint-placeholder-count="7"><span style="text-align: center; font-size: 13px; color: #5C6B68">{{w}}</span></sc-for>
+<sc-for list="{{calDays}}" as="d" hint-placeholder-count="31">
+<button onClick="{{d.pick}}" disabled="{{d.off}}" aria-label="{{d.name}}" aria-pressed="{{d.on}}" style="height: 42px; border: 0; padding: 0; border-radius: {{d.round}}; background: {{d.bg}}; color: {{d.fg}}; font-size: 15px; font-weight: {{d.w}}; visibility: {{d.vis}}; cursor: pointer">{{d.n}}</button>
+</sc-for>
+</div>
+<span style="text-align: center; font-size: 14px; color: #5C6B68">{{calHint}}</span>
+</div>
+</sc-if>
+<sc-if value="{{g.city}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #5C6B68">ابحث عن مدينة أو دولة
+<input type="text" value="{{cityText}}" onChange="{{cityType}}" style="box-sizing: border-box; width: 100%; min-height: 46px; padding: 8px 12px; border: 1.5px solid #B9C7C3; border-radius: 10px; background: #FFFFFF; color: #1C2B29; font-family: inherit; font-size: 16px">
+</label>
+<sc-for list="{{cityHits}}" as="h" hint-placeholder-count="4">
+<button onClick="{{h.pick}}" style="min-height: 46px; padding: 4px 8px; border: 0; border-bottom: 1px solid #EFEAE1; background: transparent; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: right; color: #1C2B29; font-size: 15px; cursor: pointer"><strong>{{h.name}}</strong><span style="font-size: 13px; color: #5C6B68">{{h.land}}</span></button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{g.party}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border-radius: 14px; padding: 6px 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); column-gap: 14px">
+<sc-for list="{{party}}" as="p" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<span style="font-size: 14px">{{p.label}}</span>
+<div style="display: flex; align-items: center">
+<button onClick="{{p.more}}" aria-label="{{p.moreLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">+</button>
+<strong style="font-size: 17px">{{p.n}}</strong>
+<button onClick="{{p.less}}" aria-label="{{p.lessLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">−</button>
+</div>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{g.ages}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border-radius: 14px; padding: 4px 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); column-gap: 14px">
+<sc-for list="{{kidAges}}" as="k" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<span style="font-size: 14px">{{k.label}}</span>
+<div style="display: flex; align-items: center">
+<button onClick="{{k.more}}" aria-label="{{k.moreLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">+</button>
+<strong style="min-width: 18px; text-align: center; font-size: 16px; color: {{k.fg}}">{{k.n}}</strong>
+<button onClick="{{k.less}}" aria-label="{{k.lessLabel}}" style="width: 44px; height: 44px; border: 0; background: transparent; color: #0F5A52; font-size: 24px; font-weight: 700; cursor: pointer">−</button>
+</div>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{g.booked}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{bookings}}" as="b" hint-placeholder-count="1">
+<div style="background: #FFFFFF; border-radius: 14px; overflow: hidden">
+<button onClick="{{b.toggle}}" aria-expanded="{{b.open}}" style="width: 100%; min-height: 50px; padding: 6px 14px; border: 0; background: transparent; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: right; color: #1C2B29; font-size: 14px; cursor: pointer"><span style="font-weight: 600">{{b.sum}}</span><span style="flex: none; color: #0F5A52; font-weight: 700">{{b.act}}</span></button>
+<sc-if value="{{b.open}}" hint-placeholder-val="{{false}}">
+<div style="padding: 0 14px 14px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{b.fields}}" as="x" hint-placeholder-count="3">
+<label style="grid-column: {{x.span}}; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #5C6B68">{{x.label}}
+<input type="{{x.type}}" value="{{x.value}}" onChange="{{x.change}}" style="box-sizing: border-box; width: 100%; min-height: 46px; padding: 8px 12px; border: 1.5px solid #B9C7C3; border-radius: 10px; background: #FFFFFF; color: #1C2B29; font-family: inherit; font-size: 16px">
+</label>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{isWait}}" hint-placeholder-val="{{false}}">
+<div style="flex: 1; display: flex; flex-direction: column; background: #0F3D39; color: #FFFFFF">
+<svg viewBox="0 0 390 250" width="390" height="250" role="img" aria-label="رسم لأفق مدينة ومسار طائرة" style="display: block; flex: none">
+<circle cx="300" cy="78" r="30" fill="#E9B872"></circle>
+<path d="M20 150 C 120 40, 230 40, 330 130" fill="none" stroke="#BFD8D3" stroke-width="2" stroke-dasharray="6 7"></path>
+<path d="M176 60 l20 6 l-20 7 l4 -7 z" fill="#FFFFFF"></path>
+<path d="M0 250V190h40v-30h30v30h34v-52h18v-16h10v16h18v52h42v-24h50v24h26v-60l16-18 16 18v60h40v-34h50v94z" fill="#0F5A52"></path>
+</svg>
+<div style="padding: 24px 24px 28px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 26px; line-height: 1.35">نبني رحلتك إلى مدريد</h1>
+<p style="margin: 0; color: #BFD8D3">قد يستغرق عدة دقائق. يمكنك الخروج، وسنحفظ البرنامج في «رحلاتي» وننبهك.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<sc-for list="{{stages}}" as="g" hint-placeholder-count="4">
+<div style="display: flex; align-items: center; gap: 12px; opacity: {{g.op}}">
+<span style="width: 26px; height: 26px; box-sizing: border-box; border-radius: 13px; border: 2px solid {{g.ring}}; background: {{g.fill}}; color: #0F3D39; font-size: 14px; font-weight: 700; line-height: 22px; text-align: center">{{g.mark}}</span>
+<span style="font-size: 16px; font-weight: {{g.weight}}">{{g.label}}</span>
+</div>
+</sc-for>
+</div>
+<button onClick="{{toSummary}}" style="min-height: 50px; border: 0; border-radius: 12px; background: #E9B872; color: #0F3D39; font-size: 16px; font-weight: 700; cursor: pointer">اعرض البرنامج</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isSummary}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column">
+<div style="background: #0F3D39; color: #FFFFFF; position: relative; height: 176px; flex: none">
+<svg viewBox="0 0 390 176" width="390" height="176" aria-hidden="true" style="position: absolute; inset: 0">
+<circle cx="62" cy="52" r="24" fill="#E9B872"></circle>
+<path d="M0 176V132h30v-24h26v24h30v-46h16v-14h8v14h16v46h38v-20h44v20h24v-52l14-16 14 16v52h36v-28h40v28h54v44z" fill="#0F5A52"></path>
+</svg>
+<div style="position: absolute; right: 20px; top: 22px; display: flex; flex-direction: column; gap: 2px">
+<h1 style="margin: 0; font-size: 28px; line-height: 1.3">مدريد مع العائلة</h1>
+<span style="color: #BFD8D3; font-size: 15px">4–8 مايو · 5 أيام · {{people}} مسافرين</span>
+</div>
+</div>
+<div style="padding: 16px 16px 20px; display: flex; flex-direction: column; gap: 14px">
+
+<div style="background: #FFFFFF; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="color: #5C6B68">التكلفة التقريبية للجميع</span>
+<strong style="font-size: 22px; color: #0F5A52">{{total}} ر.س</strong>
+</div>
+<div style="display: flex; gap: 3px; height: 10px">
+<span style="flex: {{flightCost}}; background: #0F5A52; border-radius: 5px"></span>
+<span style="flex: {{hotelCost}}; background: #E9B872; border-radius: 5px"></span>
+<span style="flex: 1900; background: #8FB8B0; border-radius: 5px"></span>
+</div>
+<div style="display: flex; justify-content: space-between; font-size: 13px; color: #5C6B68">
+<span>طيران {{flightText}}</span><span>فندق {{hotelText}}</span><span>أنشطة 1,900</span>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 17px">اختر الفندق</h2>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{hotels}}" as="o" hint-placeholder-count="2">
+<button onClick="{{o.pick}}" aria-pressed="{{o.on}}" style="padding: 14px; border-radius: 14px; border: 2px solid {{o.line}}; background: #FFFFFF; text-align: right; color: #1C2B29; display: flex; flex-direction: column; gap: 3px; cursor: pointer">
+<strong style="font-size: 15px; line-height: 1.4">{{o.name}}</strong>
+<span style="font-size: 13px; color: #5C6B68">{{o.note}}</span>
+<span style="font-size: 14px; font-weight: 600">{{o.price}} ر.س</span>
+<span style="font-size: 13px; font-weight: 700; color: #0F5A52">{{o.state}}</span>
+</button>
+</sc-for>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 17px">اختر الطيران، ذهابًا وعودة</h2>
+<sc-for list="{{flights}}" as="o" hint-placeholder-count="2">
+<button onClick="{{o.pick}}" aria-pressed="{{o.on}}" style="padding: 12px 14px; border-radius: 14px; border: 2px solid {{o.line}}; background: #FFFFFF; text-align: right; color: #1C2B29; display: flex; justify-content: space-between; align-items: center; gap: 10px; cursor: pointer">
+<span style="display: flex; flex-direction: column"><strong style="font-size: 15px">{{o.name}}</strong><span style="font-size: 13px; color: #5C6B68">{{o.note}}</span></span>
+<span style="display: flex; flex-direction: column; align-items: flex-end"><span style="font-size: 14px; font-weight: 600">{{o.price}} ر.س</span><span style="font-size: 13px; font-weight: 700; color: #0F5A52">{{o.state}}</span></span>
+</button>
+</sc-for>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 17px">أيام الرحلة</h2>
+<div style="background: #FFFFFF; border-radius: 14px; overflow: hidden">
+<sc-for list="{{dayRows}}" as="d" hint-placeholder-count="5">
+<button onClick="{{d.open}}" style="width: 100%; min-height: 60px; padding: 10px 14px; border: 0; border-bottom: 1px solid #EFEAE1; background: #FFFFFF; display: flex; align-items: center; gap: 12px; text-align: right; color: #1C2B29; cursor: pointer">
+<span style="width: 38px; height: 38px; flex: none; border-radius: 10px; background: #E4EFEC; color: #0F5A52; font-weight: 700; line-height: 38px; text-align: center">{{d.num}}</span>
+<span style="flex: 1; display: flex; flex-direction: column"><strong style="font-size: 15px">{{d.title}}</strong><span style="font-size: 13px; color: #5C6B68">{{d.sub}}</span></span>
+<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M11 4 6 9l5 5" fill="none" stroke="#5C6B68" stroke-width="2"></path></svg>
+</button>
+</sc-for>
+</div>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isDay}}" hint-placeholder-val="{{false}}">
+<div style="padding: 16px 16px 20px; display: flex; flex-direction: column; gap: 14px">
+<button onClick="{{toSummary}}" style="align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: transparent; color: #0F5A52; font-size: 15px; font-weight: 600; cursor: pointer">ملخص الرحلة</button>
+<div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="5">
+<button onClick="{{t.open}}" aria-pressed="{{t.on}}" style="min-height: 56px; border: 0; border-radius: 12px; background: {{t.bg}}; color: {{t.fg}}; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.35; cursor: pointer"><span style="font-size: 13px">{{t.week}}</span><strong style="font-size: 17px">{{t.date}}</strong></button>
+</sc-for>
+</div>
+<div>
+<h1 style="margin: 0; font-size: 22px; line-height: 1.4">{{dayTitle}}</h1>
+<span style="font-size: 14px; color: #5C6B68">{{daySub}}</span>
+</div>
+<div style="position: relative; height: 132px">
+<svg viewBox="0 0 358 132" width="358" height="132" role="img" aria-label="خريطة تخطيطية لمحطات اليوم" style="display: block; border-radius: 14px; background: #DCE8E2">
+<path d="M0 96C90 70 130 128 220 100S320 60 358 74V132H0z" fill="#BCD6DA"></path>
+<path d="M0 34h358M70 0v132M210 0v132M300 0v132" stroke="#FFFFFF" stroke-width="5" opacity=".8"></path>
+<path d="M330 40 C 290 74 270 34 240 52 S 170 84 140 46 60 30 40 66" fill="none" stroke="#0F5A52" stroke-width="3" stroke-dasharray="2 6" stroke-linecap="round"></path>
+</svg>
+<sc-for list="{{pins}}" as="q" hint-placeholder-count="4"><span style="position: absolute; left: {{q.x}}; top: {{q.y}}; width: 26px; height: 26px; border-radius: 13px; background: #0F5A52; color: #FFFFFF; font-size: 13px; font-weight: 700; line-height: 26px; text-align: center">{{q.n}}</span></sc-for>
+</div>
+
+<div style="display: flex; flex-direction: column">
+<sc-for list="{{stops}}" as="s" hint-placeholder-count="4">
+<div style="display: flex; flex-direction: column">
+<div style="padding: 7px 14px; display: flex; align-items: center; gap: 10px; font-size: 13px; color: #5C6B68"><span style="width: 2px; height: 20px; background: #8FB8B0"></span>{{s.move}}</div>
+<div style="background: {{s.bg}}; border-radius: 14px; overflow: hidden">
+<button onClick="{{s.toggle}}" aria-expanded="{{s.open}}" style="width: 100%; padding: 14px; border: 0; background: transparent; display: flex; gap: 12px; align-items: center; text-align: right; color: #1C2B29; cursor: pointer">
+<span style="width: 50px; flex: none; font-size: 17px; font-weight: 700; color: #0F5A52">{{s.time}}</span>
+<span style="flex: 1; display: flex; flex-direction: column"><strong style="font-size: 16px">{{s.name}}</strong><span style="font-size: 13px; color: #5C6B68">{{s.info}}</span></span>
+</button>
+<sc-if value="{{s.actions}}" hint-placeholder-val="{{false}}">
+<div style="padding: 0 14px 14px; display: flex; gap: 8px">
+<button onClick="{{s.swap}}" style="flex: 1; min-height: 44px; border: 0; border-radius: 10px; background: #0F5A52; color: #FFFFFF; font-size: 14px; font-weight: 600; cursor: pointer">استبدل</button>
+<button onClick="{{s.later}}" style="flex: 1; min-height: 44px; border: 1.5px solid #0F5A52; border-radius: 10px; background: #FFFFFF; color: #0F5A52; font-size: 14px; font-weight: 600; cursor: pointer">أخّر 15 د</button>
+<button onClick="{{s.remove}}" style="flex: 1; min-height: 44px; border: 1.5px solid #8A2A1E; border-radius: 10px; background: #FFFFFF; color: #8A2A1E; font-size: 14px; font-weight: 600; cursor: pointer">احذف</button>
+</div>
+</sc-if>
+</div>
+</div>
+</sc-for>
+</div>
+<sc-if value="{{canUndo}}" hint-placeholder-val="{{false}}">
+<button onClick="{{undo}}" style="min-height: 44px; border: 0; border-radius: 12px; background: #FFF1DC; color: #8A5A0B; font-size: 15px; font-weight: 600; cursor: pointer">تراجع عن آخر تعديل</button>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{isTrips}}" hint-placeholder-val="{{false}}">
+<div style="padding: 24px 16px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; justify-content: space-between; align-items: center">
+<h1 style="margin: 0; font-size: 28px">رحلاتي</h1>
+<button onClick="{{toForm}}" style="min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: #E4EFEC; color: #0F5A52; font-size: 15px; font-weight: 600; cursor: pointer">رحلة جديدة</button>
+</div>
+<div style="background: #FFFFFF; border-radius: 18px; overflow: hidden">
+<svg viewBox="0 0 358 150" width="358" height="150" role="img" aria-label="رسم لأفق مدريد" style="display: block; background: #0F3D39">
+<circle cx="290" cy="46" r="24" fill="#E9B872"></circle>
+<path d="M0 150V108h26V84h26v24h28V60h16V46h8v14h16v48h36V88h42v20h22V56l14-16 14 16v52h34V80h38v28h38v42z" fill="#0F5A52"></path>
+</svg>
+<div style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div><h2 style="margin: 0; font-size: 22px">مدريد مع العائلة</h2><span style="color: #5C6B68">4–8 مايو · بعد 129 يومًا</span></div>
+<div style="background: #FFF1DC; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column"><strong style="color: #8A5A0B">الخطوة التالية</strong><span>تحقق من توفر الغرفة العائلية</span></div>
+<button onClick="{{toSummary}}" style="min-height: 50px; border: 0; border-radius: 12px; background: #0F5A52; color: #FFFFFF; font-size: 16px; font-weight: 700; cursor: pointer">افتح البرنامج</button>
+</div>
+</div>
+</div>
+</sc-if>
+</div>
+
+<sc-if value="{{isTrips}}" hint-placeholder-val="{{false}}">
+<div style="flex: none; background: #FFFFFF; border-top: 1px solid #E6E0D6; padding: 10px 8px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px">
+<sc-for list="{{nav}}" as="v" hint-placeholder-count="5"><span style="padding: 10px 0; border-radius: 12px; background: {{v.bg}}; color: {{v.fg}}; font-size: 13px; font-weight: {{v.w}}; text-align: center">{{v.label}}</span></sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{sheet}}" hint-placeholder-val="{{false}}">
+<div style="flex: none; background: #FFFFFF; border-radius: 18px 18px 0 0; padding: 18px 16px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 -8px 30px rgba(15,61,57,.18)">
+<h2 style="margin: 0; font-size: 18px">وش تبي نغيّر؟</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{asks}}" as="a" hint-placeholder-count="3">
+<button onClick="{{a.pick}}" style="min-height: 44px; padding: 6px 14px; border-radius: 22px; border: 1.5px solid #0F5A52; background: {{a.bg}}; color: {{a.fg}}; font-size: 14px; font-weight: 600; cursor: pointer">{{a.label}}</button>
+</sc-for>
+</div>
+<sc-if value="{{preview}}" hint-placeholder-val="{{false}}">
+<div style="background: #E4EFEC; border-radius: 12px; padding: 12px 14px"><strong>قبل الاعتماد:</strong> {{preview}}</div>
+</sc-if>
+<div style="display: flex; gap: 8px">
+<button onClick="{{applyAsk}}" style="flex: 2; min-height: 48px; border: 0; border-radius: 12px; background: #0F5A52; color: #FFFFFF; font-size: 15px; font-weight: 700; cursor: pointer">اعتمد التغيير</button>
+<button onClick="{{closeSheet}}" style="flex: 1; min-height: 48px; border: 1.5px solid #0F5A52; border-radius: 12px; background: #FFFFFF; color: #0F5A52; font-size: 15px; font-weight: 600; cursor: pointer">إلغاء</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{bar}}" hint-placeholder-val="{{true}}">
+<div style="flex: none; background: #FFFFFF; border-top: 1px solid #E6E0D6; padding: 12px 16px; display: flex; gap: 8px">
+<button onClick="{{main}}" style="flex: 2; min-height: 50px; border: 0; border-radius: 12px; background: #0F5A52; color: #FFFFFF; font-size: 16px; font-weight: 700; cursor: pointer">{{mainLabel}}</button>
+<sc-if value="{{canAsk}}" hint-placeholder-val="{{false}}">
+<button onClick="{{openSheet}}" style="flex: 1.3; min-height: 50px; border: 1.5px solid #0F5A52; border-radius: 12px; background: #FFFFFF; color: #0F5A52; font-size: 15px; font-weight: 600; cursor: pointer">اطلب تعديلًا</button>
+</sc-if>
+</div>
+</sc-if>
+</div>
+</template>
+<script>
+{
+// Minimal template runtime for this prototype only. Values are set as text or
+// attributes, never as markup.
+class DCLogic {
+  constructor(props) { this.props = props; }
+  setState(next) { this.state = { ...this.state, ...(typeof next === 'function' ? next(this.state) : next) }; draw(); }
+}
+class Component extends DCLogic {
+constructor(props) {
+super(props);
+const S = (time, name, info, move, alt, fixed) => ({ time, name, info, move, alt, fixed });
+this.state = {
+screen: props.screen ?? 'form', open: null, adults: 2, kids: 2, mode: props.mode ?? 'choose', text: 'مدريد مع العائلة من 4 إلى 8 مايو، رحلة هادئة ومتاحف تناسب الأطفال. عندنا موعد في متحف الفنون يوم 5 مايو.', touched: [], row: null, cityOpen: props.panel === 'city', cityText: '', ages: [9, 6], bookOpen: props.panel === 'booked' ? 'فندق' : null, book: { 'موعد ثابت': { name: 'متحف الفنون', day: '2027-05-05', time: '10:00' }, طيران: { go: '', back: '' }, فندق: { name: '', area: '' } }, whenOpen: props.calendar === 'open', calAt: 0, ...this.read('مدريد مع العائلة من 4 إلى 8 مايو، رحلة هادئة ومتاحف تناسب الأطفال. عندنا موعد في متحف الفنون يوم 5 مايو.'),
+hotel: 0, flight: 0, day: 1, stop: props.screen === 'day' ? 1 : null, sheet: false, ask: null, past: null,
+days: [
+{ title: 'وصول ويوم خفيف', stops: [S('10:00', 'حديقة المدينة', 'ساعة ونصف · مجاني', 'مشي · 10 دقائق من الفندق', 'ساحة المسرح'), S('13:00', 'غداء عائلي', 'خيارات حلال، يلزم التأكد', 'مشي · 8 دقائق', 'مطعم السوق'), S('16:00', 'السوق القديم', 'ساعتان · تسوق خفيف', 'مترو · 15 دقيقة', 'شارع التسوق')] },
+{ title: 'المتاحف والقصر', stops: [S('10:00', 'متحف الفنون', 'موعدك الثابت · لا يتغير', 'مترو · 20 دقيقة من الفندق', '', true), S('12:00', 'القصر الملكي', 'ساعة ونصف · يناسب الأطفال', 'مشي · 12 دقيقة', 'المتحف العلمي'), S('14:00', 'غداء عائلي', 'خيارات حلال، يلزم التأكد', 'مشي · 5 دقائق', 'مطعم الساحة'), S('16:30', 'ساحة المسرح', 'ساعة · جلسة خارجية', 'سيارة أجرة · 10 دقائق', 'حديقة المدينة')] },
+{ title: 'يوم الأطفال', stops: [S('10:00', 'حديقة الحيوان', '3 ساعات', 'سيارة أجرة · 20 دقيقة', 'المتحف العلمي'), S('13:30', 'غداء عائلي', 'داخل الحديقة', 'مشي · 5 دقائق', 'مطعم قريب'), S('16:30', 'شارع التسوق', 'ساعة ونصف', 'مترو · 25 دقيقة', 'السوق القديم')] },
+{ title: 'البلدة القديمة', stops: [S('10:30', 'قلعة الضاحية', 'ساعتان', 'قطار · 30 دقيقة', 'المطل الغربي'), S('13:30', 'غداء عائلي', 'مطعم محلي', 'مشي · 7 دقائق', 'مطعم الساحة'), S('17:30', 'المطل الغربي', 'وقت الغروب', 'مشي · 15 دقيقة', 'البلدة القديمة')] },
+{ title: 'وداع هادئ', stops: [S('10:00', 'سوق الصباح', 'ساعة ونصف', 'مشي · 10 دقائق', 'حي الفنانين'), S('13:00', 'غداء عائلي', 'قرب الفندق', 'مشي · 10 دقائق', 'مطعم السوق'), S('17:00', 'التوجه للمطار', 'الرحلة 21:00', 'سيارة أجرة · 35 دقيقة', '', true)] }
+]
+};
+if (props.panel === 'booked') this.state.extras = ['موعد ثابت', 'طيران', 'فندق'];
+if (this.state.start) this.state.calAt = this.monthsAhead(this.state.start);
+}
+change(fn) {
+this.setState((s) => {
+const days = s.days.map((d) => ({ ...d, stops: d.stops.map((x) => ({ ...x })) }));
+const stops = days[s.day].stops;
+fn(stops, days[s.day]);
+return { days, past: s.days, stop: null, sheet: false, ask: null };
+});
+}
+renderVals() {
+const s = this.state, go = (screen) => () => this.setState({ screen, sheet: false, stop: null }), num = (n) => n.toLocaleString('en-US');
+const chip = (label, on, pick) => ({ label, on, pick, line: on ? '#0F5A52' : '#D8D0C3', bg: on ? '#0F5A52' : '#FFFFFF', fg: on ? '#FFFFFF' : '#1C2B29' });
+const keep = (key) => [...new Set([...s.touched, key])];
+const one = (key, list) => list.map((x) => chip(x, s[key] === x, () => this.setState({ [key]: x, touched: keep(key) })));
+const many = (key, list) => list.map((x) => chip(x, s[key].includes(x), () => this.setState({ [key]: s[key].includes(x) ? s[key].filter((y) => y !== x) : [...s[key], x], touched: keep(key) })));
+const withOwn = (key, list, slot) => list.includes(s[key]) ? list : list.map((x) => (x === slot ? s[key] : x));
+const view = this.ahead(s.calAt), whenText = this.when(s, false);
+const pick = (list, key) => list.map((o, i) => ({ ...o, price: num(o.cost), on: s[key] === i, line: s[key] === i ? '#0F5A52' : '#E6E0D6', state: s[key] === i ? 'اخترته' : 'اختر هذا', pick: () => this.setState({ [key]: i }) }));
+const hotels = pick([{ name: 'فندق وسط المدينة', note: 'قريب من المترو', cost: 2750 }, { name: 'شقق عائلية', note: 'مطبخ وغرفتان', cost: 2300 }], 'hotel');
+const flights = pick([{ name: 'مباشر · 7 ساعات', note: '01:00 إلى 07:00 بتوقيت مدريد', cost: 10600 }, { name: 'توقف واحد · 9 س 20 د', note: 'أوفر بـ 2,400 ر.س', cost: 8200 }], 'flight');
+const f = flights[s.flight].cost, h = hotels[s.hotel].cost, week = ['ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'], day = s.days[s.day];
+const last = [...day.stops].reverse().find((x) => !x.fixed), firstFree = day.stops.find((x) => !x.fixed);
+const asks = [
+{ label: 'خفّف هذا اليوم', text: last ? 'نحذف «' + last.name + '» ويبقى الباقي كما هو.' : 'لا يوجد ما يمكن حذفه.', run: (l) => { const i = l.map((x) => !x.fixed).lastIndexOf(true); if (i >= 0) l.splice(i, 1); } },
+{ label: 'بداية متأخرة', text: firstFree ? 'نؤخر «' + firstFree.name + '» 15 دقيقة. المواعيد الثابتة لا تتغير.' : 'لا يوجد ما يمكن تأخيره.', run: (l) => { const x = l.find((y) => !y.fixed); if (x) x.time = this.plus(x.time); } },
+{ label: 'مكان مختلف', text: firstFree ? 'نستبدل «' + firstFree.name + '» بـ«' + firstFree.alt + '».' : 'لا يوجد بديل.', run: (l) => { const x = l.find((y) => !y.fixed); if (x) [x.name, x.alt] = [x.alt, x.name]; } }
+];
+const at = (k) => s.screen === k;
+return {
+h: this.props.tall ?? '844px',
+isForm: at('form'), isWait: at('wait'), isSummary: at('summary'), isDay: at('day'), isTrips: at('trips'),
+toForm: go('form'), toSummary: go('summary'),
+isChoose: s.mode === 'choose', isWrite: s.mode === 'write',
+modes: [['choose', 'أختار'], ['write', 'أكتب']].map(([k, label]) => ({ label, on: s.mode === k, bg: s.mode === k ? '#FFFFFF' : 'transparent', fg: s.mode === k ? '#0F5A52' : '#4A5855', pick: () => this.setState({ mode: k }) })),
+calTitle: this.names[view.getMonth()] + ' ' + view.getFullYear(), weekNames: ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'],
+calPrev: () => this.setState({ calAt: Math.max(0, s.calAt - 1) }), calNext: () => this.setState({ calAt: Math.min(23, s.calAt + 1) }),
+calHint: !s.start ? 'اختر يوم البداية' : !s.end ? 'اختر يوم العودة' : whenText,
+calDays: [...Array(view.getDay()).fill(null), ...Array.from({ length: new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate() }, (_, i) => i + 1)].map((n) => {
+if (!n) return { n: '', off: true, on: false, name: 'خانة فارغة', vis: 'hidden', bg: 'transparent', fg: '#5C6B68', w: 400, round: '0' };
+const t = new Date(view.getFullYear(), view.getMonth(), n).getTime(), edge = t === s.start || t === s.end, mid = s.end && t > s.start && t < s.end, off = t < this.today();
+return { n: String(n), off, on: Boolean(edge || mid), name: n + ' ' + this.names[view.getMonth()], vis: 'visible', w: edge ? 700 : 500, round: edge ? '12px' : '0', bg: edge ? '#0F5A52' : mid ? '#E4EFEC' : 'transparent', fg: edge ? '#FFFFFF' : off ? '#8B9693' : '#1C2B29',
+pick: () => this.setState(!s.start || s.end || t < s.start ? { start: t, end: null, touched: keep('when') } : { end: t, whenOpen: false, touched: keep('when') }) };
+}),
+monthItems: this.names.map((_, i) => { const d = this.ahead(i), v = this.names[d.getMonth()]; return chip(v, s.month === v, () => this.setState({ month: v, whenOpen: false, touched: keep('when') })); }),
+cityText: s.cityText, cityType: (e) => this.setState({ cityText: e.target.value }),
+cityHits: this.cities(s.cityText).map(([name, land]) => ({ name, land, pick: () => this.setState({ pickCity: name, cityOpen: false, cityText: '', touched: keep('pickCity') }) })),
+kidAges: Array.from({ length: s.kids }, (_, i) => {
+const a = s.ages[i], put = (n) => () => { const ages = Array.from({ length: s.kids }, (_, j) => s.ages[j] ?? null); ages[i] = n; this.setState({ ages }); };
+return { label: 'عمر ' + (['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع'][i]), n: a == null ? '؟' : a === 0 ? 'أقل من 1' : String(a), fg: a == null ? '#8A5A0B' : '#1C2B29', moreLabel: 'زد عمر الطفل ' + (i + 1), lessLabel: 'أنقص عمر الطفل ' + (i + 1), more: put(a == null ? 5 : Math.min(17, a + 1)), less: put(a == null ? 5 : Math.max(0, a - 1)) };
+}),
+bookings: s.extras.map((k) => {
+const v = s.book[k], open = s.bookOpen === k, set = (f) => (e) => this.setState({ book: { ...s.book, [k]: { ...v, [f]: e.target.value } } }), field = (f, label, type, span) => ({ label, type, span, value: v[f], change: set(f) });
+const d = v.day ? v.day.split('-').map(Number) : null;
+const sum = { 'موعد ثابت': [v.name, d && d[2] + ' ' + this.names[d[1] - 1], v.time], طيران: [v.go && 'ذهاب ' + v.go, v.back && 'عودة ' + v.back], فندق: [v.name, v.area] }[k].filter(Boolean).join(' · ');
+return { open, act: open ? 'تم' : sum ? 'عدّل' : 'أضف', sum: sum || { 'موعد ثابت': 'أضف تفاصيل الموعد', طيران: 'أضف رقم الرحلة أو وقتها', فندق: 'أضف اسم الفندق' }[k], toggle: () => this.setState({ bookOpen: open ? null : k }),
+fields: { 'موعد ثابت': [field('name', 'اسم الموعد ومكانه', 'text', '1 / -1'), field('day', 'اليوم', 'date', 'auto'), field('time', 'الوقت', 'time', 'auto')], طيران: [field('go', 'رحلة الذهاب', 'text', 'auto'), field('back', 'رحلة العودة', 'text', 'auto')], فندق: [field('name', 'اسم الفندق', 'text', '1 / -1'), field('area', 'الحي أو العنوان، إن عرفته', 'text', '1 / -1')] }[k] };
+}),
+text: s.text, type: (e) => { const text = e.target.value, got = this.read(text); s.touched.forEach((k) => (k === 'when' ? ['whenKind', 'start', 'end', 'month'] : [k]).forEach((x) => delete got[x])); this.setState({ text, ...got }); },
+groups: [
+{ key: 'pickCity', short: 'الوجهة', label: 'الوجهة', cols: 4, value: s.pickCity, city: s.cityOpen, items: ['مدريد', 'إسطنبول', 'مدينة أخرى', 'اقترحوا لي'].map((x) => {
+const own = x === 'مدينة أخرى' && !['مدريد', 'إسطنبول', 'اقترحوا لي'].includes(s.pickCity), other = x === 'مدينة أخرى';
+return chip(own ? s.pickCity : x, own || s.pickCity === x || (other && s.cityOpen), () => (other ? this.setState({ cityOpen: !s.cityOpen, cityText: '' }) : this.setState({ pickCity: x, cityOpen: false, touched: keep('pickCity') })));
+}).map((c, i, all) => (s.cityOpen && i !== 2 && all[2].on ? { ...c, on: false, line: '#D8D0C3', bg: '#FFFFFF', fg: '#1C2B29' } : c)) },
+{ key: 'when', short: 'التاريخ', label: 'تاريخ السفر', cols: 3, value: whenText,
+items: [['date', 'تاريخ محدد'], ['month', 'خلال شهر'], ['flex', 'مرن']].map(([k, label]) => chip(s.whenKind === k && k !== 'flex' && (k === 'date' ? s.end : s.month) ? this.when(s, true) : label, s.whenKind === k, () => this.setState({ whenKind: k, whenOpen: k !== 'flex' && !(s.whenOpen && s.whenKind === k), touched: keep('when'), calAt: k === 'date' && s.start ? this.monthsAhead(s.start) : 0 }))),
+cal: s.whenOpen && s.whenKind === 'date', months: s.whenOpen && s.whenKind === 'month' },
+...(s.whenKind === 'date' && s.end ? [] : [{ key: 'pickDays', short: 'المدة', label: 'كم المدة؟', cols: 4, value: s.pickDays, items: one('pickDays', withOwn('pickDays', ['3 أيام', '5 أيام', 'أسبوع', 'اقترحوا لي'], '3 أيام')) }]),
+{ key: 'pickWho', short: 'المسافرون', label: 'من معك؟', cols: 4, value: s.pickWho === 'عائلة' ? this.party(s.adults, s.kids) : s.pickWho, items: one('pickWho', ['وحدي', 'زوجان', 'عائلة', 'أصدقاء']), party: s.pickWho === 'عائلة', ages: s.pickWho === 'عائلة' && s.kids > 0 },
+{ key: 'likes', short: 'تحبون', label: 'وش تحب؟', cols: 3, value: s.likes.join('، ') || 'اقترحوا لي', items: many('likes', ['متاحف', 'أماكن أطفال', 'طبيعة', 'تسوق', 'مطاعم', 'هدوء']) },
+{ key: 'extras', short: 'محجوز', label: 'عندك شيء محجوز؟', cols: 3, value: s.extras.join('، ') || 'لا شيء', booked: s.extras.length > 0, items: ['موعد ثابت', 'طيران', 'فندق'].map((x) => chip(x, s.extras.includes(x), () => this.setState(s.extras.includes(x) ? { extras: s.extras.filter((y) => y !== x), bookOpen: null, touched: keep('extras') } : { extras: [...s.extras, x], bookOpen: x, touched: keep('extras') }))) }
+].map((g) => ({ ...g, open: s.row === g.key, rowBg: s.row === g.key ? '#E4EFEC' : '#FFFFFF', toggle: () => this.setState({ row: s.row === g.key ? null : g.key }) })),
+party: [['adults', 'البالغون', 1], ['kids', 'الأطفال', 0]].map(([k, label, min]) => ({ label, n: String(s[k]), moreLabel: 'زد ' + label, lessLabel: 'أنقص ' + label, more: () => this.setState({ [k]: Math.min(9, s[k] + 1) }), less: () => this.setState({ [k]: Math.max(min, s[k] - 1) }) })),
+stages: [['استلمنا طلبك', 2], ['نبحث عن الطيران والفنادق', 2], ['نرتب الأيام حول موعدك الثابت', 1], ['نراجع الأوقات والتنقلات', 0]].map(([label, n]) => ({ label, mark: n === 2 ? '✓' : ' ', op: n ? 1 : .65, ring: n ? '#E9B872' : '#BFD8D3', fill: n === 2 ? '#E9B872' : 'transparent', weight: n === 1 ? 700 : 500 })),
+people: String(s.adults + s.kids), total: num(f + h + 1900), flightCost: f, hotelCost: h, flightText: num(f), hotelText: num(h), hotels, flights,
+dayRows: s.days.map((d, i) => ({ num: String(4 + i), title: d.title, sub: d.stops.filter((x) => !x.name.includes('غداء')).map((x) => x.name).join('، '), open: () => this.setState({ screen: 'day', day: i, stop: null }) })),
+tabs: s.days.map((d, i) => ({ week: week[i], date: String(4 + i), on: i === s.day, bg: i === s.day ? '#0F5A52' : '#FFFFFF', fg: i === s.day ? '#FFFFFF' : '#1C2B29', open: () => this.setState({ day: i, stop: null, sheet: false }) })),
+dayTitle: day.title, daySub: day.stops.length + ' محطات · المبيت في ' + hotels[s.hotel].name,
+stops: day.stops.map((x, i) => ({ ...x, bg: x.fixed ? '#FFF1DC' : '#FFFFFF', open: s.stop === i, actions: s.stop === i && !x.fixed, toggle: () => this.setState({ stop: s.stop === i ? null : i }),
+swap: () => this.change((l) => { [l[i].name, l[i].alt] = [l[i].alt, l[i].name]; }), later: () => this.change((l) => { l[i].time = this.plus(l[i].time); }), remove: () => this.change((l) => { l.splice(i, 1); }) })),
+pins: day.stops.map((x, i) => ({ n: String(i + 1), x: [317, 227, 127, 27][i] + 'px', y: [27, 39, 33, 53][i] + 'px' })),
+nav: ['البداية', 'رحلاتي', 'المساعد', 'استكشف', 'الآن'].map((label) => ({ label, fg: label === 'رحلاتي' ? '#0F5A52' : '#5C6B68', w: label === 'رحلاتي' ? 700 : 400, bg: label === 'رحلاتي' ? '#E4EFEC' : 'transparent' })),
+canUndo: Boolean(s.past), undo: () => this.setState({ days: s.past, past: null, stop: null }),
+sheet: s.sheet, asks: asks.map((a, i) => ({ label: a.label, bg: s.ask === i ? '#0F5A52' : '#FFFFFF', fg: s.ask === i ? '#FFFFFF' : '#0F5A52', pick: () => this.setState({ ask: i }) })),
+preview: s.ask === null ? '' : asks[s.ask].text, applyAsk: () => s.ask !== null && this.change(asks[s.ask].run),
+openSheet: () => this.setState({ sheet: true, ask: null, screen: 'day' }), closeSheet: () => this.setState({ sheet: false }),
+bar: !s.sheet && !at('wait') && !at('trips'), canAsk: at('summary') || at('day'), main: at('form') ? go('wait') : go('trips'), mainLabel: at('form') ? 'اقترح البرنامج' : 'احفظ في رحلاتي'
+};
+}
+cities(q) {
+const all = [['لندن', 'بريطانيا'], ['باريس', 'فرنسا'], ['روما', 'إيطاليا'], ['دبي', 'الإمارات'], ['فيينا', 'النمسا'], ['القاهرة', 'مصر'], ['طوكيو', 'اليابان'], ['جنيف', 'سويسرا'], ['برشلونة', 'إسبانيا'], ['كوالالمبور', 'ماليزيا'], ['طرابزون', 'تركيا'], ['أبها', 'السعودية'], ['العلا', 'السعودية']];
+const flat = (x) => x.replace(/[أإآ]/g, 'ا').trim(), want = flat(q), hits = want ? all.filter((c) => c.some((x) => flat(x).includes(want))) : all;
+return hits.length ? hits.slice(0, 4) : [[q.trim(), 'استخدم ما كتبته']];
+}
+get names() { return ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر']; }
+today() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }
+ahead(n) { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() + n, 1); }
+monthsAhead(t) { const a = new Date(), b = new Date(t); return Math.max(0, (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth()); }
+count(n) { return n === 1 ? 'يوم واحد' : n === 2 ? 'يومان' : n + (n > 10 ? ' يومًا' : ' أيام'); }
+when(s, short) {
+if (s.whenKind === 'month') return s.month ?? 'اختر الشهر';
+if (s.whenKind !== 'date') return 'مرن';
+if (!s.end) return 'اختر التاريخ';
+const a = new Date(s.start), b = new Date(s.end), m = (d) => this.names[d.getMonth()], one = a.getTime() === b.getTime();
+const text = one ? a.getDate() + ' ' + m(a) : a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear() ? a.getDate() + '–' + b.getDate() + ' ' + m(a) : a.getDate() + ' ' + m(a) + ' – ' + b.getDate() + ' ' + m(b);
+return short ? text : text + ' · ' + this.count(Math.round((b - a) / 86400000) + 1);
+}
+readWhen(t) {
+const plain = this.names.map((m) => m.replace(/[أإآ]/g, 'ا')), at = plain.findIndex((m) => t.includes(m)), none = { whenKind: 'flex', start: null, end: null, month: null };
+if (at < 0) return none;
+const x = t.match(new RegExp('(\\d{1,2})\\s*(?:-|–|الى|حتى|ل)\\s*(\\d{1,2})\\s*(?:' + plain.join('|') + ')'));
+if (x) {
+const y = new Date().getFullYear(), day = (yy, d) => new Date(yy, plain.findIndex((m) => x[0].includes(m)), Number(d));
+const yy = day(y, x[1]).getTime() < this.today() ? y + 1 : y, a = day(yy, x[1]), b = day(yy, x[2]);
+if (b >= a && a.getDate() === Number(x[1]) && b.getDate() === Number(x[2])) return { whenKind: 'date', start: a.getTime(), end: b.getTime(), month: null };
+}
+return { ...none, whenKind: 'month', month: this.names[at] };
+}
+read(text) {
+const t = text.replace(/[أإآ]/g, 'ا'), has = (re) => re.test(t);
+const first = (list, none) => { const hit = list.find(([re]) => has(re)); return hit ? hit[1] : none; };
+const n = t.match(/(\d+)\s*(?:ايام|يوم)/), words = { ثلاثة: 3, اربعة: 4, خمسة: 5, ستة: 6, سبعة: 7, عشرة: 10 }, w = Object.keys(words).find((k) => t.includes(k + ' ايام'));
+const days = w ? words[w] : n && /ايام/.test(n[0]) ? Number(n[1]) : 0;
+return {
+pickCity: first([[/مدريد/, 'مدريد'], [/اسطنبول/, 'إسطنبول'], [/لندن/, 'لندن'], [/باريس/, 'باريس'], [/روما/, 'روما'], [/دبي/, 'دبي'], [/فيينا/, 'فيينا'], [/القاهرة/, 'القاهرة'], [/طوكيو/, 'طوكيو']], 'اقترحوا لي'),
+...this.readWhen(t),
+pickDays: days ? days + (days > 10 ? ' يومًا' : ' أيام') : has(/اسبوع/) ? 'أسبوع' : 'اقترحوا لي',
+pickWho: first([[/عائل|اطفال|عيال/, 'عائلة'], [/زوجت|زوجي/, 'زوجان'], [/اصدقا|اصحاب|الربع/, 'أصدقاء'], [/وحدي|لحالي/, 'وحدي']], 'غير محدد'),
+likes: [[/متحف|متاحف/, 'متاحف'], [/اطفال/, 'أماكن أطفال'], [/طبيع|جبال|بحر/, 'طبيعة'], [/تسوق|اسواق/, 'تسوق'], [/مطعم|مطاعم|اكل/, 'مطاعم'], [/هاد|هدوء/, 'هدوء']].filter(([re]) => has(re)).map((x) => x[1]),
+extras: [[/موعد/, 'موعد ثابت'], [/حجزت.*(طيران|رحلة)|طيران محجوز/, 'طيران'], [/حجزت.*فندق|فندق محجوز/, 'فندق']].filter(([re]) => has(re)).map((x) => x[1])
+};
+}
+party(a, k) {
+const A = a === 1 ? 'بالغ' : a === 2 ? 'بالغان' : a + ' بالغين', K = k === 1 ? 'طفل' : k === 2 ? 'طفلان' : k + ' أطفال';
+return k ? A + ' و' + K : A;
+}
+plus(t) {
+const m = Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) + 15;
+return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+}
+}
+const root = document.getElementById('phone'), source = document.getElementById('screen').content;
+const read = (path, scope) => path === 'true' ? true : path === 'false' ? false : path.split('.').reduce((v, k) => v?.[k], scope);
+const whole = /^\{\{([\w.$]+)\}\}$/, holes = /\{\{([\w.$]+)\}\}/g;
+const fill = (text, scope) => text.replace(holes, (_, p) => read(p, scope) ?? '');
+function render(node, scope, out) {
+  if (node.nodeType === 3) { out.append(fill(node.data, scope)); return; }
+  if (node.nodeType !== 1) return;
+  const tag = node.localName, kids = (to, s) => node.childNodes.forEach((n) => render(n, s, to));
+  if (tag === 'sc-if') { if (read(node.getAttribute('value').match(whole)[1], scope)) kids(out, scope); return; }
+  if (tag === 'sc-for') { (read(node.getAttribute('list').match(whole)[1], scope) ?? []).forEach((item) => kids(out, { ...scope, [node.getAttribute('as')]: item })); return; }
+  const el = document.createElementNS(node.namespaceURI, node.nodeName.toLowerCase() === tag ? tag : node.localName);
+  let value;
+  for (const { name, value: raw } of node.attributes) {
+    const hole = raw.match(whole), v = hole ? read(hole[1], scope) : fill(raw, scope);
+    if (name === 'onclick') el.addEventListener('click', v);
+    else if (name === 'onchange') el.addEventListener('input', v);
+    else if (name === 'value') value = v;
+    else if (name === 'disabled') el.disabled = Boolean(v);
+    else el.setAttribute(name, v);
+  }
+  kids(el, scope);
+  if (value !== undefined) el.value = value;
+  out.append(el);
+}
+const starts = [['أختار', {}], ['أكتب', { mode: 'write' }], ['التاريخ', { calendar: 'open' }], ['مدينة أخرى', { panel: 'city' }], ['المحجوز', { panel: 'booked' }], ['الانتظار', { screen: 'wait' }], ['الملخص', { screen: 'summary' }], ['اليوم', { screen: 'day' }], ['رحلاتي', { screen: 'trips' }]];
+let app, chosen = 0;
+function draw() {
+  if (!app) return;
+  const focusable = () => [...root.querySelectorAll('button,input,textarea')], old = document.activeElement, at = focusable().indexOf(old);
+  let caret = null; try { caret = old.selectionStart; } catch { /* date and time inputs have no caret */ }
+  const scroll = root.querySelector('[data-scroll]')?.scrollTop ?? 0, box = document.createElement('div');
+  source.childNodes.forEach((n) => render(n, app.renderVals(), box));
+  root.replaceChildren(box);
+  const pane = box.firstElementChild.firstElementChild; pane.dataset.scroll = ''; pane.scrollTop = scroll;
+  if (at >= 0) { const next = focusable()[at]; next?.focus({ preventScroll: true }); if (caret !== null) try { next.setSelectionRange(caret, caret); } catch { /* same */ } }
+}
+const lab = document.getElementById('lab');
+function open(i) {
+  chosen = i; app = null; const made = new Component(starts[i][1]); app = made; root.replaceChildren(); draw();
+  lab.replaceChildren(...starts.map(([label], j) => { const b = document.createElement('button'); b.textContent = label; b.setAttribute('aria-pressed', j === chosen); b.onclick = () => open(j); return b; }));
+}
+open(0);
+}
+</script>
+</body>
+</html>
