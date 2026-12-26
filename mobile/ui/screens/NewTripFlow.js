@@ -9,7 +9,8 @@ const f=require('../format.cjs');
 const pm=require('../picker-model.cjs');
 import {Radio} from '../PlaceSearch';
 import {RouteStep} from './EditFlow';
-import {PreviewFields,PreviewAction} from '../TravelerPreview';
+import RequestChoices from '../RequestChoices';
+import {PreviewFields,PreviewAction,WindowFields} from '../TravelerPreview';
 import PartialDraft from './PartialDraft';
 import {TravelDates} from '../TripChoices';
 const {needsPeriod,range}=require('../general-entry.cjs');
@@ -92,7 +93,7 @@ const mobilityChoices=[{value:'walk',label:em.MODE.walk},{value:'transit',label:
 function MoreDetails({form,onChange}){
  const paceKey=form.wholeJourney?'wholePace':'pace';
  const modeKey=form.wholeJourney?'wholeMode':'mode';
- const set=(k,v)=>onChange({...form,[k]:v});
+ const set=(k,v)=>onChange({...form,[k]:v,manual:{...form.manual,[k]:true}});
  const touched=!!form.travelModes?.length||!!form.wholePace||!!form.wholeMode||(form.fixed??[]).length>0||form.interests.length>0||form.pace!=='balanced'||form.mode!=='walk'||form.start!=='09:00'||form.end!=='20:00';
  const [open,setOpen]=useState(touched);
  return <View style={s.gap}>
@@ -101,6 +102,18 @@ function MoreDetails({form,onChange}){
    {!open&&<Txt style={s.caption}>الاهتمامات، وإيقاع اليوم، والتنقل، وساعات اليوم، والمواعيد الثابتة. يقترحها البرنامج إن تركتها.</Txt>}
   </Pressable>
   {open&&<>
+   {form.choices&&<>
+    <Field label="الميزانية المستهدفة للرحلة كاملة" value={form.budget??''} onChange={v=>set('budget',v)}/>
+    {!!form.budget&&<Radio label="العملة" options={['ريال سعودي','يورو','دولار أمريكي','درهم إماراتي','جنيه إسترليني'].map((label,i)=>({label,value:['SAR','EUR','USD','AED','GBP'][i]}))} value={form.currency??''} onChange={v=>set('currency',v)}/>}
+    <Field label="مدينة الوصول النهائية عند العودة" value={form.returnCity??''} onChange={v=>set('returnCity',v)}/>
+    <Field label="المبيت (اختياري)" value={form.basePlace} onChange={v=>set('basePlace',v)}/>
+    {!!form.origin?.trim()&&<Field label="دولة المغادرة" value={form.originCountry??''} onChange={v=>set('originCountry',v)}/>}
+    {((form.startDate&&form.lastDate)||form.arrival||form.departure)&&<>
+     <WindowFields Field={Field} label="الوصول" date={form.startDate} value={form.arrival} onChange={v=>set('arrival',v)}/>
+     <WindowFields Field={Field} label="المغادرة" date={form.lastDate} value={form.departure} onChange={v=>set('departure',v)}/>
+     <Button variant="outline" title={form.dateLineCrossing?'إلغاء عبور خط التاريخ الدولي':'أعبر خط التاريخ الدولي'} onPress={()=>set('dateLineCrossing',form.dateLineCrossing?undefined:true)}/>
+    </>}
+   </>}
    <Txt weight="semibold">ما يهمك؟</Txt>
    <Chips label="الاهتمامات" options={nt.INTERESTS} values={form.interests} onToggle={v=>set('interests',form.interests.includes(v)?form.interests.filter(x=>x!==v):[...form.interests,v])}/>
    <Txt weight="semibold">إيقاع اليوم</Txt>
@@ -109,8 +122,10 @@ function MoreDetails({form,onChange}){
    {form.travelerCase||form.previewOnly?<Chips label="وسائل التنقل" options={form.previewOnly?[...modeChoices,{value:'flight',label:'طيران'}]:modeChoices} values={form.travelModes??[]}
     onToggle={v=>set('travelModes',form.travelModes?.includes(v)?form.travelModes.filter(x=>x!==v):[...(form.travelModes??[]),v])}/>:
    <Radio label="التنقل" options={form.wholeJourney?[automaticChoice,...mobilityChoices]:mobilityChoices} value={form[modeKey]??''} onChange={v=>set(modeKey,v)}/> }
-   <DayHours form={form} onChange={onChange}/>
-   <FixedAppointments form={form} onChange={onChange}/>
+   {form.choices?<DayHours form={form} onChange={onChange}/>:<>
+    <DayHours form={form} onChange={onChange}/>
+    <FixedAppointments form={form} onChange={onChange}/>
+   </>}
    {form.wholeJourney&&!form.previewOnly&&form.fixed?.length>0&&<>
     <Txt weight="semibold">توقيت المواعيد الثابتة</Txt>
     <Txt style={s.caption}>اختر التوقيت إذا كانت جميع مواعيدك في المنطقة الزمنية نفسها.</Txt>
@@ -203,6 +218,7 @@ function GeneralBasics({form,onChange}){
  </View>;
 }
 function Basics({form,onChange,item}){
+ if(form.choices)return <RequestChoices form={form} onChange={onChange} Field={Field} Fixed={FixedAppointments} More={MoreDetails}/>;
  if(form.previewOnly&&Object.hasOwn(form,'lastDate'))return <GeneralBasics form={form} onChange={onChange}/>;
  const set=(k,v)=>onChange(changeBase(form,k,v));
  const auto=nt.zoneFor(form.destination);
@@ -345,7 +361,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const known=useRef(ap.emptyKnown());
  const previewOnly=!!api.generalPreview;
  const [locked,setLocked]=useState(Boolean(api.generalPreview?.locked));
- const form={...fields,previewOnly,travelerCase:api.travelerCase,wholeJourney:previewOnly||typeof api.acceptWholeJob==='function'};
+ const form={...fields,choices:api.generalPreview?.initial?.answerEntry===true&&Object.hasOwn(fields,'lastDate'),previewOnly,travelerCase:api.travelerCase,wholeJourney:previewOnly||typeof api.acceptWholeJob==='function'};
  const locality=String(draft?.trip?.destination??form.destination??'').trim();
  const call=(promise,then,onFail,errorText=nt.generationError)=>{
   setBusy(true);setError('');
@@ -573,7 +589,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const back={basics:locked?null:onCancel,draft:null,plan:null,outcome:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
 
  return <ScrollView contentContainerStyle={[s.body,previewOnly&&s.general]} keyboardShouldPersistTaps="handled">
-  <FlowHeading readOnly={api.calibrationReadOnly} back={back} step={step} dv={dv} reference={reference} destination={form.destination} recoveringPilot={recoveringPilot} operatorPilot={api.operatorPilot}/>
+  {!(form.choices&&step==='basics')&&<FlowHeading readOnly={api.calibrationReadOnly} back={back} step={step} dv={dv} reference={reference} destination={form.destination} recoveringPilot={recoveringPilot} operatorPilot={api.operatorPilot}/>}
   {step!=='plan'&&error!==''&&<Banner tone="danger" text={error}/>}
 
   {step==='basics'&&!recoveringPilot&&form.fromBooking&&<Card style={s.gap}>

@@ -19,7 +19,7 @@ function publicState(state){
  return {...view,receipt:state.receipt,review:state.review,...(native?{travelerAnswer:true}:{})};
 }
 function travelerApi(host){
- const present=state=>({...publicState(state),recoveryOnly:host.recoveryOnly===true,testOnly:host.testOnly===true});
+ const present=state=>({...publicState(state),...(host.answerEntry?{answerEntry:true}:{}),...(!state.locked&&host.previousOrigin?{previousOrigin:host.previousOrigin}:{}),recoveryOnly:host.recoveryOnly===true,testOnly:host.testOnly===true});
 
  const trips=sessionTrips(host);
  async function get(path){
@@ -65,8 +65,8 @@ function lossStage(path){
  if(path.startsWith('/itineraries/')&&path.endsWith('/approve'))return 'save';
  return null;
 }
-export function openGeneralOperatorWeb(directory,session,{dropStages=[],recoveryOnly=false,testOnly=false}={}){
- return serve(directory,async()=>Object.assign(await operatorSession(session),{recoveryOnly,testOnly}),dropStages);
+export function openGeneralOperatorWeb(directory,session,{dropStages=[],recoveryOnly=false,testOnly=false,answerEntry=false}={}){
+ return serve(directory,async()=>Object.assign(await operatorSession(session),{recoveryOnly,testOnly,answerEntry}),dropStages);
 }
 export function openGeneralWeb(directory,{loseResponse=false}={}){
  return serve(directory,async(root,ownerId)=>{

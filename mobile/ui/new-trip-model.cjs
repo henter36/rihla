@@ -35,10 +35,10 @@ const ZONES = [
   ['Asia/Kuala_Lumpur', 'ماليزيا'], ['Asia/Bangkok', 'تايلاند'], ['Asia/Tokyo', 'اليابان'], ['Asia/Tbilisi', 'جورجيا'],
 ].map(([value, label]) => ({value, label}));
 
-function zoneFor(destination) {
+function zoneFor(destination, exact=false) {
   const d = String(destination ?? '').trim().toLowerCase();
-  if (!d) return null;
-  return CITY_ZONES.find(([names]) => names.some(n => d.includes(n)))?.[1] ?? null;
+  const match = d && CITY_ZONES.find(([names]) => names.some(n => exact ? d===n : d.includes(n)));
+  return match ? match[1] : null;
 }
 
 const INTERESTS = [
