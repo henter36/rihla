@@ -37,8 +37,8 @@ const ZONES = [
 
 function zoneFor(destination, exact=false) {
   const d = String(destination ?? '').trim().toLowerCase();
-  if (!d) return null;
-  return CITY_ZONES.find(([names]) => names.some(n => exact ? d===n : d.includes(n)))?.[1] ?? null;
+  const match = d && CITY_ZONES.find(([names]) => names.some(n => exact ? d===n : d.includes(n)));
+  return match ? match[1] : null;
 }
 
 const INTERESTS = [

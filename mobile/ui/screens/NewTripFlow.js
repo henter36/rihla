@@ -10,7 +10,7 @@ const pm=require('../picker-model.cjs');
 import {Radio} from '../PlaceSearch';
 import {RouteStep} from './EditFlow';
 import RequestChoices from '../RequestChoices';
-import {PreviewFields,PreviewAction} from '../TravelerPreview';
+import {PreviewFields,PreviewAction,WindowFields} from '../TravelerPreview';
 import PartialDraft from './PartialDraft';
 import {TravelDates} from '../TripChoices';
 const {needsPeriod,range}=require('../general-entry.cjs');
@@ -107,6 +107,12 @@ function MoreDetails({form,onChange}){
     {!!form.budget&&<Radio label="العملة" options={['ريال سعودي','يورو','دولار أمريكي','درهم إماراتي','جنيه إسترليني'].map((label,i)=>({label,value:['SAR','EUR','USD','AED','GBP'][i]}))} value={form.currency??''} onChange={v=>set('currency',v)}/>}
     <Field label="مدينة الوصول النهائية عند العودة" value={form.returnCity??''} onChange={v=>set('returnCity',v)}/>
     <Field label="المبيت (اختياري)" value={form.basePlace} onChange={v=>set('basePlace',v)}/>
+    {!!form.origin?.trim()&&<Field label="دولة المغادرة" value={form.originCountry??''} onChange={v=>set('originCountry',v)}/>}
+    {((form.startDate&&form.lastDate)||form.arrival||form.departure)&&<>
+     <WindowFields Field={Field} label="الوصول" date={form.startDate} value={form.arrival} onChange={v=>set('arrival',v)}/>
+     <WindowFields Field={Field} label="المغادرة" date={form.lastDate} value={form.departure} onChange={v=>set('departure',v)}/>
+     <Button variant="outline" title={form.dateLineCrossing?'إلغاء عبور خط التاريخ الدولي':'أعبر خط التاريخ الدولي'} onPress={()=>set('dateLineCrossing',form.dateLineCrossing?undefined:true)}/>
+    </>}
    </>}
    <Txt weight="semibold">ما يهمك؟</Txt>
    <Chips label="الاهتمامات" options={nt.INTERESTS} values={form.interests} onToggle={v=>set('interests',form.interests.includes(v)?form.interests.filter(x=>x!==v):[...form.interests,v])}/>
