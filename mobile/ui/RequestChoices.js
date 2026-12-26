@@ -36,7 +36,7 @@ function City({form:f,put,Field}){
  };
  return <>
   <Grid items={['مدريد','إسطنبول','مدينة أخرى','اقترحوا لي']} selected={[f.suggestCity?'اقترحوا لي':f.destination]}
-   pick={v=>v==='مدينة أخرى'?toggle(!open):pick(v==='اقترحوا لي'?'':v)}/>
+   pick={v=>{if(v==='مدينة أخرى')toggle(!open);else pick(v==='اقترحوا لي'?'':v)}}/>
   {open&&<>
    <Field label="إلى أين؟" value={f.destination} onChange={destination=>put('destination',{destination,appointmentZone:'',suggestCity:false})} placeholder="ابحث أو اكتب أي وجهة"/>
    <Grid items={search(f.destination)} cols={3} selected={[f.destination]} pick={pick}/>
@@ -62,18 +62,25 @@ function Dates({form:f,put}){
   {!!f.startDate&&<Txt weight="bold">{fullDate(f.startDate)} — {fullDate(f.lastDate)||'اختر العودة'}</Txt>}
  </>;
 }
+function UnknownAge({label,update}){
+ const [open,toggle]=useState(false);
+ return <>
+  <Button variant="outline" title={label+' · ؟'} onPress={()=>toggle(!open)}/>
+  {open&&<Grid cols={6} items={Array.from({length:18},(_,i)=>String(i))} selected={[]} pick={v=>update(Number(v))}/>}
+ </>;
+}
 function Party({form:f,put}){
  const set=value=>put('party',{partySelected:true,...value});
  const family=f.party==='عائلة';
  return <>
-  <Grid items={['وحدي','زوجان','عائلة','أصدقاء']} selected={[f.party]} pick={party=>set({party,adults:party==='وحدي'?1:2,children:0})}/>
+  <Grid items={['وحدي','زوجان','عائلة','أصدقاء']} selected={[f.party]} pick={party=>set({party,adults:party==='وحدي'?1:2,children:0,ages:[]})}/>
   {(family||f.party==='أصدقاء')&&<Stepper label="البالغون" min={1} max={20} value={f.adults} onChange={adults=>set({adults})}/>}
-  {family&&<Stepper label="الأطفال" min={0} max={20} value={f.children} onChange={children=>set({children})}/>}
+  {family&&<Stepper label="الأطفال" min={0} max={20} value={f.children} onChange={children=>set({children,ages:f.ages?.slice(0,children)})}/>}
   {Array.from({length:f.children},(_,i)=>{
    const ages=Array.from({length:f.children},(_,j)=>f.ages?.[j]??null);
    const update=value=>{ages[i]=value;set({ages})};
    return <View key={i} style={s.group}>
-    {ages[i]===null?<Button variant="outline" title={'عمر الطفل '+(i+1)+' · ؟'} onPress={()=>update(0)}/>:<>
+    {ages[i]===null?<UnknownAge label={'عمر الطفل '+(i+1)} update={update}/>:<>
      <Stepper label={'عمر الطفل '+(i+1)} min={0} max={17} value={ages[i]} onChange={update}/>
      <Button variant="quiet" title="العمر غير معروف" onPress={()=>update(null)}/>
     </>}

@@ -116,8 +116,10 @@ function MoreDetails({form,onChange}){
    {form.travelerCase||form.previewOnly?<Chips label="وسائل التنقل" options={form.previewOnly?[...modeChoices,{value:'flight',label:'طيران'}]:modeChoices} values={form.travelModes??[]}
     onToggle={v=>set('travelModes',form.travelModes?.includes(v)?form.travelModes.filter(x=>x!==v):[...(form.travelModes??[]),v])}/>:
    <Radio label="التنقل" options={form.wholeJourney?[automaticChoice,...mobilityChoices]:mobilityChoices} value={form[modeKey]??''} onChange={v=>set(modeKey,v)}/> }
-   <DayHours form={form} onChange={onChange}/>
-   {!form.choices&&<FixedAppointments form={form} onChange={onChange}/>}
+   {form.choices?<DayHours form={form} onChange={onChange}/>:<>
+    <DayHours form={form} onChange={onChange}/>
+    <FixedAppointments form={form} onChange={onChange}/>
+   </>}
    {form.wholeJourney&&!form.previewOnly&&form.fixed?.length>0&&<>
     <Txt weight="semibold">توقيت المواعيد الثابتة</Txt>
     <Txt style={s.caption}>اختر التوقيت إذا كانت جميع مواعيدك في المنطقة الزمنية نفسها.</Txt>
@@ -353,7 +355,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const known=useRef(ap.emptyKnown());
  const previewOnly=!!api.generalPreview;
  const [locked,setLocked]=useState(Boolean(api.generalPreview?.locked));
- const form={...fields,choices:api.generalPreview?.initial?.mode==='operator'&&Object.hasOwn(fields,'lastDate'),previewOnly,travelerCase:api.travelerCase,wholeJourney:previewOnly||typeof api.acceptWholeJob==='function'};
+ const form={...fields,choices:api.generalPreview?.initial?.answerEntry===true&&Object.hasOwn(fields,'lastDate'),previewOnly,travelerCase:api.travelerCase,wholeJourney:previewOnly||typeof api.acceptWholeJob==='function'};
  const locality=String(draft?.trip?.destination??form.destination??'').trim();
  const call=(promise,then,onFail,errorText=nt.generationError)=>{
   setBusy(true);setError('');

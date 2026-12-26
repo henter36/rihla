@@ -7,14 +7,25 @@ async function verifyAlias(api,state){
  const original=await api.recover(state.requestId);
  if(!isDeepStrictEqual(original.binding,state.binding)||original.receipt?.receiptId!==state.receipt.receiptId)throw new Error('Owner request mismatch');
 }
-export async function ownerSession(access,owner,requestId){
+// The operator lists only this owner's records, newest first. Reuse just the
+// explicit origin, never another trip's response or its inferred start point.
+function previousOrigin(api){
+ try{
+  const [trip]=api.trips.list();
+  if(!trip?.requestId)return null;
+  const input=api.result(trip.requestId).context?.input;
+  if(input?.requestId===trip.requestId&&typeof input.origin==='string')return input.origin;
+ }catch{/* An unavailable prior trip cannot block a new request. */}
+ return null;
+}
+export async function ownerSession(access,owner,requestId,answerEntry=false){
  const api=access.forOwner(owner);
  const state=requestId===undefined?await api.createSession():await api.recover(requestId);
  const id=state.requestId;
  if(state.mode!=='operator'||!id)throw new Error('Owner request mismatch');
  if(requestId!==undefined&&id!==requestId)await verifyAlias(api,state);
  return {
-  id,
+  id,previousOrigin:answerEntry&&!state.locked?previousOrigin(api):null,
   recover:()=>api.recover(id),
   preview:input=>api.preview(input),
   finalize:(input,binding)=>api.finalize(input,binding),

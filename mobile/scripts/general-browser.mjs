@@ -8,12 +8,12 @@ export async function enterTravelerWeb(page,web){
 
 // Imported by the owner launcher only after it has acquired a scoped session.
 // Closing the window closes the loopback server, not the durable owner ledger.
-export async function startGeneralOperator(directory,{access,owner,requestId,recoveryOnly=false,testOnly=false},options){
+export async function startGeneralOperator(directory,{access,owner,requestId,recoveryOnly=false,testOnly=false,travelerAnswer=['--test-answer','--live-answer'].includes(process.argv[2])},options){
  const {ownerSession}=await import('./general-owner.mjs');
  if(recoveryOnly&&!requestId)throw new Error('Existing request required');
- const session=await ownerSession(access,owner,requestId);
+ const session=await ownerSession(access,owner,requestId,travelerAnswer);
  const {openGeneralOperatorWeb}=await import('./general-web-host.mjs');
- return openGeneralOperatorWeb(directory,session,{...options,recoveryOnly,testOnly});
+ return openGeneralOperatorWeb(directory,session,{...options,recoveryOnly,testOnly,answerEntry:travelerAnswer});
 }
 export async function launchGeneralOperator(directory,{executablePath,...settings},observe){
  const {chromium}=await import('playwright-core');
