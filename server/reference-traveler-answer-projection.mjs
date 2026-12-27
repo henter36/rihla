@@ -43,8 +43,28 @@ function adjacentEndpoint(legPlace,neighbor,anchor,anchorId){
  if(!samePlace(legPlace,adjacent))return null;
  return neighbor?.place?neighbor.id:anchorId;
 }
-function dayEntries(day,unresolved){
- const entries=numbered(day.schedule,day.id+'-entry');
+// Replaying a removal never renumbers unrelated entries. Replacements
+// keep the slot ID and reference the original idea; only the view changes.
+function changedEntries(day,ideas,changes,unresolved){
+ const entries=[];
+ for(const entry of numbered(day.schedule,day.id+'-entry')){
+  const change=changes[entry.id];
+  if(change?.kind==='remove_activity'){
+   unresolved.push(finding('ACTIVITY_REMOVAL_CONNECTION_REVIEW',entry.id));
+   continue;
+  }
+  if(change?.kind==='replace_activity'){
+   const idea=ideas.find(option=>option.id===change.optionId);
+   if(!idea)throw new Error('TRAVELER_ANSWER_ACTIVITY_OVERLAY_INVALID');
+   const replacement={...idea,id:entry.id,replacementOptionId:idea.id,...change.timing};
+   unresolved.push(finding('ACTIVITY_REPLACEMENT_CONNECTION_REVIEW',entry.id));
+   unresolved.push(finding('ACTIVITY_REPLACEMENT_TIME_REVIEW',entry.id));
+   entries.push(replacement);
+  }else entries.push(entry);
+ }
+ return entries;
+}
+function dayEntries(day,entries,unresolved){
  return entries.map((entry,i)=>{
   if(entry.kind!=='transport')return entry;
   // Only adjacent, explicitly named endpoints. Never use a similarly
@@ -56,12 +76,14 @@ function dayEntries(day,unresolved){
   return {...entry,links:{fromId,toId}};
  });
 }
-function groupDays(answer,stops,stays,unresolved){
+function groupDays(answer,stops,stays,unresolved,changes){
  return numbered(answer.days,'day').map(day=>{
   const stopId=uniqueStop(stops,day.city,day.date),lodgingId=lodgingLink(stays,day);
   if(stopId===null)unresolved.push(finding('DAY_STOP_UNRESOLVED',day.id));
   if(day.overnightCity!==null&&lodgingId===null)unresolved.push(finding('DAY_LODGING_UNRESOLVED',day.id));
-  return {...day,stopId,lodgingId,schedule:dayEntries(day,unresolved),optionalIdeas:numbered(day.optionalIdeas,day.id+'-idea')};
+  const ideas=numbered(day.optionalIdeas,day.id+'-idea'),entries=changedEntries(day,ideas,changes,unresolved);
+  const used=new Set(entries.map(entry=>entry.replacementOptionId).filter(Boolean));
+  return {...day,stopId,lodgingId,schedule:dayEntries(day,entries,unresolved),optionalIdeas:ideas.filter(idea=>!used.has(idea.id))};
  });
 }
 function travelEndpoint(endpoint,external,stops,at,externalId){
@@ -306,10 +328,10 @@ function reviewSelectedOptions(days,segments,lodging,selections,context,conflict
   }
  }
 }
-export function projectTravelerAnswer(answer,context={},selections={}){
+export function projectTravelerAnswer(answer,context={},selections={},activityChanges={}){
  const original=structuredClone(validateTravelerAnswer(answer)),data=structuredClone(original),conflicts=[],unresolved=[];
  const stops=numbered(data.stops,'stop'),lodging=projectStays(data,conflicts,unresolved,selections);
- const days=groupDays(data,stops,lodging,unresolved);
+ const days=groupDays(data,stops,lodging,unresolved,activityChanges);
  const outbound=projectTravel(data.outbound,'outbound',stops,data.origin,null,unresolved,selections);
  const intercity=data.intercity.map((s,i)=>projectTravel(s,'intercity-'+(i+1),stops,null,null,unresolved,selections));
  const back=projectTravel(data.return,'return',stops,null,data.returnCity,unresolved,selections);
@@ -323,5 +345,5 @@ export function projectTravelerAnswer(answer,context={},selections={}){
  periodReview(original,context,conflicts);
  reviewSelectedOptions(days,segments,lodging,selections,context,conflicts,unresolved);
  const view={...data,stops,lodging,days,outbound,intercity,return:back};
- return {original,view:{...view,costSummary:travelerAnswerCost(view,context)},review:{conflicts,unresolved},selections:{...selections}};
+ return {original,view:{...view,costSummary:travelerAnswerCost(view,context)},review:{conflicts,unresolved},selections:{...selections},activityChanges:structuredClone(activityChanges)};
 }
