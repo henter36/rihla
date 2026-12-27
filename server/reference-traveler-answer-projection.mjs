@@ -277,17 +277,22 @@ function periodReview(answer,context,conflicts){
 // Only a change to an existing option needs connection review. Exact
 // same-place transfer evidence permits a timing comparison; no invented
 // airport/check-in buffer or implicit schedule changes.
-function reviewOptionTiming(day,entry,option,segment,conflicts){
+function reviewOptionTiming(day,entry,option,segment,conflicts,unresolved){
  const span=range(day,entry);
  if(span?.basis!=='absolute')return;
  const start=absolute(option.departure),end=absolute(option.arrival);
  const overlaps=start!==null&&end!==null&&start<span.end&&end>span.start;
  const beforeArrival=segment.id==='outbound'&&end!==null&&same(day.city,segment.to?.city)&&span.start<end;
  const afterDeparture=segment.id==='return'&&start!==null&&same(day.city,segment.from?.city)&&span.end>start;
- if(entry.kind==='activity'&&(overlaps||beforeArrival||afterDeparture)){
-  conflicts.push(finding('SELECTED_TRAVEL_ACTIVITY_CONFLICT',entry.id));
+ if(entry.kind!=='transport'){
+  if(overlaps||beforeArrival||afterDeparture){
+   if(entry.kind==='activity')conflicts.push(finding('SELECTED_TRAVEL_ACTIVITY_CONFLICT',entry.id));
+   // Meals/rest/other entries may be possible onboard. Keep them visible
+   // with an entry-specific warning, not a manufactured hard conflict.
+   else unresolved.push(finding('SELECTED_TRAVEL_ENTRY_REVIEW',entry.id));
+  }
+  return;
  }
- if(entry.kind!=='transport')return;
  const recommended=segment.recommended;
  const oldDeparture=absolute(recommended?.departure),oldArrival=absolute(recommended?.arrival);
  const departDate=stampDate(recommended?.departure),arrivalDate=stampDate(recommended?.arrival);
@@ -320,7 +325,7 @@ function reviewSelectedOptions(days,segments,lodging,selections,context,conflict
   if(!option||selections[segment.id]===undefined)continue;
   if(option.id!==segment.recommended?.id)unresolved.push(finding('SELECTED_TRAVEL_CONNECTION_REVIEW',segment.id));
   reviewSelectedWindow(segment,context,conflicts,unresolved);
-  for(const day of days)for(const entry of day.schedule)reviewOptionTiming(day,entry,option,segment,conflicts);
+  for(const day of days)for(const entry of day.schedule)reviewOptionTiming(day,entry,option,segment,conflicts,unresolved);
  }
  for(const stay of lodging){
   if(selections[stay.id]!==undefined&&!stay.options.some(o=>o.id===stay.selectedOptionId&&o.recommended)){

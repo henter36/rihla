@@ -4,6 +4,7 @@ const norm=value=>typeof value==='string'?value.normalize('NFKC').trim().toLower
 const person=new Set(['person','per person','per traveler','traveler','per passenger','passenger','per person one-way','per person per direction','للفرد','للشخص','للراكب']);
 const adult=new Set(['adult','per adult','للبالغ']);
 const group=new Set(['total','per group','group','per booking','per party','party','إجمالي','المجموعة','للمجموعة']);
+const segmentTotal=new Set(['total per segment','total per direction','total one-way','per segment total','إجمالي المقطع','إجمالي الاتجاه']);
 const room=new Set(['room/night','per room/night','per room per night','للغرفة/الليلة','للغرفة في الليلة']);
 const count=value=>Number.isSafeInteger(value)&&value>=0?value:null;
 function dated(value){
@@ -22,7 +23,7 @@ function multiplier(unit,travelers,numberOfNights){
   if(room.has(unit))return {quantity:numberOfNights,basis:'one_room_reference',reason:'ROOM_COUNT_UNKNOWN'};
   return {reason:'UNIT_UNKNOWN'};
  }
- if(group.has(unit))return {quantity:1,basis:'explicit_total'};
+ if(group.has(unit)||segmentTotal.has(unit))return {quantity:1,basis:'explicit_total'};
  if(person.has(unit)&&adults!==null&&children!==null&&adults+children>0)return {quantity:adults+children,basis:'all_travelers'};
  if(adult.has(unit)&&adults!==null&&adults>0&&children!==null)return {quantity:adults,basis:'adults_only',...(children>0?{reason:'CHILD_PRICE_UNKNOWN'}:{})};
  return {reason:person.has(unit)||adult.has(unit)?'TRAVELER_COUNT_UNKNOWN':'UNIT_UNKNOWN'};
@@ -34,10 +35,20 @@ function estimate(id,price,travelers,numberOfNights){
  if(quantity===undefined||!Number.isFinite(price.amount*quantity))return {id,reason:reason??'PRICE_UNKNOWN'};
  return {id,currency:price.currency,amount:price.amount*quantity,quantity,basis,unit:price.unit,observedAt:price.observedAt,priceBasis:price.basis,...(reason?{reason}:{})};
 }
+function optionCost(option,group,travelers,multiSegment){
+ const cost=estimate(option.id,option[group.priceKey],travelers,group.nightCount);
+ // A group total on one of several legs may be the same round-trip
+ // quote, or a combined booking. Keep each quote visible, never sum it
+ // as an independent segment without an explicit scope.
+ if(multiSegment&&group.priceKey==='price'&&cost.basis==='explicit_total'&&!segmentTotal.has(norm(cost.unit))){
+  return {...cost,basis:'travel_scope_reference',reason:'TRAVEL_PRICE_SCOPE_UNKNOWN'};
+ }
+ return cost;
+}
 function optionEstimates(view,travelers){
- const options=[],selected=[];
+ const options=[],selected=[],segments=[view.outbound,...view.intercity,view.return].filter(Boolean);
  const groups=[
-  ...[view.outbound,...view.intercity,view.return].filter(Boolean).map(segment=>({
+  ...segments.map(segment=>({
    id:segment.id,selectedOptionId:segment.selectedOptionId,options:[segment.recommended,...segment.alternatives].filter(Boolean),
    priceKey:'price',nightCount:undefined
   })),
@@ -45,7 +56,7 @@ function optionEstimates(view,travelers){
  ];
  for(const group of groups){
   for(const option of group.options){
-   const cost=estimate(option.id,option[group.priceKey],travelers,group.nightCount);
+   const cost=optionCost(option,group,travelers,segments.length>1);
    options.push(cost);
    if(option.id===group.selectedOptionId)selected.push(cost);
   }
@@ -67,7 +78,7 @@ function subtotal(selected){
  const totals=new Map(),missing=[];
  for(const item of selected){
   if(item.reason)missing.push({id:item.id,reason:item.reason});
-  if(item.amount!==undefined&&item.basis!=='one_room_reference'){
+  if(item.amount!==undefined&&!['one_room_reference','travel_scope_reference'].includes(item.basis)){
    const sum=(totals.get(item.currency)??0)+item.amount;
    if(Number.isFinite(sum))totals.set(item.currency,sum);
    else missing.push({id:item.id,reason:'PRICE_UNKNOWN'});

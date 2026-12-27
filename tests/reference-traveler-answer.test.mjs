@@ -188,7 +188,7 @@ test('cost comparison is dated, selected, currency-separated and never assumes a
  const answer=sample(),unitPrice=(amount,currency,unit,observedAt='2026-12-25')=>({...price,amount,currency,unit,observedAt});
  answer.outbound.recommended.price=unitPrice(120,'EUR','per person');
  answer.outbound.alternatives[0].price=unitPrice(90,'EUR','per person');
- answer.return.recommended.price=unitPrice(400,'SAR','total');
+ answer.return.recommended.price=unitPrice(400,'SAR','total per direction');
  answer.days[0].schedule[1].price=unitPrice(20,'EUR','per adult');
  answer.days[0].schedule[3].price=unitPrice(4,'EUR','per person');
  const travelers={adults:2,children:0};
@@ -285,4 +285,29 @@ test('structural edit preserves protected identity with an unknown day and rejec
  answer.days[0].optionalIdeas[1].end='18:00';
  const p=projectTravelerAnswer(answer,context);
  assert.throws(()=>deriveTravelerAnswerEdit(p,context,{kind:'replace_activity',activityId:'day-1-entry-5',optionId:'day-1-idea-2'}),/REFERENCE_EDIT_WINDOW_CONFLICT/);
+});
+
+test('ambiguous multi-segment totals remain dated references rather than being double-counted',()=>{
+ const answer=sample(),fare={...price,amount:200,unit:'total'};
+ answer.outbound.recommended.price=fare;
+ answer.return.recommended.price={...fare,unit:'per booking'};
+ const p=projectTravelerAnswer(answer,{...context,travelers:{adults:2,children:0}});
+ assert.deepEqual(p.view.costSummary.totals,[]);
+ assert.deepEqual(p.view.costSummary.selected.filter(o=>o.reason==='TRAVEL_PRICE_SCOPE_UNKNOWN').map(o=>[o.id,o.amount,o.basis]),
+  [['outbound-recommended',200,'travel_scope_reference'],['return-recommended',200,'travel_scope_reference']]);
+ answer.return.recommended.price.unit='total per direction';
+ const explicit=projectTravelerAnswer(answer,context);
+ assert.deepEqual(explicit.view.costSummary.totals,[{currency:'EUR',amount:200}]);
+ assert.equal(explicit.original.outbound.recommended.price.amount,200);
+});
+test('meal during an explicitly chosen flight receives an entry warning without inventing a conflict',()=>{
+ const answer=sample(),day=answer.days[0];
+ day.date='2027-05-08';
+ day.schedule=[entry('meal','Breakfast','08:00','08:30'),entry('rest','Rest','09:00','09:30')];
+ answer.return.alternatives[0]=option('Early carrier','2027-05-08T07:50+02:00','2027-05-08T10:00+03:00');
+ const p=projectTravelerAnswer(answer,{...context,ownedAppointments:[]},{return:'return-alternative-1'});
+ assert.ok(p.review.unresolved.some(f=>f.code==='SELECTED_TRAVEL_ENTRY_REVIEW'&&f.id==='day-1-entry-1'));
+ assert.ok(p.review.unresolved.some(f=>f.code==='SELECTED_TRAVEL_ENTRY_REVIEW'&&f.id==='day-1-entry-2'));
+ assert.deepEqual(p.review.conflicts,[]);
+ assert.deepEqual(p.original.days[0].schedule,day.schedule);
 });
