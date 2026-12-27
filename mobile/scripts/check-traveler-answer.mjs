@@ -174,7 +174,7 @@ async function exercise(browser,loss,viewport){
    submittedAt=await submit(page,click);
   }
  }
- async function check(){
+ async function check(returnUnknown=false){
   await page.getByTestId('traveler-program').waitFor();
   if(await button('عرض اليوم 1').count())await click(official?'عرض اليوم 2':'عرض اليوم 1');
   const content=await page.getByTestId('traveler-program').innerText();
@@ -185,7 +185,7 @@ async function exercise(browser,loss,viewport){
   }
   for(const text of ['رحلة عائلية إلى مدريد','Carrier A','Carrier B','Carrier C','Carrier D','Hotel A','Hotel B','100 EUR','للغرفة في الليلة','تقديري','25 ديسمبر 2026',
    'Fixed museum','10:00','11:00','Rest','To park','Unconfirmed event','أسعار الطيران غير محسومة','No confirmed booking',
-   'لم يرد برنامج لهذه الفترة · 6 مايو 2027 · 7 مايو 2027','وسيلة التنقل غير محددة','4 مايو 2027','8 مايو 2027','مشي','طيران','رابط الحجز'])assert.ok(content.includes(text),text);
+   'لم يرد برنامج لهذه الفترة · 6 مايو 2027 · '+(returnUnknown?'8':'7')+' مايو 2027','وسيلة التنقل غير محددة','4 مايو 2027','8 مايو 2027','مشي','طيران','رابط الحجز'])assert.ok(content.includes(text),text);
   assert.doesNotMatch(content,/https?:|Private evidence|\b(?:walk|flight)\b|\d{4}-\d{2}-\d{2}T/i);
   assert.equal(await page.getByTestId('visit-no-photo').count(),0);
   await checkClock(page);
@@ -245,12 +245,12 @@ async function exercise(browser,loss,viewport){
     await button('راجع اختيار '+name).waitFor({state:'detached'});
     await page.getByText('حُفظ الاختيار دون حجز.').waitFor();
    }
-   await check();
+   await check(true);
   }
   const expected=exerciseOptions?['edit','option']:['edit'];
   assert.deepEqual(web.dropped(),loss?expected:[]);
   await page.close();await web.close();launches.pop();access.close();access=null;
-  await launch();await click('افتح البرنامج');await check();
+  await launch();await click('افتح البرنامج');await check(exerciseOptions);
   await page.getByText(changed).first().waitFor();
   await page.getByText(/10:00\u2069 — \u206611:00/).waitFor();
   if(exerciseOptions){

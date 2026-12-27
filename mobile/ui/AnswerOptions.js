@@ -2,6 +2,7 @@ import React from 'react';
 import {View} from 'react-native';
 import {Button,Txt} from './components';
 const {estimate,subtotal}=require('./answer-options.cjs');
+const {copy}=require('./answer-copy.cjs');
 const {explain}=require('./traveler-answer.cjs');
 const {color:c}=require('./tokens.cjs');
 const box={gap:6,padding:12,borderRadius:12,backgroundColor:c.warnBg};
@@ -19,17 +20,17 @@ export function Option({group,option,controls,kind}){
  const quote=estimate(view.costSummary,option.id);
  const selected=group.selectedOptionId===option.id;
  const shown=pending?.command.optionId===option.id;
- const label=option.name||option.carrier||option.serviceNumber||'البديل';
+ const label=copy(option.name||option.carrier||option.serviceNumber||'').text||'البديل';
  return <>
   {!!quote&&<Txt>{quote}</Txt>}
   {selected&&<Txt weight="bold" style={{color:c.primary}}>الخيار الحالي</Txt>}
   {saved&&!selected&&!pending&&<Button variant="outline" title={'راجع اختيار '+label} disabled={busy}
    onPress={()=>preview(kind,group.id,option.id)}/>}
-  {notice?.id===option.id&&<Txt>{notice.text}</Txt>}
+  {notice!=null&&notice.id===option.id&&<Txt>{notice.text}</Txt>}
   {shown&&<View style={box}>
    <Txt weight="bold">بعد الاختيار · لا يتم حجز أو تغيير أوقات الجدول</Txt>
    <Costs summary={pending.result.costSummary}/>
-   {pending.result.review.unresolved.map((issue,i)=><Txt key={i}>{explain(view,issue)}</Txt>)}
+   {pending.result.review.unresolved.map((issue,i)=><Txt key={i}>{copy(explain(view,issue)).text}</Txt>)}
    <Button title="اعتمد الاختيار" disabled={busy} onPress={approve}/>
    <Button title="إلغاء الاختيار" variant="quiet" disabled={busy} onPress={cancel}/>
   </View>}
