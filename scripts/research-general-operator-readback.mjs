@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {auditGeneralOperatorRecord} from '../server/reference-general-operator-ledger.mjs';
 import {openGeneralOperatorArchive} from '../server/reference-general-operator-archive.mjs';
 import {summarizeGeneralReadback} from './research-general-readback-diagnostics.mjs';
+import {summarizeSolCost} from './research-general-sol-cost.mjs';
 import {inputFingerprint} from '../server/reference-general-input-canonical.mjs';
 import {fail,uuid} from '../server/reference-general-rehearsal-record.mjs';
 
@@ -74,6 +75,7 @@ function reportRow(row,{db,usage,operations,archive,scope,profiles}){
    errorCode:diagnostic.errorCode??null,failureStage:diagnostic.failureStage??null,transportErrorCode:diagnostic.transportErrorCode??null,
    billingReviewRequired:diagnostic.billingReviewRequired??null,reportedUsage:diagnostic.reportedUsage??null}:null,
   estimatedReportedUsd:diagnostic?.reportedUsage?.estimatedUsd??null,
+  publishedStandardEstimate:summarizeSolCost(state.snapshot.requestBody,original?.response,{synthetic:scope==='single_operator_test_request'}),
   reservedMicros:state.receipt.estimate.reservedMicros,usage:usageEvidence(usage,state,window),operations:operationsEvidence(operations,window)};
 }
 function checkedReport(row,props){
