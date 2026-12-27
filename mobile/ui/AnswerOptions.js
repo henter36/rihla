@@ -1,0 +1,37 @@
+import React from 'react';
+import {View} from 'react-native';
+import {Button,Txt} from './components';
+const {estimate,subtotal}=require('./answer-options.cjs');
+const {explain}=require('./traveler-answer.cjs');
+const {color:c}=require('./tokens.cjs');
+const box={gap:6,padding:12,borderRadius:12,backgroundColor:c.warnBg};
+export function Costs({summary}){
+ if(summary?.scope!=='selected_listed_items_only')return <Txt>التكلفة الإجمالية غير محسومة. راجع الأسعار المتاحة لكل خيار.</Txt>;
+ return <View style={box}>
+  <Txt weight="bold">{summary.totals.length?'تقدير جزئي للبنود المختارة':'التكلفة الإجمالية غير محسومة'}</Txt>
+  {summary.totals.map(row=><Txt key={row.currency} dir="ltr" weight="bold">{row.amount+' '+row.currency}</Txt>)}
+  <Txt>{subtotal(summary)}</Txt>
+ </View>;
+}
+export function Option({group,option,controls,kind}){
+ const {view,pending,notice,busy,preview,approve,cancel,saved}=controls;
+ if(view.costSummary?.scope!=='selected_listed_items_only'||!Object.hasOwn(group,'selectedOptionId'))return null;
+ const quote=estimate(view.costSummary,option.id);
+ const selected=group.selectedOptionId===option.id;
+ const shown=pending?.command.optionId===option.id;
+ const label=option.name||option.carrier||option.serviceNumber||'البديل';
+ return <>
+  {!!quote&&<Txt>{quote}</Txt>}
+  {selected&&<Txt weight="bold" style={{color:c.primary}}>الخيار الحالي</Txt>}
+  {saved&&!selected&&!pending&&<Button variant="outline" title={'راجع اختيار '+label} disabled={busy}
+   onPress={()=>preview(kind,group.id,option.id)}/>}
+  {notice?.id===option.id&&<Txt>{notice.text}</Txt>}
+  {shown&&<View style={box}>
+   <Txt weight="bold">بعد الاختيار · لا يتم حجز أو تغيير أوقات الجدول</Txt>
+   <Costs summary={pending.result.costSummary}/>
+   {pending.result.review.unresolved.map((issue,i)=><Txt key={i}>{explain(view,issue)}</Txt>)}
+   <Button title="اعتمد الاختيار" disabled={busy} onPress={approve}/>
+   <Button title="إلغاء الاختيار" variant="quiet" disabled={busy} onPress={cancel}/>
+  </View>}
+ </>;
+}

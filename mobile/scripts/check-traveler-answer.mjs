@@ -13,6 +13,9 @@ import {jsonHash} from '../../server/reference-general-rehearsal-record.mjs';
 import {generalOperatorLaunchOptions} from '../../scripts/research-general-operator-web.mjs';
 import {syntheticTravelerAnswerTransport} from '../../scripts/research-general-traveler-answer-fixture.mjs';
 const official=process.argv.includes('--test-answer');
+const options=process.argv.includes('--options');
+const exerciseOptions=options&&!official;
+const edits=exerciseOptions?3:1;
 const wishes='رحلة عائلية هادئة مع متاحف';
 const evidence=[{claim:'Private evidence claim',basis:'published',url:'https://example.test/price',excerpt:'Private evidence excerpt',observedAt:'2026-12-25'}];
 const origin={city:'الرياض',country:'السعودية',zone:'Asia/Riyadh'};
@@ -81,7 +84,7 @@ function operator(directory){
    assert.equal(rows.length,1);assert.equal(rows[0].owner_id,owner);
    const record=JSON.parse(rows[0].body);
    assert.equal(record.schemaVersion,6);assert.equal(record.trip.requestId,requestId);
-   assert.equal(record.trip.revision,3);assert.equal(record.trip.edits.length,1);
+   assert.equal(record.trip.revision,2+edits);assert.equal(record.trip.edits.length,edits);
    const receipt=JSON.parse(database.prepare('SELECT receipt FROM general_operator_requests WHERE request_id=?').get(requestId).receipt);
    assert.deepEqual(openGeneralOperatorArchive(directory).read(receipt).bytes,bytes);
   }finally{database.close()}
@@ -148,7 +151,7 @@ async function exercise(browser,loss,viewport){
  async function launch(){
   if(requestId)access=openGeneralOperatorAccess(root,{testOnly:true,model,reopen:true,recoveryOnly:true});
   web=await startGeneralOperator(process.argv[2],{access,owner,requestId,testOnly:true,travelerAnswer:true,recoveryOnly:!!requestId},
-   {dropStages:loss?['run','save','edit']:[]});
+   {dropStages:loss?['run','save','edit','option']:[]});
   page=await browser.newPage({serviceWorkers:'block',viewport});
   page.setDefaultTimeout(9000);
   page.on('pageerror',e=>console.error(e.message.slice(0,150)));
@@ -202,6 +205,8 @@ async function exercise(browser,loss,viewport){
    await card.scrollIntoViewIfNeeded();
    console.log('PHONE_'+viewport.width+' '+(await page.screenshot({type:'jpeg',quality:70})).toString('base64'));
   }
+  const optionButtons=page.getByRole('button',{name:/راجع اختيار/});
+  assert.equal(await optionButtons.count(),0);
   await click('احفظ في رحلاتي');
   await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
   await check();
@@ -218,18 +223,47 @@ async function exercise(browser,loss,viewport){
   await click(official?'غيّر وقت زيارة مرنة تجريبية إلى 11:30':'غيّر وقت Park visit إلى 12:45');
   await page.getByText(changed).first().waitFor();
   await check();
-  assert.deepEqual(web.dropped(),loss?['edit']:[]);
+  if(!options)assert.equal(await optionButtons.count(),0);
+  if(exerciseOptions){
+   await page.getByText(/غرفة واحدة للمقارنة فقط.*400 EUR/).waitFor();
+   await click('راجع اختيار Hotel B');
+   await click('إلغاء الاختيار');
+   for(const [name,note] of [['Hotel B','راجع الانتقالات من وإلى المبيت المختار'],['Carrier D','راجع توقيت الانتقال مع رحلة السفر المختارة']]){
+    await click('راجع اختيار '+name);
+    await page.getByText(note,{exact:true}).first().waitFor();
+    await click('اعتمد الاختيار');
+    await button('راجع اختيار '+name).waitFor({state:'detached'});
+    await page.getByText('حُفظ الاختيار دون حجز.').waitFor();
+   }
+   await check();
+  }
+  const expected=exerciseOptions?['edit','option']:['edit'];
+  assert.deepEqual(web.dropped(),loss?expected:[]);
   await page.close();await web.close();launches.pop();access.close();access=null;
   await launch();await click('افتح البرنامج');await check();
   await page.getByText(changed).first().waitFor();
   await page.getByText(/10:00\u2069 — \u206611:00/).waitFor();
+  if(exerciseOptions){
+   const [trip]=access.forOwner(owner).trips.list();
+   assert.equal(trip.view.return.selectedOption.carrier,'Carrier D');
+   assert.equal(trip.view.return.recommended.carrier,'Carrier C');
+   const [stay]=trip.view.lodging;
+   assert.equal(stay.selectedOptionId,stay.options[1].id);
+   assert.equal(stay.options[0].recommended,true);
+   await button('راجع اختيار Hotel A').waitFor();
+   await button('راجع اختيار Carrier C').waitFor();
+  }
   fixture.verify(requestId);
   const actions=writes.filter(p=>p!=='/general/sessions');
   assert.deepEqual(actions.splice(0,3),['/general/preview','/general/finalize','/general/run']);
+  if(exerciseOptions){
+   const preview='/general/trips/edit-preview',approve='/general/trips/edit-approve';
+   assert.deepEqual(actions.splice(2),[preview,preview,approve,preview,approve]);
+  }
   assert.equal(actions.length,2);
   assert.equal(actions[0],'/itineraries/'+requestId+'/approve');
   assert.match(actions[1],/^\/trips\/[a-f0-9-]+\/reference-visit-edit\/approve$/);
-  console.log({official,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:3,edits:1,syntheticCalls:1,paidCalls:0,unchanged:true});
+  console.log({official,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:2+edits,edits,syntheticCalls:1,paidCalls:0,unchanged:true});
  }catch(error){
   console.error(await page?.locator('body').innerText().then(t=>t.slice(0,350)).catch(()=>''));throw error;
  }finally{
