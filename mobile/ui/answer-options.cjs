@@ -1,11 +1,20 @@
 // The operator owns the projection and pricing. The browser only displays its breakdown.
 const reasons={
+ TRAVEL_PRICE_SCOPE_UNKNOWN:'سعر السفر غير محسوم النطاق ولا يدخل في المجموع',
  PRICE_UNKNOWN:'أسعار غير محسومة',UNIT_UNKNOWN:'وحدة السعر غير معروفة',NIGHTS_UNKNOWN:'عدد الليالي غير محدد',
  ROOM_COUNT_UNKNOWN:'عدد الغرف غير مؤكد',TRAVELER_COUNT_UNKNOWN:'عدد المسافرين غير محدد',
  CHILD_PRICE_UNKNOWN:'سعر الأطفال غير محدد',OPTION_UNKNOWN:'خيارات لم تحدد بعد',
  TRANSPORT_NOT_TOTALLED:'التنقل المحلي خارج المجموع'
 };
 const labels={one_room_reference:'غرفة واحدة للمقارنة فقط · ليالٍ',all_travelers:'المسافرون',adults_only:'البالغون',explicit_total:'للمجموعة'};
+// Older operators can include a combined booking once for each direction.
+const generic=new Set(['total','per group','group','per booking','per party','إجمالي','المجموعة','للمجموعة']);
+function ambiguous(summary,view){
+ const segments=[view.outbound,...view.intercity,view.return].filter(Boolean);
+ if(segments.length<2)return false;
+ const ids=new Set(segments.flatMap(s=>[s.recommended,...s.alternatives]).filter(Boolean).map(o=>o.id));
+ return summary.selected.some(row=>ids.has(row.id)&&row.basis==='explicit_total'&&generic.has(row.unit.trim().toLowerCase()));
+}
 function subtotal(summary){
  const notes=summary.missing.map(item=>reasons[item.reason]??'بند يحتاج مراجعة');
  if(summary.notIncluded.includes('local_transport'))notes.push(reasons.TRANSPORT_NOT_TOTALLED);
@@ -49,4 +58,4 @@ function elapsed(option){
  const minutes=(Date.parse(option.arrival)-Date.parse(option.departure))/60000;
  return Number.isInteger(minutes)&&minutes>0?minutes:null;
 }
-module.exports={optionApi,subtotal,estimate,elapsed};
+module.exports={optionApi,subtotal,estimate,elapsed,ambiguous};
