@@ -55,7 +55,7 @@ function Travel({segment,label,controls}){
    <Title>{join(i?'بديل '+i:'المقترح',modeLabel(o.mode),o.carrier,o.serviceNumber)}</Title>
    <Place label="من" item={o.departurePlace}/><FlightTime label="المغادرة" value={o.departure}/>
    <Place label="إلى" item={o.arrivalPlace}/><FlightTime label="الوصول" value={o.arrival}/>
-   <Line>{join(duration(o.durationMinutes),...o.connections)}</Line><Details item={o} price={o.price} required/>
+   <Line>{join(duration(require('./answer-options.cjs').elapsed(o)),...o.connections)}</Line><Details item={o} price={o.price} required/>
    <Option group={segment} option={o} controls={controls} kind="select_travel"/>
   </View>)}
  </>;
@@ -89,8 +89,7 @@ function Entry({entry:e,day,editing}){
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
  </View>;
 }
-function Days({days,editing}){
- const [index,select]=useState(null);
+function Days({days,editing,index,select}){
  const d=days[index];
  if(!days.length)return <Line>لم يرد جدول يومي</Line>;
  if(!d)return <>
@@ -116,6 +115,7 @@ function Days({days,editing}){
  </>;
 }
 function Program({model,editing,controls}){
+ const [index,select]=useState(null);
  const {view:v,review}=model;
  const gaps=[...v.unresolved,...review.unresolved.map(f=>explain(v,f))];
  const incomplete=gaps.length||v.question||v.days.some(d=>!d.schedule.length);
@@ -128,12 +128,14 @@ function Program({model,editing,controls}){
   {!!incomplete&&<View style={s.warn}><Title>خطة تحتاج استكمالًا</Title>{gaps.map((x,i)=><Line key={i}>{x}</Line>)}</View>}
   <Line>الانطلاق · {endpoint(v.origin)||'غير محدد'}</Line>
   {v.stops.map(stop=><Line key={stop.id}>{join(endpoint(stop),span(stop.arrivalDate,stop.departureDate))}</Line>)}
-  <Days days={v.days} editing={editing}/>
+  <Days days={v.days} editing={editing} index={index} select={select}/>
+  {index===null&&<>
   <Travel controls={controls} label="الذهاب" segment={v.outbound}/>
   {v.intercity.map(t=><Travel controls={controls} key={t.id} label="بين المدن" segment={t}/>)}
   {!v.lodging.length&&<Line>المبيت غير محدد</Line>}
   {v.lodging.map(stay=><Stay controls={controls} key={stay.id} stay={stay}/>)}
   <Travel controls={controls} label="العودة" segment={v.return}/><Line>مدينة العودة · {endpoint(v.returnCity)||'غير محددة'}</Line>
+  </>}
   {v.notes.map((note,i)=><Line key={i}>{note}</Line>)}
  </>;
 }

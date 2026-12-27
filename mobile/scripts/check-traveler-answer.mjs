@@ -99,6 +99,9 @@ async function submit(page,click){
  await page.getByText('وين ودّك تروح؟').waitFor();
  if(process.env.RIHLA_PHONE_PROOF==='1'&&page.viewportSize().width===390)console.log('ENTRY '+(await page.screenshot({type:'jpeg',quality:60})).toString('base64'));
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ const suggest=page.getByRole('button',{name:'اقترح البرنامج',exact:true});
+ const first=await suggest.boundingBox();
+ assert.ok(first.y>=0&&first.y+first.height<=page.viewportSize().height);
  await click('مدريد');
  await fill('مدينة المغادرة','الرياض');
  await click('أكتب');
@@ -120,6 +123,8 @@ async function submit(page,click){
  await click(page.getByText(/^اليوم 2 ·/));
  await click(page.getByRole('radiogroup',{name:'الوقت: الساعة',exact:true}).getByRole('radio',{name:'الساعة 10',exact:true}));
  await click('أضفه');
+ const last=await suggest.boundingBox();
+ assert.ok(last.y>=0&&last.y+last.height<=page.viewportSize().height);
  const start=performance.now();
  await click('اقترح البرنامج');
  return start;
@@ -176,8 +181,16 @@ async function exercise(browser,loss,viewport){
  }
  async function check(returnUnknown=false){
   await page.getByTestId('traveler-program').waitFor();
-  if(await button('عرض اليوم 1').count())await click(official?'عرض اليوم 2':'عرض اليوم 1');
-  const content=await page.getByTestId('traveler-program').innerText();
+  if(await button('ملخص الأيام').count())await click('ملخص الأيام');
+  const program=page.getByTestId('traveler-program');
+  const summary=await program.innerText();
+  if(!official){
+   await checkClock(page);
+   assert.ok(summary.includes('360 دقيقة'));
+  }
+  await click(official?'عرض اليوم 2':'عرض اليوم 1');
+  assert.equal(await page.getByTestId('travel-option').count(),0);
+  const content=summary+' '+await program.innerText();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(official){
    for(const label of ['Fixed museum','زيارة مرنة تجريبية','ناقل تجريبي أ','مبيت تجريبي ب'])assert.ok(content.includes(label),label);
@@ -188,7 +201,6 @@ async function exercise(browser,loss,viewport){
    'لم يرد برنامج لهذه الفترة · 6 مايو 2027 · '+(returnUnknown?'8':'7')+' مايو 2027','وسيلة التنقل غير محددة','4 مايو 2027','8 مايو 2027','مشي','طيران','رابط الحجز'])assert.ok(content.includes(text),text);
   assert.doesNotMatch(content,/https?:|Private evidence|\b(?:walk|flight)\b|\d{4}-\d{2}-\d{2}T/i);
   assert.equal(await page.getByTestId('visit-no-photo').count(),0);
-  await checkClock(page);
  }
  try{
   await launch();
@@ -206,6 +218,7 @@ async function exercise(browser,loss,viewport){
 
   await check();
   if(!loss&&process.env.RIHLA_PHONE_PROOF==='1'){
+   await click('ملخص الأيام');
    const card=page.getByTestId('travel-option').first();
    await card.scrollIntoViewIfNeeded();
    console.log('PHONE_'+viewport.width+' '+(await page.screenshot({type:'jpeg',quality:70})).toString('base64'));
@@ -228,6 +241,7 @@ async function exercise(browser,loss,viewport){
   await click(official?'غيّر وقت زيارة مرنة تجريبية إلى 11:30':'غيّر وقت Park visit إلى 12:45');
   await page.getByText(changed).first().waitFor();
   await check();
+  await click('ملخص الأيام');
   if(!supportsOptions)assert.equal(await optionButtons().count(),0);
   if(exerciseOptions){
    await page.getByText(/غرفة واحدة للمقارنة فقط.*400 EUR/).waitFor();
@@ -260,6 +274,7 @@ async function exercise(browser,loss,viewport){
    const [stay]=trip.view.lodging;
    assert.equal(stay.selectedOptionId,stay.options[1].id);
    assert.equal(stay.options[0].recommended,true);
+   await click('ملخص الأيام');
    await button('راجع اختيار Hotel A').waitFor();
    await button('راجع اختيار Carrier C').waitFor();
   }
