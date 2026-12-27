@@ -1,0 +1,52 @@
+// Suggestions never replace the original prose. Do not guess a year or a family size.
+const months=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+const plain=s=>s.replace(/[أإآ]/g,'ا');
+const durations=new Map([['ثلاثة',3],['اربعة',4],['خمسة',5],['ستة',6],['سبعة',7],['ثمانية',8],['تسعة',9],['عشرة',10]]);
+function duration(text){
+ if(/(?:^|\s)اسبوع(?:ا|\s|$)/u.test(text))return 7;
+ const match=/(?:^|\s)([0-9]{1,2}|[ء-ي]{3,6})\s*(?:ايام|يوما|يوم)(?:$|\s)/u.exec(text);
+ const n=durations.get(match?.[1])??Number(match?.[1]);
+ return n>=1&&n<=14?n:null;
+}
+function when(text){
+ const words=text.split(/\s+/);
+ const found=months.filter(name=>words.includes(plain(name)));
+ if(found.length!==1)return {};
+ const name=found[0],month=months.indexOf(name)+1,index=words.indexOf(plain(name));
+ const year=words[index+1];
+ const explicit=/^20\d\d$/.test(year);
+ const before=words.slice(0,index).join(' ');
+ const range=/(?:^| )([0-9]{1,2}) *(?:الى|حتى|[-–]|ل) *([0-9]{1,2})$/u.exec(before);
+ if(!range)return {writtenWhen:explicit?name+' '+year:name};
+ const from=Number(range[1]),to=Number(range[2]);
+ if(from<1||to<from||to>new Date(Date.UTC(explicit?Number(year):2000,month,0)).getUTCDate())return {};
+ if(!explicit)return {writtenWhen:from+'–'+to+' '+name+' · السنة غير محددة'};
+ const iso=day=>new Date(Date.UTC(Number(year),month-1,day)).toISOString().slice(0,10);
+ return {startDate:iso(from),lastDate:iso(to),days:to-from+1,when:'تاريخ محدد'};
+}
+function party(text){
+ if(/عائل|عيل|اسرت|اطفال|اولاد/.test(text))return 'عائلة';
+ if(/زوجتي|زوجي|زوجان/.test(text))return 'زوجان';
+ if(/اصدقاء|اصحاب/.test(text))return 'أصدقاء';
+ return /وحدي|لحالي/.test(text)?'وحدي':null;
+}
+function suggestions(text,manual){
+ const clean=text.replace(/[،,.!?؟؛]/g,' ').replace(/[ً-ْ]/g,'');
+ const negative=/(?:^|\s)و?(?:بدون|دون|بلا|لا|ما|مو|غير|ليس|تجنب|استبعد|مابي|مابغى|ممنوع)(?:\s|$)/u.test(clean);
+ const result={};
+ if(!manual.when)Object.assign(result,{writtenWhen:null,startDate:'',lastDate:'',days:null,when:null},when(clean));
+ if(!manual.durationDays)result.durationDays=duration(clean);
+ if(!manual.party){
+  result.party=party(clean);
+  result.partySelected=['وحدي','زوجان'].includes(result.party);
+  result.adults=result.party==='زوجان'?2:1;
+ }
+ if(!manual.interests)result.interests=negative?[]:likes(clean);
+ if(!manual.pace&&!manual.wholePace)result.wholePace=!negative&&/هدوء|هادئ|هادء/.test(clean)?'calm':null;
+ return result;
+}
+function likes(text){
+ const tests={culture:/متاحف|متحف/,nature:/طبيع|جبال|بحر/,shopping:/تسوق|اسواق/,food:/مطعم|مطاعم/,family:/اماكن اطفال/};
+ return Object.keys(tests).filter(key=>tests[key].test(text));
+}
+module.exports={suggestions};

@@ -42,4 +42,11 @@ function optionApi(post,read,equal){
  }
  return {preview,approve};
 }
-module.exports={optionApi,subtotal,estimate};
+function elapsed(option){
+ if(option.durationMinutes!=null)return option.durationMinutes;
+ const stamps=[option.departure,option.arrival];
+ if(!stamps.every(s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/.test(s)))return null;
+ const minutes=(Date.parse(option.arrival)-Date.parse(option.departure))/60000;
+ return Number.isInteger(minutes)&&minutes>0?minutes:null;
+}
+module.exports={optionApi,subtotal,estimate,elapsed};

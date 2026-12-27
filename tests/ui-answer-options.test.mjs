@@ -31,3 +31,9 @@ test('lost approval is read once and a different selection or changed subtotal c
  saved.view.costSummary=summary;saved.view.lodging[0].selectedOptionId='first';
  await assert.rejects(api.approve(await select()));
 });
+test('elapsed time respects offsets and known durations, never interprets a local time by itself',()=>{
+ const flight={departure:'2027-05-04T04:00+03:00',arrival:'2027-05-04T09:00+02:00',durationMinutes:null};
+ assert.equal(options.elapsed(flight),360);
+ assert.equal(options.elapsed({...flight,durationMinutes:355}),355);
+ assert.equal(options.elapsed({...flight,arrival:'2027-05-04T09:00'}),null);
+});

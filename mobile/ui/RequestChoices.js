@@ -49,16 +49,17 @@ function Dates({form:f,put}){
  const [year,month]=localToday().split('-').map(Number);
  const months=Array.from({length:12},(_,i)=>monthYear(new Date(Date.UTC(year,month-1+i,1)).toISOString().slice(0,10)));
  const pick=v=>{
-  if(v==='تاريخ محدد'){put('when',{when:v,month:null,openDates:!f.openDates});return}
-  put('when',{when:v,startDate:'',lastDate:'',days:null,month:null,openDates:false});
+  if(v==='تاريخ محدد'){put('when',{writtenWhen:null,when:v,month:null,openDates:!f.openDates});return}
+  put('when',{writtenWhen:null,when:v,startDate:'',lastDate:'',days:null,month:null,openDates:false});
  };
  return <>
   <Grid items={['تاريخ محدد','خلال شهر','مرن']} selected={[f.when]} pick={pick}/>
-  {f.when==='خلال شهر'&&<Grid items={months} cols={3} selected={[f.month]} pick={v=>put('when',{month:v})}/>}
+  {f.when==='خلال شهر'&&<Grid items={months} cols={3} selected={[f.month]} pick={v=>put('when',{writtenWhen:null,month:v})}/>}
   {f.openDates&&<TravelDates min={localToday()} when={{start:f.startDate,end:f.lastDate}} put={change=>{
    const next=range(f,change);
-   put('when',{...next,openDates:!(next.startDate&&next.lastDate)});
+   put('when',{writtenWhen:null,...next,openDates:!(next.startDate&&next.lastDate)});
   }}/>}
+  {!!f.writtenWhen&&<Txt>{f.writtenWhen}</Txt>}
   {!!f.startDate&&<Txt weight="bold">{fullDate(f.startDate)} — {fullDate(f.lastDate)||'اختر العودة'}</Txt>}
  </>;
 }
@@ -72,10 +73,12 @@ function UnknownAge({label,update}){
 function Party({form:f,put}){
  const set=value=>put('party',{partySelected:true,...value});
  const family=f.party==='عائلة';
+ const counted=f.partySelected&&(family||f.party==='أصدقاء');
  return <>
   <Grid items={['وحدي','زوجان','عائلة','أصدقاء']} selected={[f.party]} pick={party=>set({party,adults:party==='وحدي'?1:2,children:0,ages:[]})}/>
-  {(family||f.party==='أصدقاء')&&<Stepper label="البالغون" min={1} max={20} value={f.adults} onChange={adults=>set({adults})}/>}
-  {family&&<Stepper label="الأطفال" min={0} max={20} value={f.children} onChange={children=>set({children,ages:f.ages?.slice(0,children)})}/>}
+  {f.party&&!f.partySelected&&<Button title="حدّد عدد المسافرين" variant="outline" onPress={()=>set({adults:1,children:0})}/>}
+  {counted&&<Stepper label="البالغون" min={1} max={20} value={f.adults} onChange={adults=>set({adults})}/>}
+  {family&&counted&&<Stepper label="الأطفال" min={0} max={20} value={f.children} onChange={children=>set({children,ages:f.ages?.slice(0,children)})}/>}
   {Array.from({length:f.children},(_,i)=>{
    const ages=Array.from({length:f.children},(_,j)=>f.ages?.[j]??null);
    const update=value=>{ages[i]=value;set({ages})};
@@ -120,13 +123,13 @@ export default function RequestChoices({form:f,onChange:change,Field,Fixed,More}
    <Txt weight="bold">هذا ما فهمناه</Txt>
   </>}
   <Group {...common} name="الوجهة" value={[f.origin,f.destination].filter(Boolean).join(' — ')}><City {...controls}/></Group>
-  <Group {...common} name="تاريخ السفر" value={f.month||[fullDate(f.startDate),fullDate(f.lastDate)].filter(Boolean).join(' — ')||f.when}><Dates {...controls}/></Group>
+  <Group {...common} name="تاريخ السفر" value={f.writtenWhen||f.month||[fullDate(f.startDate),fullDate(f.lastDate)].filter(Boolean).join(' — ')||f.when}><Dates {...controls}/></Group>
   {!(f.startDate&&f.lastDate)&&<Group {...common} name="كم المدة؟" value={f.durationDays&&f.durationDays+' أيام'}>
    <Grid items={Object.keys(days)} selected={Object.keys(days).filter(k=>days[k]===f.durationDays)} pick={key=>put('durationDays',{durationDays:days[key]})}/>
    {!!f.durationDays&&<Stepper label="مدة الرحلة بالأيام" min={1} max={14} value={f.durationDays} onChange={durationDays=>put('durationDays',{durationDays})}/>}
   </Group>}
-  <Group {...common} name="من معك؟" value={f.party&&f.party+' · '+(f.adults+f.children)}><Party {...controls}/></Group>
-  <Group {...common} name="وش تحب؟" value={f.interests.map(k=>interests[k]).filter(Boolean).join('، ')}><Likes {...controls}/></Group>
+  <Group {...common} name="من معك؟" value={f.partySelected?f.party+' · '+(f.adults+f.children):f.party}><Party {...controls}/></Group>
+  <Group {...common} name="وش تحب؟" value={[...f.interests.map(k=>interests[k]),f.wholePace==='calm'&&'هدوء'].filter(Boolean).join('، ')}><Likes {...controls}/></Group>
   <Group {...common} name="عندك شيء محجوز؟" value={f.booked?.join('، ')}><Booked {...controls} Fixed={Fixed}/></Group>
   <More form={f} onChange={change}/>
  </View>;
