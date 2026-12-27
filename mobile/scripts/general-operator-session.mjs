@@ -58,6 +58,6 @@ async function bindSession(session,mode){
   requireState(value.context?.input?.requestId===state.requestId);
   return value;
  }
- return {get id(){return active.requestId},path:'/general/sessions/'+id,recover,preview,finalize,run,result,trips:session.trips,
+ return {previousOrigin:session.previousOrigin,get id(){return active.requestId},path:'/general/sessions/'+id,recover,preview,finalize,run,result,trips:session.trips,
   close:()=>session.close(),mode,executions:session.executions};
 }
