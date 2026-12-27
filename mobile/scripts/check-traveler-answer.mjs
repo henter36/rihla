@@ -13,7 +13,7 @@ import {jsonHash} from '../../server/reference-general-rehearsal-record.mjs';
 import {generalOperatorLaunchOptions} from '../../scripts/research-general-operator-web.mjs';
 import {syntheticTravelerAnswerTransport} from '../../scripts/research-general-traveler-answer-fixture.mjs';
 const official=process.argv.includes('--test-answer');
-const supportsOptions=process.argv.includes('--options');
+const supportsOptions=!process.argv.includes('--legacy-server');
 const exerciseOptions=supportsOptions&&!official;
 const edits=exerciseOptions?3:1;
 const wishes='رحلة عائلية هادئة مع متاحف';
@@ -105,6 +105,12 @@ async function submit(page,click){
  await click('مدريد');
  await fill('مدينة المغادرة','الرياض');
  await click('أكتب');
+ if(exerciseOptions){
+  await fill('رغباتك وقيود الرحلة','مدريد مع العائلة من 4 إلى 8 مايو، بدون متاحف ولا هدوء');
+  await page.getByText(/4–8 مايو · السنة غير محددة/).first().waitFor();
+  await page.getByRole('button',{name:/من معك.*عائلة/}).waitFor();
+  await page.getByRole('button',{name:/وش تحب.*غير محدد/}).waitFor();
+ }
  await fill('رغباتك وقيود الرحلة',wishes);
  await click('أختار');
  assert.equal(await page.getByRole('textbox',{name:'مدينة المغادرة'}).inputValue(),'الرياض');

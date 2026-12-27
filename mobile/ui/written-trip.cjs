@@ -4,7 +4,7 @@ const plain=s=>s.replace(/[أإآ]/g,'ا');
 const durations=new Map([['ثلاثة',3],['اربعة',4],['خمسة',5],['ستة',6],['سبعة',7],['ثمانية',8],['تسعة',9],['عشرة',10]]);
 function duration(text){
  if(/(?:^|\s)اسبوع(?:ا|\s|$)/u.test(text))return 7;
- const match=/(?:^|\s)([0-9]{1,2}|[ء-ي]{3,6})\s*(?:ايام|يوما|يوم)(?:$|\s)/u.exec(text);
+ const match=/(?:^|\s)(\d{1,2}|[ء-ي]{3,6})\s*(?:ايام|يوما|يوم)(?:$|\s)/u.exec(text);
  const n=durations.get(match?.[1])??Number(match?.[1]);
  return n>=1&&n<=14?n:null;
 }
@@ -16,7 +16,7 @@ function when(text){
  const year=words[index+1];
  const explicit=/^20\d\d$/.test(year);
  const before=words.slice(0,index).join(' ');
- const range=/(?:^| )([0-9]{1,2}) *(?:الى|حتى|[-–]|ل) *([0-9]{1,2})$/u.exec(before);
+ const range=/(?:^| )(\d{1,2}) *(?:الى|حتى|[-–]|ل) *(\d{1,2})$/u.exec(before);
  if(!range)return {writtenWhen:explicit?name+' '+year:name};
  const from=Number(range[1]),to=Number(range[2]);
  if(from<1||to<from||to>new Date(Date.UTC(explicit?Number(year):2000,month,0)).getUTCDate())return {};
@@ -34,7 +34,7 @@ function suggestions(text,manual){
  const clean=text.replace(/[،,.!?؟؛]/g,' ').replace(/[ً-ْ]/g,'');
  const negative=/(?:^|\s)و?(?:بدون|دون|بلا|لا|ما|مو|غير|ليس|تجنب|استبعد|مابي|مابغى|ممنوع)(?:\s|$)/u.test(clean);
  const result={};
- if(!manual.when)Object.assign(result,{writtenWhen:null,startDate:'',lastDate:'',days:null,when:null},when(clean));
+ if(!manual.when)Object.assign(result,{writtenWhen:null,startDate:undefined,lastDate:undefined,days:null,when:null},when(clean));
  if(!manual.durationDays)result.durationDays=duration(clean);
  if(!manual.party){
   result.party=party(clean);

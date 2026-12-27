@@ -25,6 +25,7 @@ function localText(value){
 }
 const {sameJson}=require('./program-refresh.cjs');
 const causes={
+ SELECTED_TRAVEL_ENTRY_REVIEW:'راجع توقيت هذه الفقرة مع رحلة السفر المختارة',
  SELECTED_TRAVEL_CONNECTION_REVIEW:'راجع توقيت الانتقال مع رحلة السفر المختارة',SELECTED_LODGING_CONNECTION_REVIEW:'راجع الانتقالات من وإلى المبيت المختار',
  SELECTED_TRAVEL_WINDOW_REVIEW:'راجع وقت الرحلة مع فترة سفرك',SELECTED_TRAVEL_RETURN_DATE_REVIEW:'تحقق من تاريخ الوصول عند العودة',
  APPOINTMENT_TRAVEL_CONFLICT:'وقت السفر يتعارض مع موعد ثابت',

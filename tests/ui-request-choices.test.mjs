@@ -52,7 +52,7 @@ test('manual interests win and negated museums and calm do not become requiremen
 test('an unqualified date range never supplies a year or a family count',()=>{
  const request=fields.infer({},'مدريد مع العائلة من ٤ إلى ٨ مايو');
  assert.equal(request.writtenWhen,'4–8 مايو · السنة غير محددة');
- assert.equal(request.startDate,'');
+ assert.equal(request.startDate,undefined);
  assert.equal(request.party,'عائلة');
  assert.equal(request.partySelected,false);
  const full=fields.infer({},'مدريد مع زوجتي من 4 إلى 8 مايو 2027');

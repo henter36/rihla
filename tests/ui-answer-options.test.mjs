@@ -37,3 +37,10 @@ test('elapsed time respects offsets and known durations, never interprets a loca
  assert.equal(options.elapsed({...flight,durationMinutes:355}),355);
  assert.equal(options.elapsed({...flight,arrival:'2027-05-04T09:00'}),null);
 });
+test('combined quotes on multiple segments are not shown as an independent subtotal',()=>{
+ const view={outbound:{recommended:{id:'a'},alternatives:[]},intercity:[],return:{recommended:{id:'b'},alternatives:[]}};
+ const price={id:'a',unit:'per booking',basis:'explicit_total'};
+ assert.ok(options.ambiguous({selected:[price]},view));
+ assert.equal(options.ambiguous({selected:[{...price,unit:'total per direction'}]},view),false);
+ assert.equal(options.ambiguous({selected:[price]},{...view,return:null}),false);
+});
