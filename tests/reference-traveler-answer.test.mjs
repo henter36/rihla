@@ -183,3 +183,52 @@ test('flexible period does not silently ignore requested duration or propose a p
  assert.ok(p.review.unresolved.some(f=>f.code==='PERIOD_BEFORE_REQUEST'));
  assert.deepEqual(p.original.period,answer.period);
 });
+
+test('cost comparison is dated, selected, currency-separated and never assumes a room count',()=>{
+ const answer=sample(),unitPrice=(amount,currency,unit,observedAt='2026-12-25')=>({...price,amount,currency,unit,observedAt});
+ answer.outbound.recommended.price=unitPrice(120,'EUR','per person');
+ answer.outbound.alternatives[0].price=unitPrice(90,'EUR','per person');
+ answer.return.recommended.price=unitPrice(400,'SAR','total');
+ answer.days[0].schedule[1].price=unitPrice(20,'EUR','per adult');
+ answer.days[0].schedule[3].price=unitPrice(4,'EUR','per person');
+ const travelers={adults:2,children:0};
+ const p=projectTravelerAnswer(answer,{...context,travelers});
+ const cost=p.view.costSummary;
+ assert.deepEqual(cost.totals,[{currency:'EUR',amount:280},{currency:'SAR',amount:400}]);
+ assert.equal(cost.complete,false);
+ assert.equal(cost.options.find(o=>o.id==='outbound-alternative-1').amount,180);
+ const hotel=cost.options.find(o=>o.id==='stay-1-option-1');
+ assert.equal(hotel.amount,400);assert.equal(hotel.basis,'one_room_reference');
+ assert.ok(cost.missing.some(o=>o.id===hotel.id&&o.reason==='ROOM_COUNT_UNKNOWN'));
+ assert.ok(cost.missing.some(o=>o.reason==='TRANSPORT_NOT_TOTALLED'));
+ assert.deepEqual(projectTravelerAnswer(answer,{...context,travelers},{outbound:'outbound-alternative-1'}).view.costSummary.totals,
+  [{currency:'EUR',amount:220},{currency:'SAR',amount:400}]);
+ answer.outbound.recommended.price.observedAt=null;
+ assert.ok(projectTravelerAnswer(answer,{...context,travelers}).view.costSummary.missing.some(o=>o.id==='outbound-recommended'&&o.reason==='PRICE_UNKNOWN'));
+ const family=projectTravelerAnswer(answer,{...context,travelers:{adults:2,children:1}}).view.costSummary;
+ assert.ok(family.missing.some(o=>o.id==='day-1-entry-2'&&o.reason==='CHILD_PRICE_UNKNOWN'));
+});
+
+test('selected travel respects an explicit arrival window without mistaking offset dates for instants',()=>{
+ const answer=sample();
+ answer.outbound.alternatives[0]=option('Later carrier','2027-05-04T05:00+03:00','2027-05-04T12:00+02:00');
+ const ctx={...context,travelerScenario:{arrival:{earliest:'2027-05-04T08:00+02:00',latest:'2027-05-04T10:00+02:00'}}};
+ const selection={outbound:'outbound-alternative-1'};
+ const result=projectTravelerAnswer(answer,ctx,selection);
+ assert.ok(result.review.conflicts.some(o=>o.code==='SELECTED_TRAVEL_WINDOW_REVIEW'));
+ assert.equal(result.view.outbound.recommended.departure,answer.outbound.recommended.departure);
+ answer.outbound.alternatives[0].arrival='2027-05-04T08:30Z';
+ assert.ok(projectTravelerAnswer(answer,ctx,selection).review.conflicts.some(o=>o.code==='SELECTED_TRAVEL_WINDOW_REVIEW'));
+ answer.outbound.alternatives[0].arrival='2027-05-04T08:00Z';
+ assert.ok(!projectTravelerAnswer(answer,ctx,selection).review.conflicts.some(o=>o.code==='SELECTED_TRAVEL_WINDOW_REVIEW'));
+});
+
+test('explicitly returning to the original recommendation still reviews current itinerary timing',()=>{
+ const answer=sample();
+ answer.return.recommended.departure='2027-05-05T09:45+02:00';
+ answer.return.recommended.arrival='2027-05-05T16:00+03:00';
+ const p=projectTravelerAnswer(answer,context,{return:'return-recommended'});
+ assert.ok(p.review.conflicts.some(o=>o.code==='SELECTED_TRAVEL_ACTIVITY_CONFLICT'&&o.id==='day-1-entry-2'));
+ assert.equal(p.view.return.selectedOption.id,'return-recommended');
+ assert.deepEqual(p.original,answer);
+});
