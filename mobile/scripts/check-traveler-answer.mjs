@@ -13,8 +13,8 @@ import {jsonHash} from '../../server/reference-general-rehearsal-record.mjs';
 import {generalOperatorLaunchOptions} from '../../scripts/research-general-operator-web.mjs';
 import {syntheticTravelerAnswerTransport} from '../../scripts/research-general-traveler-answer-fixture.mjs';
 const official=process.argv.includes('--test-answer');
-const options=process.argv.includes('--options');
-const exerciseOptions=options&&!official;
+const supportsOptions=process.argv.includes('--options');
+const exerciseOptions=supportsOptions&&!official;
 const edits=exerciseOptions?3:1;
 const wishes='رحلة عائلية هادئة مع متاحف';
 const evidence=[{claim:'Private evidence claim',basis:'published',url:'https://example.test/price',excerpt:'Private evidence excerpt',observedAt:'2026-12-25'}];
@@ -24,7 +24,10 @@ const location=name=>({name,city:madrid.city,country:madrid.country,address:null
 function segment(from,to,carrier,alternative,departure,arrival){
  const common={mode:'flight',carrier,serviceNumber:'XY 402',departurePlace:null,arrivalPlace:null,
   departure,arrival,durationMinutes:null,connections:[],price:null,bookingUrl:'https://example.test/book',note:null,evidence};
- return {from,to,recommended:common,alternatives:[{...common,carrier:alternative,departure:null,arrival:null,serviceNumber:null}],note:null};
+ const other={...common,carrier:alternative,departure:null,arrival:null,serviceNumber:null};
+ if(exerciseOptions&&alternative==='Carrier B')other.arrival='2027-05-05T10:30+02:00';
+ if(exerciseOptions&&alternative==='Carrier D')other.price={currency:'SAR',amount:90,basis:'estimate',unit:'للشخص',observedAt:'2026-12-25',evidence};
+ return {from,to,recommended:common,alternatives:[other],note:null};
 }
 function sample(){
  const hotel=location('Hotel A'),museum=location('Fixed museum'),park=location('Park');
@@ -123,7 +126,9 @@ async function submit(page,click){
 }
 async function checkClock(page){
  const clocks=page.getByTestId('travel-clock');
- assert.deepEqual(await clocks.allTextContents(),['04:00 (UTC+03:00)','09:00 (UTC+02:00)','10:00 (UTC+02:00)','17:00 (UTC+03:00)']);
+ const expected=['04:00 (UTC+03:00)','09:00 (UTC+02:00)','10:00 (UTC+02:00)','17:00 (UTC+03:00)'];
+ if(exerciseOptions)expected.splice(2,0,'10:30 (UTC+02:00)');
+ assert.deepEqual(await clocks.allTextContents(),expected);
  // Check painted positions, not just DOM order. Each clock must fit one line.
  const ordered=await clocks.evaluateAll(nodes=>nodes.every(node=>{
   const range=document.createRange();
@@ -205,8 +210,8 @@ async function exercise(browser,loss,viewport){
    await card.scrollIntoViewIfNeeded();
    console.log('PHONE_'+viewport.width+' '+(await page.screenshot({type:'jpeg',quality:70})).toString('base64'));
   }
-  const optionButtons=page.getByRole('button',{name:/راجع اختيار/});
-  assert.equal(await optionButtons.count(),0);
+  const optionButtons=()=>page.getByRole('button',{name:/راجع اختيار/});
+  assert.equal(await optionButtons().count(),0);
   await click('احفظ في رحلاتي');
   await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
   await check();
@@ -223,14 +228,19 @@ async function exercise(browser,loss,viewport){
   await click(official?'غيّر وقت زيارة مرنة تجريبية إلى 11:30':'غيّر وقت Park visit إلى 12:45');
   await page.getByText(changed).first().waitFor();
   await check();
-  if(!options)assert.equal(await optionButtons.count(),0);
+  if(!supportsOptions)assert.equal(await optionButtons().count(),0);
   if(exerciseOptions){
    await page.getByText(/غرفة واحدة للمقارنة فقط.*400 EUR/).waitFor();
+   await click('راجع اختيار Carrier B');
+   await page.getByText(/يتعارض الخيار مع الوقت/).waitFor();
+   assert.equal(await button('اعتمد الاختيار').count(),0);
    await click('راجع اختيار Hotel B');
    await click('إلغاء الاختيار');
    for(const [name,note] of [['Hotel B','راجع الانتقالات من وإلى المبيت المختار'],['Carrier D','راجع توقيت الانتقال مع رحلة السفر المختارة']]){
     await click('راجع اختيار '+name);
-    await page.getByText(note,{exact:true}).first().waitFor();
+    await page.getByText(note).first().waitFor();
+    if(name==='Carrier D')await page.getByText('270 SAR',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await click('اعتمد الاختيار');
     await button('راجع اختيار '+name).waitFor({state:'detached'});
     await page.getByText('حُفظ الاختيار دون حجز.').waitFor();
@@ -258,7 +268,7 @@ async function exercise(browser,loss,viewport){
   assert.deepEqual(actions.splice(0,3),['/general/preview','/general/finalize','/general/run']);
   if(exerciseOptions){
    const preview='/general/trips/edit-preview',approve='/general/trips/edit-approve';
-   assert.deepEqual(actions.splice(2),[preview,preview,approve,preview,approve]);
+   assert.deepEqual(actions.splice(2),[preview,preview,preview,approve,preview,approve]);
   }
   assert.equal(actions.length,2);
   assert.equal(actions[0],'/itineraries/'+requestId+'/approve');

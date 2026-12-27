@@ -145,7 +145,10 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   if(lock.current||pending)return;
   lock.current=true;setBusy(true);notify(null);
   try{show(await answerReader(source).options.preview(model,kind,target,id))}
-  catch{notify({id,text:'تعذر التحقق من توافق الخيار مع الرحلة. لم يتغير اختيارك.'})}
+  catch(error){
+   const text=error.status===409?'يتعارض الخيار مع الوقت أو الموعد المحدد. لم يتغير اختيارك.':'تعذر التحقق من توافق الخيار مع الرحلة. لم يتغير اختيارك.';
+   notify({id,text});
+  }
   finally{lock.current=false;setBusy(false)}
  }
  async function approve(){

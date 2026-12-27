@@ -50,7 +50,13 @@ export async function optionEdit(host,model,approve,body){
  check(command&&['select_lodging','select_travel'].includes(command.kind));
  const current=await model(command.tripId);
  check(current.requestId===host.id&&current.view?.costSummary?.scope==='selected_listed_items_only');
- if(!approve)return host.trips.preview(command);
+ if(!approve){
+  try{return await host.trips.preview(command)}
+  catch(error){
+   if(error.code==='REFERENCE_EDIT_WINDOW_CONFLICT')throw Object.assign(new Error('Option timing conflict'),{status:409});
+   throw error;
+  }
+ }
  check(typeof body.previewFingerprint==='string'&&isDeepStrictEqual(body,{command,previewFingerprint:body.previewFingerprint}));
  return host.trips.approve(command,body.previewFingerprint);
 }
