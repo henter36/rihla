@@ -33,8 +33,8 @@ function travelerApi(host){
   throw denied(404);
  }
  async function post(path,body){
-  if(path==='/general/trips/edit-preview')return optionEdit(host,trips.model,false,body);
-  if(path==='/general/trips/edit-approve')return optionEdit(host,trips.model,true,body);
+  if(path==='/general/trips/edit-preview')return optionEdit(host,id=>trips.model(id,false),false,body);
+  if(path==='/general/trips/edit-approve')return optionEdit(host,id=>trips.model(id,false),true,body);
   const promotion=/^\/trips\/([a-f0-9-]+)\/approve-draft$/.exec(path);
   if(promotion)return trips.promote(promotion[1],body);
   if(path==='/itineraries/'+host.id+'/approve')return trips.save(body);
@@ -72,8 +72,15 @@ function lossStage(path,body){
  if(path.startsWith('/itineraries/')&&path.endsWith('/approve'))return 'save';
  return null;
 }
-export function openGeneralOperatorWeb(directory,session,{dropStages=[],recoveryOnly=false,testOnly=false,answerEntry=false}={}){
- return serve(directory,async()=>Object.assign(await operatorSession(session),{recoveryOnly,testOnly,answerEntry}),dropStages);
+async function libraryMedia(view,index){
+ const {travelerAnswerMedia}=await import('../../server/reference-traveler-answer-media.mjs');
+ return travelerAnswerMedia(view,index);
+}
+export function openGeneralOperatorWeb(directory,session,{dropStages=[],recoveryOnly=false,testOnly=false,answerEntry=false,libraryIndex}={}){
+ // The trusted test launcher owns the optional public index and its lifetime.
+ // Never read image bindings, database paths or credentials from the browser.
+ const media=testOnly&&answerEntry&&libraryIndex?{libraryIndex,travelerAnswerMedia:libraryMedia}:{};
+ return serve(directory,async()=>Object.assign(await operatorSession(session),{recoveryOnly,testOnly,answerEntry},media),dropStages);
 }
 export function openGeneralWeb(directory,{loseResponse=false}={}){
  return serve(directory,async(root,ownerId)=>{

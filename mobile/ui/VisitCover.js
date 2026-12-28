@@ -8,6 +8,16 @@ const {placeArt}=require('./local-art.cjs');
 const {cover}=require('./visit-media.cjs');
 export const VisitMediaContext=createContext(null);
 
+// Remember failures only while this program is open. Never persist image data.
+const FailedPhotos=createContext(null);
+export function VisitMediaProvider({value,children}){
+ const [failed,setFailed]=useState(()=>new Set());
+ const state=React.useMemo(()=>({failed,setFailed}),[failed]);
+ return <VisitMediaContext.Provider value={value}>
+  <FailedPhotos.Provider value={state}>{children}</FailedPhotos.Provider>
+ </VisitMediaContext.Provider>;
+}
+
 function EmptyCover({city}){
  return <View testID="visit-no-photo" style={s.empty}>
   <Svg width="100%" height="100%" viewBox="0 0 360 155" preserveAspectRatio="xMidYMid slice" style={StyleSheet.absoluteFill}>
@@ -22,8 +32,9 @@ function EmptyCover({city}){
   <Txt style={s.label}>صورة المكان غير متاحة</Txt>
  </View>;
 }
-export default function VisitCover({media}){
+export default function VisitCover({media,compact=false}){
  const [failed,setFailed]=useState(null);
+ const failures=useContext(FailedPhotos);
  const {city}=media;
  const [,refresh]=useState(0);
  const photo=cover(useContext(VisitMediaContext),media);
@@ -33,13 +44,16 @@ export default function VisitCover({media}){
   const timer=setTimeout(()=>refresh(n=>n+1),Math.min(2147483647,Math.max(1,Date.parse(expires)-Date.now()+1)));
   return ()=>clearTimeout(timer);
  });
- if(Platform.OS!=='web'||!photo||failed===photo.uri){
-  const empty=<EmptyCover city={city}/>;
+ if(Platform.OS!=='web'||!photo||failed===photo.uri||failures?.failed.has(photo.uri)){
+  const empty=compact?null:<EmptyCover city={city}/>;
   return media.optionId?empty:<LocalPhoto art={placeArt(media)} label={media.place} fallback={empty}/>;
  }
  return <View>
   <img data-testid="visit-photo" style={{width:'100%',height:155,borderRadius:16,objectFit:'cover'}} src={photo.uri}
-   alt={media.title} referrerPolicy="no-referrer" onError={()=>setFailed(photo.uri)}/>
+   alt={media.title} referrerPolicy="no-referrer" onError={()=>{
+    if(failures)failures.setFailed(previous=>new Set(previous).add(photo.uri));
+    else setFailed(photo.uri);
+   }}/>
   <Txt style={s.credit}>{photo.credit}</Txt>
  </View>;
 }
