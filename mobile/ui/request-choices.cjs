@@ -3,10 +3,7 @@ const cities=['مدريد','إسطنبول','فيينا','باريس','لندن'
 const interests={culture:'متاحف',family:'أماكن أطفال',nature:'طبيعة',shopping:'تسوق',food:'مطاعم'};
 const normal=text=>text.trim().replace(/[أإآ]/g,'ا').toLowerCase();
 const search=value=>cities.filter(city=>normal(city).includes(normal(value))).slice(0,6);
-function partySuggestion(text){
- if(text.includes('وحدي'))return 'وحدي';
- return text.includes('زوجان')?'زوجان':null;
-}
+const {suggestions}=require('./written-trip.cjs');
 function infer(form,preferences){
  const manual=form.manual??{};
  const text=normal(preferences).replace(/[٠-٩]/g,n=>'٠١٢٣٤٥٦٧٨٩'.indexOf(n));
@@ -15,17 +12,7 @@ function infer(form,preferences){
   const hits=cities.filter(city=>text.split(/[\s،,.!?]+/u).includes(normal(city)));
   next.destination=hits.length===1?hits[0]:form.initialDestination??'';
  }
- if(!manual.durationDays){
-  const count=Number(/(?:^|\s)(\d+)\s*(?:ايام|يوما|يوم)/u.exec(text)?.[1]);
-  next.durationDays=count>0&&count<=14?count:null;
- }
- if(!manual.interests)next.interests=Object.keys(interests).filter(key=>text.includes(normal(interests[key])));
- if(!manual.party){
-  next.party=partySuggestion(text);
-  next.partySelected=Boolean(next.party);
-  next.adults=next.party==='زوجان'?2:1;
- }
- return next;
+ return {...next,...suggestions(text,manual)};
 }
 function manual(form,key,value){
  return {...form,...value,manual:{...form.manual,[key]:true}};

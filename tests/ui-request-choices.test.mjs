@@ -41,3 +41,25 @@ test('only an explicit matching origin is reused and only on a new owner session
  assert.equal((await open(input,true)).previousOrigin,null);
  assert.equal((await open({...input,requestId:'other'})).previousOrigin,null);
 });
+test('manual interests win and negated museums and calm do not become requirements',()=>{
+ const text='إلى مدريد، بدون متاحف ولا هدوء';
+ const value=fields.infer({},text);
+ assert.deepEqual(value.interests,[]);
+ assert.equal(value.wholePace,null);
+ assert.equal(value.preferences,text);
+ assert.deepEqual(fields.infer(fields.manual(value,'interests',{interests:['food']}),text).interests,['food']);
+});
+test('an unqualified date range never supplies a year or a family count',()=>{
+ const request=fields.infer({},'مدريد مع العائلة من ٤ إلى ٨ مايو');
+ assert.equal(request.writtenWhen,'4–8 مايو · السنة غير محددة');
+ assert.equal(request.startDate,undefined);
+ assert.equal(request.party,'عائلة');
+ assert.equal(request.partySelected,false);
+ const full=fields.infer({},'مدريد مع زوجتي من 4 إلى 8 مايو 2027');
+ assert.equal(full.startDate,'2027-05-04');
+ assert.equal(full.days,5);
+ assert.equal(full.adults,2);
+ assert.equal(fields.infer({},'أسبوع في مايو').durationDays,7);
+ assert.equal(fields.infer({},'خمسة أيام في دبي').durationDays,5);
+ assert.equal(fields.infer({},'مدريد في مايو').writtenWhen,'مايو');
+});

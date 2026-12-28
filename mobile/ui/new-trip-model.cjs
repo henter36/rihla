@@ -106,6 +106,7 @@ function withTravelers(form,body,preview) {
     if (form.travelModes?.length) body.planning.mobility = {kind:'prefer', modes:[...form.travelModes]};
     if (form.children && form.childAges?.length) body.activityPreferences.childAges = form.childAges.slice(0,form.children);
   }
+  if(preview&&form.choices&&!form.partySelected)return body;
   return {...body, travelers: {adults: form.adults, children: form.children}};
 }
 

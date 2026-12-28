@@ -1,6 +1,7 @@
 import React,{useState,useEffect,useRef} from 'react';
 import {Linking,Pressable,View,ScrollView,StyleSheet} from 'react-native';
 import {Txt,Button} from './components';
+import {Costs,Option} from './AnswerOptions';
 import LocalPhoto from './LocalPhoto';
 const {placeArt}=require('./local-art.cjs');
 const {modeLabel,localStamp,localText,answerReader,explain,safeLink,canSave}=require('./traveler-answer.cjs');
@@ -45,7 +46,7 @@ function Details({item,price,required}){
   <Booking value={item.bookingUrl}/>
  </>;
 }
-function Travel({segment,label}){
+function Travel({segment,label,controls}){
  if(!segment)return <Line>{label} · غير محدد</Line>;
  return <>
   <Title>{label}</Title><Line>{span(endpoint(segment.from),endpoint(segment.to))}</Line><Line>{segment.note}</Line>
@@ -54,11 +55,12 @@ function Travel({segment,label}){
    <Title>{join(i?'بديل '+i:'المقترح',modeLabel(o.mode),o.carrier,o.serviceNumber)}</Title>
    <Place label="من" item={o.departurePlace}/><FlightTime label="المغادرة" value={o.departure}/>
    <Place label="إلى" item={o.arrivalPlace}/><FlightTime label="الوصول" value={o.arrival}/>
-   <Line>{join(duration(o.durationMinutes),...o.connections)}</Line><Details item={o} price={o.price} required/>
+   <Line>{join(duration(require('./answer-options.cjs').elapsed(o)),...o.connections)}</Line><Details item={o} price={o.price} required/>
+   <Option group={segment} option={o} controls={controls} kind="select_travel"/>
   </View>)}
  </>;
 }
-function Stay({stay}){
+function Stay({stay,controls}){
  return <>
   <Title>{join('المبيت',stay.city)}</Title><Line>{span(stay.checkIn,stay.checkOut)}</Line><Line>{stay.note}</Line>
   {!stay.options.length&&<Line>خيار المبيت غير محدد</Line>}
@@ -66,6 +68,7 @@ function Stay({stay}){
    <Title>{join(o.name,o.recommended?'موصى به':null)}</Title>
    <Line>{join(o.area,o.address!==o.area&&o.address)}</Line><Line>الغرفة · {o.room||'غير محددة'}</Line>
    <Details item={o} price={o.pricePerNight} required/>
+   <Option group={stay} option={o} controls={controls} kind="select_lodging"/>
   </View>)}
  </>;
 }
@@ -86,8 +89,7 @@ function Entry({entry:e,day,editing}){
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
  </View>;
 }
-function Days({days,editing}){
- const [index,select]=useState(null);
+function Days({days,editing,index,select}){
  const d=days[index];
  if(!days.length)return <Line>لم يرد جدول يومي</Line>;
  if(!d)return <>
@@ -112,39 +114,64 @@ function Days({days,editing}){
   {d.optionalIdeas.map(e=><Entry key={e.id} entry={e} day={d}/>)}
  </>;
 }
-function Program({model,editing}){
+function Program({model,editing,controls}){
+ const [index,select]=useState(null);
  const {view:v,review}=model;
  const gaps=[...v.unresolved,...review.unresolved.map(f=>explain(v,f))];
  const incomplete=gaps.length||v.question||v.days.some(d=>!d.schedule.length);
  return <>
   <View style={s.hero}><Txt weight="bold" style={s.heading}><Readable>{v.overview||'برنامج الرحلة'}</Readable></Txt>
    <Txt style={s.light}>{span(v.period?.startDate,v.period?.endDate)}</Txt></View>
-  <Line>التكلفة الإجمالية غير محسومة. راجع الأسعار المتاحة لكل خيار.</Line>
+  <Costs view={v} summary={v.costSummary}/>
   <Line>{v.period?.reason}</Line><Line>{v.question}</Line>
   {!!review.conflicts.length&&<Txt style={s.error}>يتعذر الحفظ · <Readable>{review.conflicts.map(f=>explain(v,f)).join('، ')}</Readable></Txt>}
   {!!incomplete&&<View style={s.warn}><Title>خطة تحتاج استكمالًا</Title>{gaps.map((x,i)=><Line key={i}>{x}</Line>)}</View>}
   <Line>الانطلاق · {endpoint(v.origin)||'غير محدد'}</Line>
   {v.stops.map(stop=><Line key={stop.id}>{join(endpoint(stop),span(stop.arrivalDate,stop.departureDate))}</Line>)}
-  <Days days={v.days} editing={editing}/>
-  <Travel label="الذهاب" segment={v.outbound}/>
-  {v.intercity.map(t=><Travel key={t.id} label="بين المدن" segment={t}/>)}
+  <Days days={v.days} editing={editing} index={index} select={select}/>
+  {index===null&&<>
+  <Travel controls={controls} label="الذهاب" segment={v.outbound}/>
+  {v.intercity.map(t=><Travel controls={controls} key={t.id} label="بين المدن" segment={t}/>)}
   {!v.lodging.length&&<Line>المبيت غير محدد</Line>}
-  {v.lodging.map(stay=><Stay key={stay.id} stay={stay}/>)}
-  <Travel label="العودة" segment={v.return}/><Line>مدينة العودة · {endpoint(v.returnCity)||'غير محددة'}</Line>
+  {v.lodging.map(stay=><Stay controls={controls} key={stay.id} stay={stay}/>)}
+  <Travel controls={controls} label="العودة" segment={v.return}/><Line>مدينة العودة · {endpoint(v.returnCity)||'غير محددة'}</Line>
+  </>}
   {v.notes.map((note,i)=><Line key={i}>{note}</Line>)}
  </>;
 }
 export default function TravelerAnswer({source,trip,onSaved,onBack}){
  const [model,setModel]=useState(null),[error,fail]=useState(false),[busy,setBusy]=useState(false);
  const lock=useRef(false);
+ const [pending,show]=useState(null),[notice,notify]=useState(null);
+ async function preview(kind,target,id){
+  if(lock.current||pending)return;
+  lock.current=true;setBusy(true);notify(null);
+  try{show(await answerReader(source).options.preview(model,kind,target,id))}
+  catch(error){
+   const text=error.status===409?'يتعارض الخيار مع الوقت أو الموعد المحدد. لم يتغير اختيارك.':'تعذر التحقق من توافق الخيار مع الرحلة. لم يتغير اختيارك.';
+   notify({id,text});
+  }
+  finally{lock.current=false;setBusy(false)}
+ }
+ async function approve(){
+  if(lock.current||!pending)return;
+  lock.current=true;setBusy(true);
+  try{
+   const next=await answerReader(source).options.approve(pending);
+   setModel(next);notify({id:pending.command.optionId,text:'حُفظ الاختيار دون حجز.'});
+   lock.current=false;setBusy(false);
+  }catch{fail(true);notify({id:pending.command.optionId,text:'تعذر التحقق من الحفظ. افتح الرحلة مجددًا.'})}
+  finally{show(null)}
+ }
+ const controls={view:model?.view,pending,notice,busy,saved:!!trip,preview,approve,cancel:()=>show(null)};
  useEffect(()=>{
   let live=true;
   answerReader(source).read(trip).then(value=>{if(live)setModel(value)}).catch(()=>{if(live)fail(true)});
   return ()=>{live=false};
  },[source,trip]);
  async function change(choice){
-  if(lock.current)return;
-  lock.current=true;setBusy(true);
+  if(lock.current||pending)return;
+  lock.current=true;setBusy(true);notify(null);
   try{
    const next=await answerReader(source).edit(model,choice);
    setModel(next);lock.current=false;setBusy(false);
@@ -161,7 +188,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
  return <View style={{flex:1}}><ScrollView contentContainerStyle={s.body}>
   {error&&<Txt style={s.error}>تعذر التحقق من النسخة. راجع رحلاتي قبل المحاولة مجددًا.</Txt>}
   {model?.status==='projected'?<View testID="traveler-program" style={s.stack}>
-   <Title>{trip?'مسودة محفوظة':'مسودة البرنامج'}</Title><Program model={model} editing={trip&&model.choices?{choices:model.choices,busy,change}:null}/>
+   <Title>{trip?'مسودة محفوظة':'مسودة البرنامج'}</Title><Program controls={controls} model={model} editing={trip&&!pending&&model.choices?{choices:model.choices,busy,change}:null}/>
 
   </View>:model&&<Txt>تعذر عرض الجدول من الأرشيف. لم يُرسل طلب جديد.</Txt>}
   <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy&&!error} onPress={onBack}/>
