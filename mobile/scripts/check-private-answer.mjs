@@ -34,7 +34,7 @@ function verifyChange(before,after,choice){
  entry.end=String(Math.floor(end/60)).padStart(2,'0')+':'+String(end%60).padStart(2,'0');
  assert.deepEqual(schedule(after),expected);
 }
-async function session(ctx,settings,stages,exercise,readPath=null){
+async function session(ctx,settings,stages,exercise,readPath=''){
  const {browser,site,viewport,lost,report,evidence}=ctx;
  const dropStages=lost?stages:[];
  let reads=0;
