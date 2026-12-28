@@ -47,8 +47,9 @@ function activityApi(post,read,equal){
  }
  return {preview,approve};
 }
-function newWarnings(previous,next){
- const added=next.filter(item=>!previous.some(old=>old.code===item.code&&old.id===item.id));
+// A replacement keeps the previous slot ID, but its warnings refer to a new visit.
+function newWarnings(previous,next,activityId){
+ const added=next.filter(item=>item.id===activityId||!previous.some(old=>old.code===item.code&&old.id===item.id));
  return added.filter(item=>item.code!=='ENTRY_TIMING_UNRESOLVED'||
   !added.some(other=>other.id===item.id&&other.code==='ACTIVITY_REPLACEMENT_TIME_REVIEW'));
 }
