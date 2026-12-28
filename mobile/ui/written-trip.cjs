@@ -74,7 +74,8 @@ function suggestions(text,manual){
   const mentions=childWords(group);
   result.party=party(group,mentions);
   result.familyHint=result.party==='عائلة'?familyHint(group,mentions):null;
-  result.partySelected=['وحدي','زوجان'].includes(result.party);
+  // Prose may mention companions the local suggestion did not recognize.
+  result.partySelected=false;
   result.adults=result.party==='زوجان'?2:1;
  }
  if(!manual.interests)result.interests=negative?[]:likes(clean);

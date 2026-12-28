@@ -123,3 +123,23 @@ test('negative and multiline descriptions do not invent passengers',()=>{
  const text='أرغب رحلة عائلية مع ابنتي\nمن جدة إلى باريس';
  assert.deepEqual(flexibleRequest(fields.forSubmission(input(text)),'id'),{requestId:'id',travelerScenario:{preferences:text}});
 });
+
+test('no written party suggestion sets passenger counts or alters the prose',()=>{
+ const cases=['مع زوجتي وعيالي','مع زوجتي ورضيع','مع زوجتي وبنتنا','مع زوجي وابننا',
+  'مع زوجتي وتوأم','مع زوجتي وأمي','مع زوجتي وصديقين','مع زوجتي','زوجان','وحدي','مع أصدقائي'];
+ for(const text of cases){
+  const form=fields.infer({choices:true,children:0},text);
+  assert.equal(form.partySelected,false,text);
+  assert.deepEqual(flexibleRequest(fields.forSubmission(form),'id'),
+   {requestId:'id',travelerScenario:{preferences:text}},text);
+ }
+});
+test('manual party choices survive subsequent edits to the original wording',()=>{
+ for(const [party,adults,children] of [['وحدي',1,0],['زوجان',2,0],['عائلة',3,2]]){
+  const selection=fields.manual(fields.infer({choices:true},'رحلة'),'party',{party,partySelected:true,adults,children});
+  const text='رحلة إلى مدريد مع عيالي';
+  const input=flexibleRequest(fields.forSubmission(fields.infer(selection,text)),'id');
+  assert.deepEqual(input.travelers,{adults,children});
+  assert.equal(input.travelerScenario.preferences,text);
+ }
+});

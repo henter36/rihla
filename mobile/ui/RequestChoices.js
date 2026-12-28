@@ -80,9 +80,9 @@ function Party({form:f,put}){
  const family=f.party==='عائلة';
  const counted=f.partySelected&&(family||f.party==='أصدقاء');
  return <>
-  <Grid items={['وحدي','زوجان','عائلة','أصدقاء']} selected={[f.party]} pick={party=>set({party,adults:party==='وحدي'?1:2,children:0,ages:[]})}/>
+  <Grid items={['وحدي','زوجان','عائلة','أصدقاء']} selected={f.partySelected?[f.party]:[]} pick={party=>set({party,adults:party==='وحدي'?1:2,children:0,ages:[]})}/>
   {family&&!f.partySelected&&f.familyHint&&<Button title="تأكيد العدد والأعمار" onPress={()=>set({...f.familyHint,familyHint:null})}/>}
-  {f.party&&!f.partySelected&&<Button title="حدّد عدد المسافرين" variant="outline" onPress={()=>set({adults:1,children:0})}/>}
+  {!f.writing&&f.party&&!f.partySelected&&<Txt>{partyLabel(f)}</Txt>}
   {counted&&<Stepper label="البالغون" min={1} max={20} value={f.adults} onChange={adults=>set({adults})}/>}
   {family&&counted&&<Stepper label="الأطفال" min={0} max={20} value={f.children} onChange={children=>set({children,ages:f.ages?.slice(0,children)})}/>}
   {Array.from({length:f.children},(_,i)=>{
@@ -119,7 +119,7 @@ function Booked({form:f,put,Field,Fixed}){
 }
 function partyLabel(f){
  if(f.partySelected)return f.party+' · '+(f.adults+f.children);
- if(!f.familyHint)return f.party;
+ if(!f.familyHint)return f.party&&f.party+' · بانتظار التأكيد';
  const {adults,children,ages}=f.familyHint;
  return ['عائلة',adults===2?'بالغان':'بالغ واحد',children===2?'طفلان':'طفل واحد','العمر بالسنوات '+ages.join(' و'),'بانتظار التأكيد'].join(' · ');
 }
