@@ -10,9 +10,10 @@ import {enterTravelerWeb,startGeneralOperator} from './general-browser.mjs';
 import {exportGeneralOperatorWeb,restrictDesktopEnvironment} from '../../scripts/research-general-operator-web.mjs';
 import {canSave,noNewConflicts} from '../ui/traveler-answer.cjs';
 
+import {checkDay,checkSummary,journeyStatus} from './private-answer-cards.mjs';
+
 const open='افتح البرنامج';
 const schedule=trip=>trip.view.days.map(day=>day.schedule);
-const clean=s=>s.replace(/[\s\u200e\u200f\u2066-\u2069]/g,'');
 function candidate(trip){
  for(const choice of trip.choices){
   const index=schedule(trip).findIndex(day=>day.some(e=>e.id===choice.id));
@@ -81,18 +82,16 @@ async function session(ctx,settings,stages,exercise,dropRead=false){
 async function inspect(ui,view,prefix){
  const {program,page,click,shot}=ui;
  await program.waitFor();
+ const counts=await checkSummary(program,view);
  await shot(prefix);
  for(const [index,day] of view.days.entries()){
   await click('عرض اليوم '+(index+1));
-  const text=clean(await program.innerText());
-  for(const entry of day.schedule){
-   if(entry.title)assert.ok(text.includes(clean(entry.title)));
-   if(entry.start&&entry.end)assert.ok(text.includes(entry.start+'—'+entry.end));
-  }
+  counts.entrySources+=await checkDay(program,day);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await shot(prefix+'-day-'+(index+1));
   await click('ملخص الأيام');
  }
+ return counts;
 }
 async function replay(ctx,settings){
  const {report,digest,requestId}=ctx;
@@ -113,7 +112,7 @@ async function replay(ctx,settings){
   await session(ctx,settings,allowed?['save']:[],async ui=>{
    await ui.program.waitFor();
    report.tableMs=Math.round(performance.now()-ui.started);
-   await inspect(ui,draft.view,'draft');
+   report.cards.draft=await inspect(ui,draft.view,'draft');
    if(!allowed){
     assert.equal(await ui.button('احفظ في رحلاتي').count(),0);
     report.blocked=true;
@@ -138,7 +137,7 @@ async function replay(ctx,settings){
   await ui.click(open);
   await ui.program.waitFor();
   report.openMs=Math.round(performance.now()-start);
-  await inspect(ui,before.view,'opened');
+  report.cards.opened=await inspect(ui,before.view,'opened');
   if(!target)return;
   await ui.click('عرض اليوم '+(target.index+1));
   await ui.click(target.label);
@@ -152,7 +151,7 @@ async function replay(ctx,settings){
  settings.reopen();
  await session(ctx,settings,[],async ui=>{
   await ui.click(open);
-  await inspect(ui,final.view,'reopened');
+  report.cards.reopened=await inspect(ui,final.view,'reopened');
   assert.deepEqual(current(),final);
   report.reopened=true;
  });
@@ -161,8 +160,9 @@ async function replay(ctx,settings){
 export async function checkArchive(options){
  const {withNativeTravelerArchiveCopy}=await import('../../scripts/research-general-traveler-answer-replay.mjs');
  const {store,owner,requestId,digest,testOnly=false}=options;
- const report={interactions:0,rejected:0,saved:false,edited:false,reopened:false,losses:[]};
- return withNativeTravelerArchiveCopy(store,owner,requestId,digest,settings=>replay({...options,report},settings),{testOnly});
+ const report={cards:{},interactions:0,rejected:0,saved:false,edited:false,reopened:false,losses:[]};
+ const result=await withNativeTravelerArchiveCopy(store,owner,requestId,digest,settings=>replay({...options,report},settings),{testOnly});
+ return {...result,integrityStatus:result.status,status:journeyStatus(result.proof)};
 }
 async function main(){
  process.umask(0o077);
@@ -181,12 +181,12 @@ async function main(){
    const evidence=mkdtempSync(join(evidenceRoot,lost?'loss-':'normal-'));
    const result=await checkArchive({browser,site,store,owner,requestId,digest,lost,evidence,viewport:{width:360,height:800}});
    console.log(JSON.stringify({lost,...result}));
-   if(!result.proof.edited||!result.proof.reopened)process.exitCode=1;
+   if(result.status!=='passed')process.exitCode=1;
   }
  }finally{
   try{await browser?.close()}finally{rmSync(root,{recursive:true,force:true})}
  }
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- main().catch(()=>{console.error('PRIVATE_CHROME_REPLAY_FAILED');process.exitCode=1});
+ await main().catch(()=>{console.error('PRIVATE_CHROME_REPLAY_FAILED');process.exitCode=1});
 }
