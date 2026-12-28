@@ -24,23 +24,17 @@ test('archive integrity alone cannot pass the traveler journey',()=>{
  assert.equal(journeyStatus({saved:true,edited:true,reopened:true}),'passed');
 });
 
-import answerCopy from '../mobile/ui/answer-copy.cjs';
-test('card attribution is distinct, safe and excludes booking and inline duplicates',()=>{
- const link=url=>({url,claim:'Private claim',excerpt:'Private excerpt'});
- const item={note:'[inline](https://example.test/info)',bookingUrl:'https://example.test/book',
-  evidence:[link('https://example.test/info'),link('https://example.test/book'),link('http://example.test/a'),link('https://u:p@example.test/'),link('data:text/plain,example')],
-  place:{evidence:[link('https://example.test/place')]},price:{evidence:[link('https://example.test/price'),link('https://example.test/place')]}};
- const before=structuredClone(item);
- assert.deepEqual(answerCopy.cardSources(item),['https://example.test/price','https://example.test/place']);
- assert.deepEqual(item,before);
+test('archived evidence stays private while inline sources and booking remain',async()=>{
+ const item={title:'Walk',bookingUrl:'https://example.test/book',evidence:[{url:'https://example.test/private',claim:'Private claim'}]};
+ const render=(sourceLinks,otherLinks,booking=true)=>program({'schedule-entry':[{text:'Walk Guide',sourceLinks,otherLinks,booking}]});
+ const day={schedule:[item]};
+ await checkDay(render(0,0),day);
+ await assert.rejects(checkDay(render(0,1),day),/Unexpected card link/);
+ await assert.rejects(checkDay(render(0,0,false),day),/Booking link/);
+ item.note='[Guide](https://example.test/guide)';
+ await assert.rejects(checkDay(render(0,0),day),/Missing inline source/);
+ await checkDay(render(1,0),day);
 });
-test('a card with separate source evidence needs a rendered attribution',async()=>{
- const day={schedule:[{title:'Walk',evidence:[{url:'https://example.test/info'}]}]};
- const render=sourceLinks=>program({'schedule-entry':[{...card('Walk'),sourceLinks}]});
- await assert.rejects(checkDay(render(0),day),/Attribution/);
- assert.equal((await checkDay(render(1),day)).entrySources,1);
-});
-
 test('ideas are checked separately from scheduled entries and keep their order',async()=>{
  const day={schedule:[{title:'Walk'}],optionalIdeas:[{title:'Museum'},{title:'Park'}]};
  const render=ideas=>program({'schedule-entry':[card('Walk')],'optional-idea':ideas.map(idea=>card(idea))});

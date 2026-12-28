@@ -1,6 +1,6 @@
 // Check the same projected values the traveler receives. Never log card text.
 import assert from 'node:assert/strict';
-import {copy,cardSources} from '../ui/answer-copy.cjs';
+import {copy} from '../ui/answer-copy.cjs';
 import {modeLabel,localStamp,localText,safeLink} from '../ui/traveler-answer.cjs';
 
 const clean=s=>s.replace(/[\s\u200e\u200f\u2066-\u2069]/g,'');
@@ -41,7 +41,9 @@ export function checkCards(cards,items,fields){
  assert.equal(cards.length,items.length,'Card count mismatch');
  for(const [i,item] of items.entries()){
   const {text,booking,sourceLinks=0}=cards[i];
-  assert.equal(sourceLinks,cardSources(item).length,'Attribution count mismatch');
+  assert.equal(cards[i].otherLinks??0,0,'Unexpected card link');
+  const inline=[item.description,item.note].reduce((sum,value)=>sum+copy(value??'').sources.length,0);
+  assert.ok(sourceLinks>=inline,'Missing inline source');
   for(const value of [...fields(item),item.note])has(text,value);
   checkPrice(cards[i].priceText,item.pricePerNight??item.price);
   assert.equal(booking,!!safeLink(item.bookingUrl),'Booking link mismatch');
@@ -52,8 +54,9 @@ async function cards(program,id){
  return program.getByTestId(id).evaluateAll(nodes=>nodes.map(node=>({
   text:node.innerText,
   priceText:node.querySelector('[data-testid="listed-price"]')?.innerText,
-  sourceLinks:node.querySelectorAll('[data-testid="card-attribution"][role="link"]').length,
-  booking:Array.from(node.querySelectorAll('[role="link"],a')).some(a=>a.innerText.trim()==='رابط الحجز')
+  sourceLinks:node.querySelectorAll('[data-testid="inline-source"][role="link"]').length,
+  otherLinks:node.querySelectorAll(':is([role="link"],a):not([data-testid="inline-source"],[data-testid="booking-link"])').length,
+  booking:node.querySelector('[data-testid="booking-link"][role="link"]')?.innerText.trim()==='رابط الحجز'
  })));
 }
 export async function checkSummary(program,view){

@@ -17,7 +17,7 @@ const span=(a,b)=>[localText(a)||'غير محدد',localText(b)||'غير محد�
 function Readable({children}){
  if(typeof children!=='string')return React.Children.map(children,item=>typeof item==='string'?<Readable>{item}</Readable>:item);
  const {text,sources}=require('./answer-copy.cjs').copy(children);
- return <>{text}{sources.map((href,i)=><Txt key={href} accessibilityRole="link" style={s.url}
+ return <>{text}{sources.map((href,i)=><Txt key={href} testID="inline-source" accessibilityRole="link" style={s.url}
   onPress={()=>Linking.openURL(href).catch(()=>{})}>{sources.length===1?'  المصدر':'  ['+(i+1)+']'}</Txt>)}</>;
 }
 function Line({children}){
@@ -28,7 +28,7 @@ function Title({children}){
 }
 function Booking({value}){
  const url=safeLink(value);
- return url?<Txt accessibilityRole="link" style={s.url} onPress={()=>Linking.openURL(url).catch(()=>{})}>رابط الحجز</Txt>:null;
+ return url?<Txt testID="booking-link" accessibilityRole="link" style={s.url} onPress={()=>Linking.openURL(url).catch(()=>{})}>رابط الحجز</Txt>:null;
 }
 function FlightTime({label,value}){
  const {date,clock}=localStamp(value);
@@ -40,23 +40,12 @@ function FlightTime({label,value}){
 function Place({label,item,title}){
  return item?<Line>{join(label,item.name!==title&&item.name,item.address!==item.name&&item.address!==title&&item.address)}</Line>:null;
 }
-function Attribution({item}){
- const urls=require('./answer-copy.cjs').cardSources(item);
- if(!urls.length&&!safeLink(item.bookingUrl))return null;
- return <View style={s.sources}>
-  <Booking value={item.bookingUrl}/>
-  {urls.map((href,i)=><Txt key={href} testID="card-attribution" accessibilityRole="link"
-   style={s.url} onPress={()=>Linking.openURL(href).catch(()=>{})}>
-   {urls.length===1?'المصدر':'المصدر '+(i+1)}
-  </Txt>)}
- </View>;
-}
 function Details({item,price,required}){
  return <>
   <Line>{item.note}</Line>
   {price?<Txt testID="listed-price" weight="bold">{join(price.amount+' '+price.currency,price.unit,basis[price.basis],localText(price.observedAt)||'تاريخ الرصد غير معروف')}</Txt>
    :required&&<Line>السعر غير محدد</Line>}
-  <Attribution item={item}/>
+  <Booking value={item.bookingUrl}/>
  </>;
 }
 function Travel({segment,label,controls}){
@@ -240,7 +229,6 @@ const s=StyleSheet.create({
  stack:{gap:12},tabs:{gap:8},card:{...block,backgroundColor:c.surface},leg:{paddingVertical:3,paddingHorizontal:8,borderStartWidth:2,borderColor:c.primary},
  overview:{...block,backgroundColor:c.surface},day:{color:c.primary},footer:{padding:10,backgroundColor:c.surface},
  hero:{...block,backgroundColor:c.header},heading:{fontSize:size.xl,color:c.onHeader},light:{color:c.onHeaderMuted},
- sources:{flexDirection:'row',flexWrap:'wrap',gap:12},
  title:{fontSize:size.lg,color:c.primary},line:{color:c.text},url:{color:c.primary,textDecorationLine:'underline'},
  warn:{...block,backgroundColor:c.warnBg},error:{color:c.dangerFg},time:{flexDirection:'row-reverse',flexWrap:'wrap',columnGap:10,alignItems:'center'},
  clock:{writingDirection:'ltr',color:c.primary}
