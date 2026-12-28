@@ -72,8 +72,14 @@ function lossStage(path,body){
  if(path.startsWith('/itineraries/')&&path.endsWith('/approve'))return 'save';
  return null;
 }
-export function openGeneralOperatorWeb(directory,session,{dropStages=[],recoveryOnly=false,testOnly=false,answerEntry=false,libraryIndex,travelerAnswerMedia}={}){
- const media=testOnly&&answerEntry?{libraryIndex,travelerAnswerMedia}:{};
+async function libraryMedia(view,index){
+ const {travelerAnswerMedia}=await import('../../server/reference-traveler-answer-media.mjs');
+ return travelerAnswerMedia(view,index);
+}
+export function openGeneralOperatorWeb(directory,session,{dropStages=[],recoveryOnly=false,testOnly=false,answerEntry=false,libraryIndex}={}){
+ // The trusted test launcher owns the optional public index and its lifetime.
+ // Never read image bindings, database paths or credentials from the browser.
+ const media=testOnly&&answerEntry&&libraryIndex?{libraryIndex,travelerAnswerMedia:libraryMedia}:{};
  return serve(directory,async()=>Object.assign(await operatorSession(session),{recoveryOnly,testOnly,answerEntry},media),dropStages);
 }
 export function openGeneralWeb(directory,{loseResponse=false}={}){
