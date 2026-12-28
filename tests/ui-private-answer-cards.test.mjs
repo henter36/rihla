@@ -28,7 +28,7 @@ import answerCopy from '../mobile/ui/answer-copy.cjs';
 test('card attribution is distinct, safe and excludes booking and inline duplicates',()=>{
  const link=url=>({url,claim:'Private claim',excerpt:'Private excerpt'});
  const item={note:'[inline](https://example.test/info)',bookingUrl:'https://example.test/book',
-  evidence:[link('https://example.test/info'),link('https://example.test/book'),link('http://example.test/a'),link('https://u:p@example.test/'),link('javascript:alert(1)')],
+  evidence:[link('https://example.test/info'),link('https://example.test/book'),link('http://example.test/a'),link('https://u:p@example.test/'),link('data:text/plain,example')],
   place:{evidence:[link('https://example.test/place')]},price:{evidence:[link('https://example.test/price'),link('https://example.test/place')]}};
  const before=structuredClone(item);
  assert.deepEqual(answerCopy.cardSources(item),['https://example.test/price','https://example.test/place']);
@@ -43,7 +43,7 @@ test('a card with separate source evidence needs a rendered attribution',async()
 
 test('ideas are checked separately from scheduled entries and keep their order',async()=>{
  const day={schedule:[{title:'Walk'}],optionalIdeas:[{title:'Museum'},{title:'Park'}]};
- const render=ideas=>program({'schedule-entry':[card('Walk')],'optional-idea':ideas.map(card)});
+ const render=ideas=>program({'schedule-entry':[card('Walk')],'optional-idea':ideas.map(idea=>card(idea))});
  assert.deepEqual(await checkDay(render(['Museum','Park']),day),{entrySources:0,ideaSources:0,optionalIdeas:2});
  await assert.rejects(checkDay(render(['Park','Museum']),day));
  await assert.rejects(checkDay(render(['Museum']),day));
