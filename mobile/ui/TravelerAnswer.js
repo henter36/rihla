@@ -66,7 +66,7 @@ function Stay({stay,controls}){
  return <>
   <Title>{join('المبيت',stay.city)}</Title><Line>{span(stay.checkIn,stay.checkOut)}</Line><Line>{stay.note}</Line>
   {!stay.options.length&&<Line>خيار المبيت غير محدد</Line>}
-  {stay.options.map(o=><View key={o.id} style={s.card}>
+  {stay.options.map(o=><View testID="lodging-option" key={o.id} style={s.card}>
    <Title>{join(o.name,o.recommended?'موصى به':null)}</Title>
    <Line>{join(o.area,o.address!==o.area&&o.address)}</Line><Line>الغرفة · {o.room||'غير محددة'}</Line>
    <Details item={o} price={o.pricePerNight} required/>
@@ -74,13 +74,14 @@ function Stay({stay,controls}){
   </View>)}
  </>;
 }
-function Entry({entry:e,day,editing,controls}){
- if(e.kind==='transport')return <View style={s.leg}>
+function Entry({entry:e,day,editing,controls,scheduled}){
+ const testID=scheduled?'schedule-entry':undefined;
+ if(e.kind==='transport')return <View testID={testID} style={s.leg}>
   <Line>{join(modeLabel(e.mode),e.title,timing(e))}</Line>
   {(e.from||e.to)&&<Line>{span(e.from?.name,e.to?.name)}</Line>}
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
  </View>;
- return <View style={s.card}>
+ return <View testID={testID} style={s.card}>
   <Txt weight="semibold">{join(kinds[e.kind],timing(e))}</Txt>
   <Title>{e.title}</Title>
   {e.kind==='activity'&&<LocalPhoto label={e.place?.name} art={placeArt({city:e.place?.city||day.city,zone:day.zone,place:e.place?.name,address:e.place?.address})}/>}
@@ -111,7 +112,7 @@ function Days({days,editing,index,select,controls}){
   <Title>{join(d.city,localText(d.date)||'التاريخ غير محدد')}</Title>
   <Line>{d.note}</Line><Place label="البداية" item={d.startPlace}/>
   {!d.schedule.length&&<Line>اليوم غير مكتمل</Line>}
-  {d.schedule.map(e=><Entry controls={controls} editing={editing} key={e.id} entry={e} day={d}/>)}
+  {d.schedule.map(e=><Entry scheduled controls={controls} editing={editing} key={e.id} entry={e} day={d}/>)}
   <Place label="النهاية" item={d.endPlace}/>
   <Line>المبيت · {d.overnightCity||'غير محدد'}</Line>
   {!!d.optionalIdeas.length&&<Title>أفكار اختيارية</Title>}
