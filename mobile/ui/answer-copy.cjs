@@ -20,13 +20,4 @@ function copy(value){
  text+=value.slice(cursor);
  return {text:text.replaceAll('()','').trim(),sources:[...sources]};
 }
-// Only render links attached to this card. Keep source claims in the archive.
-function cardSources(item){
- const inline=[item.title,item.description,item.note,item.name,item.area,item.address,item.room]
-  .filter(value=>typeof value==='string').flatMap(value=>copy(value).sources);
- const shown=new Set([...inline,safeLink(item.bookingUrl)]);
- const records=[item.price,item.pricePerNight,item,item.place,item.from,item.to,item.departurePlace,item.arrivalPlace];
- const urls=records.flatMap(record=>record?.evidence??[]).map(e=>safeLink(e?.url));
- return [...new Set(urls.filter(url=>url&&!shown.has(url)))];
-}
-module.exports={copy,cardSources};
+module.exports={copy};
