@@ -48,8 +48,8 @@ jobs:
           s=p.read_text()
           test="""
             if((viewport.width===360)===SAVED){
-             const receipt=access.forOwner(owner).recover(requestId).receipt;
-             const digest=(await import('node:crypto')).createHash('sha256').update(openGeneralOperatorArchive(root).read(receipt).bytes).digest('hex');
+             const {readGeneralOperatorStore}=await import('../../scripts/research-general-operator-readback.mjs');
+             const digest=readGeneralOperatorStore(root,owner,{testOnly:true,requestIds:[requestId]}).claims[0].original.sha256;
              await page.close();await web.close();launches.pop();access.close();access=null;
              const {checkArchive}=await import('./check-private-answer.mjs');
              const result=await checkArchive({browser,site:process.argv[2],store:root,owner,requestId,digest,viewport,lost:loss,testOnly:true});
@@ -59,9 +59,9 @@ jobs:
              return;
             }
           """
-          for key,flag in [('  const footer=','false'),('  fixture.verify(requestId);','true')]:
+          for key,flag in [('  const footer=','false'),('  if(!official)assert.deepEqual(access.forOwner','true')]:
               assert key in s
               s=s.replace(key,test.replace('SAVED',flag)+key)
-          p.with_name('native-smoke.mjs').write_text(s.replace('console.error(await page?.locator','console.error(await page?.locator'))
+          p.with_name('native-smoke.mjs').write_text(s)
           PY
           node mobile/scripts/native-smoke.mjs "$RUNNER_TEMP/out" --test-answer
