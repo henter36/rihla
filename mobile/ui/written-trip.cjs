@@ -2,12 +2,19 @@
 const months=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
 const plain=s=>s.replace(/[أإآ]/g,'ا');
 const durations=new Map([['ثلاثة',3],['اربعة',4],['خمسة',5],['ستة',6],['سبعة',7],['ثمانية',8],['تسعة',9],['عشرة',10]]);
+const offsets=new Set(['بعد','قبل','خلال','منذ']);
 function duration(text){
- text=text.replace(/(?:^|\s)و?(?:بعد|قبل|خلال|منذ)\s+(?:اسبوع(?:ين|ا)?|(?:\d+|[ء-ي]{3,6})\s+ايام)(?=\s|$)/gu,' ');
- if(/(?:^|\s)اسبوع(?:ا|\s|$)/u.test(text))return 7;
- const match=/(?:^|\s)(\d{1,2}|[ء-ي]{3,6})\s*(?:ايام|يوما|يوم)(?:$|\s)/u.exec(text);
- const n=durations.get(match?.[1])??Number(match?.[1]);
- return n>=1&&n<=14?n:null;
+ const words=text.split(/\s+/);
+ for(const [index,word] of words.entries()){
+  if(offsets.has(words[index-1]?.replace(/^و/u,'')))continue;
+  const count=word.replace(/^ل(?=اسبوع|\d)/u,'');
+  if(count==='اسبوع'||count==='اسبوعا')return 7;
+  const joined=/^(\d{1,2})(?:ايام|يوما|يوم)$/u.exec(count);
+  if(!joined&&!['ايام','يوما','يوم'].includes(words[index+1]))continue;
+  const number=durations.get(count)??Number(joined?.[1]??count);
+  if(Number.isInteger(number)&&number>=1&&number<=14)return number;
+ }
+ return null;
 }
 function when(text){
  const words=text.split(/\s+/);
