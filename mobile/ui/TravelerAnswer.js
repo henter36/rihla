@@ -40,12 +40,23 @@ function FlightTime({label,value}){
 function Place({label,item,title}){
  return item?<Line>{join(label,item.name!==title&&item.name,item.address!==item.name&&item.address!==title&&item.address)}</Line>:null;
 }
+function Attribution({item}){
+ const urls=require('./answer-copy.cjs').cardSources(item);
+ if(!urls.length&&!safeLink(item.bookingUrl))return null;
+ return <View style={s.sources}>
+  <Booking value={item.bookingUrl}/>
+  {urls.map((href,i)=><Txt key={href} testID="card-attribution" accessibilityRole="link"
+   style={s.url} onPress={()=>Linking.openURL(href).catch(()=>{})}>
+   {urls.length===1?'المصدر':'المصدر '+(i+1)}
+  </Txt>)}
+ </View>;
+}
 function Details({item,price,required}){
  return <>
   <Line>{item.note}</Line>
   {price?<Txt weight="bold">{join(price.amount+' '+price.currency,price.unit,basis[price.basis],localText(price.observedAt)||'تاريخ الرصد غير معروف')}</Txt>
    :required&&<Line>السعر غير محدد</Line>}
-  <Booking value={item.bookingUrl}/>
+  <Attribution item={item}/>
  </>;
 }
 function Travel({segment,label,controls}){
@@ -119,8 +130,16 @@ function Days({days,editing,index,select,controls}){
   {d.optionalIdeas.map(e=><Entry key={e.id} entry={e} day={d}/>)}
  </>;
 }
+function Lines({values}){
+ const counts=new Map();
+ return values.map(value=>{
+  const occurrence=counts.get(value)??0;
+  counts.set(value,occurrence+1);
+  return <Line key={occurrence+'-'+value}>{value}</Line>;
+ });
+}
 function Program({model,editing,controls}){
- const [index,select]=useState(null);
+ const [index,setIndex]=useState(null);
  const {view:v,review}=model;
  const gaps=[...v.unresolved,...review.unresolved.map(f=>explain(v,f))];
  const incomplete=gaps.length||v.question||v.days.some(d=>!d.schedule.length);
@@ -130,12 +149,12 @@ function Program({model,editing,controls}){
   <Costs view={v} summary={v.costSummary}/>
   <Line>{v.period?.reason}</Line><Line>{v.question}</Line>
   {!!review.conflicts.length&&<Txt style={s.error}>يتعذر الحفظ · <Readable>{review.conflicts.map(f=>explain(v,f)).join('، ')}</Readable></Txt>}
-  {!!incomplete&&<View style={s.warn}><Title>خطة تحتاج استكمالًا</Title>{gaps.map((x,i)=><Line key={i}>{x}</Line>)}</View>}
+  {!!incomplete&&<View style={s.warn}><Title>خطة تحتاج استكمالًا</Title><Lines values={gaps}/></View>}
   <Line>الانطلاق · {endpoint(v.origin)||'غير محدد'}</Line>
   {v.stops.map(stop=><Line key={stop.id}>{join(endpoint(stop),span(stop.arrivalDate,stop.departureDate))}</Line>)}
   <Days controls={controls} days={v.days} editing={editing} index={index} select={next=>{
    if(controls.busy)return;
-   controls.cancel();select(next);
+   controls.cancel();setIndex(next);
   }}/>
   {index===null&&<>
   <Travel controls={controls} label="الذهاب" segment={v.outbound}/>
@@ -144,30 +163,30 @@ function Program({model,editing,controls}){
   {v.lodging.map(stay=><Stay controls={controls} key={stay.id} stay={stay}/>)}
   <Travel controls={controls} label="العودة" segment={v.return}/><Line>مدينة العودة · {endpoint(v.returnCity)||'غير محددة'}</Line>
   </>}
-  {v.notes.map((note,i)=><Line key={i}>{note}</Line>)}
+  <Lines values={v.notes}/>
  </>;
 }
 export default function TravelerAnswer({source,trip,onSaved,onBack}){
- const [model,setModel]=useState(null),[error,fail]=useState(false),[busy,setBusy]=useState(false);
+ const [model,setModel]=useState(null),[error,setError]=useState(false),[busy,setBusy]=useState(false);
  const lock=useRef(false);
- const [pending,show]=useState(null),[notice,notify]=useState(null);
+ const [pending,setPending]=useState(null),[notice,setNotice]=useState(null);
  async function preview(kind,target,id){
   if(lock.current||pending)return;
-  lock.current=true;setBusy(true);notify(null);
-  try{show(await answerReader(source).options.preview(model,kind,target,id))}
+  lock.current=true;setBusy(true);setNotice(null);
+  try{setPending(await answerReader(source).options.preview(model,kind,target,id))}
   catch(error){
    const text=error.status===409?'يتعارض الخيار مع الوقت أو الموعد المحدد. لم يتغير اختيارك.':'تعذر التحقق من توافق الخيار مع الرحلة. لم يتغير اختيارك.';
-   notify({id,text});
+   setNotice({id,text});
   }
   finally{lock.current=false;setBusy(false)}
  }
  async function reviewActivity(id,optionId){
   if(lock.current||pending)return;
-  lock.current=true;setBusy(true);notify(null);
-  try{show(await answerReader(source).activities.preview(model,id,optionId))}
+  lock.current=true;setBusy(true);setNotice(null);
+  try{setPending(await answerReader(source).activities.preview(model,id,optionId))}
   catch(error){
    const text=error.status===409?'يتعذر هذا التعديل. راجع الوقت والموعد أو افتح أحدث نسخة.':'تعذرت المعاينة. بقي الجدول كما هو.';
-   notify({id,text});
+   setNotice({id,text});
   }finally{lock.current=false;setBusy(false)}
  }
  async function approve(){
@@ -178,24 +197,24 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   try{
    const next=await (activityId?reader.activities:reader.options).approve(pending);
    setModel(next);
-   notify({id:activityId||optionId,text:activityId?'حُفظ تعديل الزيارة.':'حُفظ الاختيار دون حجز.'});
+   setNotice({id:activityId||optionId,text:activityId?'حُفظ تعديل الزيارة.':'حُفظ الاختيار دون حجز.'});
    lock.current=false;setBusy(false);
-  }catch{fail(true);notify({id:activityId||optionId,text:'تعذر التحقق من الحفظ. افتح الرحلة مجددًا.'})}
-  finally{show(null)}
+  }catch{setError(true);setNotice({id:activityId||optionId,text:'تعذر التحقق من الحفظ. افتح الرحلة مجددًا.'})}
+  finally{setPending(null)}
  }
- const controls={reviewActivity,warnings:model?.review.unresolved,activityChoices:trip?model?.activityChoices:null,view:model?.view,pending,notice,busy,saved:!!trip,preview,approve,cancel:()=>show(null)};
+ const controls={reviewActivity,warnings:model?.review.unresolved,activityChoices:trip?model?.activityChoices:null,view:model?.view,pending,notice,busy,saved:!!trip,preview,approve,cancel:()=>setPending(null)};
  useEffect(()=>{
   let live=true;
-  answerReader(source).read(trip).then(value=>{if(live)setModel(value)}).catch(()=>{if(live)fail(true)});
+  answerReader(source).read(trip).then(value=>{if(live)setModel(value)}).catch(()=>{if(live)setError(true)});
   return ()=>{live=false};
  },[source,trip]);
  async function change(choice){
   if(lock.current||pending)return;
-  lock.current=true;setBusy(true);notify(null);
+  lock.current=true;setBusy(true);setNotice(null);
   try{
    const next=await answerReader(source).edit(model,choice);
    setModel(next);lock.current=false;setBusy(false);
-  }catch{fail(true)}
+  }catch{setError(true)}
  }
  async function save(){
   if(lock.current)return;
@@ -203,7 +222,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   try{
    const saved=await answerReader(source).save(model);
    onSaved(saved.id,saved.view.stops.map(x=>x.city).join(' — '),true,saved.revision);
-  }catch{fail(true)}
+  }catch{setError(true)}
  }
  return <View style={{flex:1}}><ScrollView contentContainerStyle={s.body}>
   {error&&<Txt style={s.error}>تعذر التحقق من النسخة. راجع رحلاتي قبل المحاولة مجددًا.</Txt>}
@@ -222,6 +241,7 @@ const s=StyleSheet.create({
  stack:{gap:12},tabs:{gap:8},card:{...block,backgroundColor:c.surface},leg:{paddingVertical:3,paddingHorizontal:8,borderStartWidth:2,borderColor:c.primary},
  overview:{...block,backgroundColor:c.surface},day:{color:c.primary},footer:{padding:10,backgroundColor:c.surface},
  hero:{...block,backgroundColor:c.header},heading:{fontSize:size.xl,color:c.onHeader},light:{color:c.onHeaderMuted},
+ sources:{flexDirection:'row',flexWrap:'wrap',gap:12},
  title:{fontSize:size.lg,color:c.primary},line:{color:c.text},url:{color:c.primary,textDecorationLine:'underline'},
  warn:{...block,backgroundColor:c.warnBg},error:{color:c.dangerFg},time:{flexDirection:'row-reverse',flexWrap:'wrap',columnGap:10,alignItems:'center'},
  clock:{writingDirection:'ltr',color:c.primary}

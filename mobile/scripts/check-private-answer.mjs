@@ -86,7 +86,7 @@ async function inspect(ui,view,prefix){
  await shot(prefix);
  for(const [index,day] of view.days.entries()){
   await click('عرض اليوم '+(index+1));
-  await checkDay(program,day);
+  counts.entrySources+=await checkDay(program,day);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await shot(prefix+'-day-'+(index+1));
   await click('ملخص الأيام');
