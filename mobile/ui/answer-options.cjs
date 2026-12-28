@@ -1,7 +1,7 @@
 // The operator owns the projection and pricing. The browser only displays its breakdown.
 const reasons={
  TRAVEL_PRICE_SCOPE_UNKNOWN:'سعر السفر غير محسوم النطاق ولا يدخل في المجموع',
- PRICE_UNKNOWN:'أسعار غير محسومة',UNIT_UNKNOWN:'وحدة السعر غير معروفة',NIGHTS_UNKNOWN:'عدد الليالي غير محدد',
+ PRICE_UNKNOWN:'أسعار غير محسومة',UNIT_UNKNOWN:'لم يتضح ما يغطيه السعر',NIGHTS_UNKNOWN:'عدد الليالي غير محدد',
  ROOM_COUNT_UNKNOWN:'عدد الغرف غير مؤكد',TRAVELER_COUNT_UNKNOWN:'عدد المسافرين غير محدد',
  CHILD_PRICE_UNKNOWN:'سعر الأطفال غير محدد',OPTION_UNKNOWN:'خيارات لم تحدد بعد',
  TRANSPORT_NOT_TOTALLED:'التنقل المحلي خارج المجموع'

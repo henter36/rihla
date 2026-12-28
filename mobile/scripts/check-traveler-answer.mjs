@@ -33,7 +33,7 @@ function segment(from,to,carrier,alternative,departure,arrival){
 function sample(){
  const hotel=location('Hotel A'),museum=location('Fixed museum'),park=location('Park');
  const nightly={currency:'EUR',amount:100,basis:'estimate',unit:'للغرفة في الليلة',observedAt:'2026-12-25',evidence};
- const options=['Hotel A','Hotel B'].map((name,index)=>({name,recommended:index===0,pricePerNight:index===0?nightly:null,
+ const options=['Hotel A','Hotel B'].map((name,index)=>({name,recommended:index===0,pricePerNight:{...nightly,amount:index===0?100:125},
   area:'وسط المدينة',address:null,room:'غرفة عائلية',note:null,bookingUrl:null,evidence}));
  const entry=(title,start,end,place,details={})=>({title,start,end,place,kind:'activity',description:null,note:null,
   evidence,price:null,from:null,to:null,durationMinutes:null,mode:null,bookingUrl:null,...details});
@@ -112,16 +112,25 @@ async function submit(page,click){
  await fill('مدينة المغادرة','الرياض');
  await click('أكتب');
  if(exerciseOptions){
+  await fill('رغباتك وقيود الرحلة','نسافر دبي بعد أسبوع بدون أطفال');
+  await page.getByRole('button',{name:/كم المدة.*غير محدد/}).waitFor();
+  await page.getByRole('button',{name:/من معك.*غير محدد/}).waitFor();
+  await fill('رغباتك وقيود الرحلة','مع أصدقائي');
+  await page.getByRole('button',{name:/من معك.*أصدقاء/}).waitFor();
   await fill('رغباتك وقيود الرحلة','مدريد مع العائلة من 4 إلى 8 مايو، بدون متاحف ولا هدوء');
   await page.getByText(/4–8 مايو · السنة غير محددة/).first().waitFor();
   await page.getByRole('button',{name:/من معك.*عائلة/}).waitFor();
   await page.getByRole('button',{name:/وش تحب.*غير محدد/}).waitFor();
+  await click(page.getByRole('button',{name:/تاريخ السفر.*السنة غير محددة/}));
+  await page.getByRole('button',{name:'2027-05-04',exact:true}).waitFor();
+  await click(page.getByRole('button',{name:/^تأكيد 4 مايو 2027/}));
+  await page.getByRole('button',{name:/تاريخ السفر.*8 مايو 2027/}).waitFor();
  }
  await fill('رغباتك وقيود الرحلة',wishes);
  await click('أختار');
  assert.equal(await page.getByRole('textbox',{name:'مدينة المغادرة'}).inputValue(),'الرياض');
- await click('تاريخ محدد');
- for(const day of ['2027-05-04','2027-05-08']){
+ if(!exerciseOptions)await click('تاريخ محدد');
+ if(!exerciseOptions)for(const day of ['2027-05-04','2027-05-08']){
   const target=page.getByRole('button',{name:day,exact:true});
   for(let n=0;n<6&&!await target.count();n++)await click('الشهر التالي');
   await click(day);
@@ -282,6 +291,8 @@ async function exercise(browser,loss,viewport){
    await page.getByText(/يتعارض الخيار مع الوقت/).waitFor();
    assert.equal(await button('اعتمد الاختيار').count(),0);
    await click('راجع اختيار Hotel B');
+   await page.getByText(/أعلى بمقدار 100 EUR/).waitFor();
+   await page.getByText('لا يشمل الطيران والمبيت',{exact:true}).first().waitFor();
    await click('إلغاء الاختيار');
    for(const [name,note] of [['Hotel B','راجع الانتقالات من وإلى المبيت المختار'],['Carrier D','راجع توقيت الانتقال مع رحلة السفر المختارة']]){
     await click('راجع اختيار '+name);

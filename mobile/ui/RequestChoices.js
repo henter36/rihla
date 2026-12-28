@@ -5,6 +5,7 @@ import {TravelDates} from './TripChoices';
 import {Stepper} from './screens/PreferenceEditor';
 const {color:c}=require('./tokens.cjs');
 const {fullDate,monthYear}=require('./format.cjs');
+const {nextRange}=require('./written-trip.cjs');
 const {range}=require('./general-entry.cjs');
 const {localToday}=require('./picker-model.cjs');
 const {infer,manual,search,interests}=require('./request-choices.cjs');
@@ -48,17 +49,21 @@ function City({form:f,put,Field}){
 function Dates({form:f,put}){
  const [year,month]=localToday().split('-').map(Number);
  const months=Array.from({length:12},(_,i)=>monthYear(new Date(Date.UTC(year,month-1+i,1)).toISOString().slice(0,10)));
+ const proposed=nextRange(f.tentative,localToday());
+ const visible=f.openDates||!!(proposed&&f.writing&&f.editing==='تاريخ السفر');
+ const apply=change=>{
+  const next=range(f,{...proposed,...change});
+  put('when',{...next,tentative:null,writtenWhen:null,when:'تاريخ محدد',openDates:!(next.startDate&&next.lastDate)});
+ };
  const pick=v=>{
   if(v==='تاريخ محدد'){put('when',{writtenWhen:null,when:v,month:null,openDates:!f.openDates});return}
-  put('when',{writtenWhen:null,when:v,startDate:'',lastDate:'',days:null,month:null,openDates:false});
+  put('when',{tentative:null,writtenWhen:null,when:v,startDate:'',lastDate:'',days:null,month:null,openDates:false});
  };
  return <>
   <Grid items={['تاريخ محدد','خلال شهر','مرن']} selected={[f.when]} pick={pick}/>
   {f.when==='خلال شهر'&&<Grid items={months} cols={3} selected={[f.month]} pick={v=>put('when',{writtenWhen:null,month:v})}/>}
-  {f.openDates&&<TravelDates min={localToday()} when={{start:f.startDate,end:f.lastDate}} put={change=>{
-   const next=range(f,change);
-   put('when',{writtenWhen:null,...next,openDates:!(next.startDate&&next.lastDate)});
-  }}/>}
+  {visible&&proposed&&<Button title={'تأكيد '+fullDate(proposed.start)+' — '+fullDate(proposed.end)} onPress={()=>apply(proposed)}/>}
+  {visible&&<TravelDates key={proposed?.start||'chosen'} min={localToday()} when={proposed||{start:f.startDate,end:f.lastDate}} put={apply}/>}
   {!!f.writtenWhen&&<Txt>{f.writtenWhen}</Txt>}
   {!!f.startDate&&<Txt weight="bold">{fullDate(f.startDate)} — {fullDate(f.lastDate)||'اختر العودة'}</Txt>}
  </>;

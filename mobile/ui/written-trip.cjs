@@ -3,6 +3,7 @@ const months=['يناير','فبراير','مارس','أبريل','مايو','ي
 const plain=s=>s.replace(/[أإآ]/g,'ا');
 const durations=new Map([['ثلاثة',3],['اربعة',4],['خمسة',5],['ستة',6],['سبعة',7],['ثمانية',8],['تسعة',9],['عشرة',10]]);
 function duration(text){
+ text=text.replace(/(?:^|\s)و?(?:بعد|قبل|خلال|منذ)\s+(?:اسبوع(?:ين|ا)?|(?:\d+|[ء-ي]{3,6})\s+ايام)(?=\s|$)/gu,' ');
  if(/(?:^|\s)اسبوع(?:ا|\s|$)/u.test(text))return 7;
  const match=/(?:^|\s)(\d{1,2}|[ء-ي]{3,6})\s*(?:ايام|يوما|يوم)(?:$|\s)/u.exec(text);
  const n=durations.get(match?.[1])??Number(match?.[1]);
@@ -20,21 +21,22 @@ function when(text){
  if(!range)return {writtenWhen:explicit?name+' '+year:name};
  const from=Number(range[1]),to=Number(range[2]);
  if(from<1||to<from||to>new Date(Date.UTC(explicit?Number(year):2000,month,0)).getUTCDate())return {};
- if(!explicit)return {writtenWhen:from+'–'+to+' '+name+' · السنة غير محددة'};
+ if(!explicit)return {tentative:{month,from,to},writtenWhen:from+'–'+to+' '+name+' · السنة غير محددة'};
  const iso=day=>new Date(Date.UTC(Number(year),month-1,day)).toISOString().slice(0,10);
  return {startDate:iso(from),lastDate:iso(to),days:to-from+1,when:'تاريخ محدد'};
 }
 function party(text){
+ text=text.replace(/(?:^|\s)و?(?:بلا|بدون|دون|غير|لا)\s+(?:ال)?(?:اطفال|اولاد|عائلة|اصدقاء|اصدقائي|زوجتي|زوجي)(?=\s|$)/gu,' ');
  if(/عائل|عيل|اسرت|اطفال|اولاد/.test(text))return 'عائلة';
  if(/زوجتي|زوجي|زوجان/.test(text))return 'زوجان';
- if(/اصدقاء|اصحاب/.test(text))return 'أصدقاء';
+ if(/اصدقاء|اصدقائي|اصحاب/.test(text))return 'أصدقاء';
  return /وحدي|لحالي/.test(text)?'وحدي':null;
 }
 function suggestions(text,manual){
  const clean=text.replace(/[،,.!?؟؛]/g,' ').replace(/[ً-ْ]/g,'');
  const negative=/(?:^|\s)و?(?:بدون|دون|بلا|لا|ما|مو|غير|ليس|تجنب|استبعد|مابي|مابغى|ممنوع)(?:\s|$)/u.test(clean);
  const result={};
- if(!manual.when)Object.assign(result,{writtenWhen:null,startDate:undefined,lastDate:undefined,days:null,when:null},when(clean));
+ if(!manual.when)Object.assign(result,{tentative:null,writtenWhen:null,startDate:undefined,lastDate:undefined,days:null,when:null},when(clean));
  if(!manual.durationDays)result.durationDays=duration(clean);
  if(!manual.party){
   result.party=party(clean);
@@ -49,4 +51,16 @@ function likes(text){
  const tests={culture:/متاحف|متحف/,nature:/طبيع|جبال|بحر/,shopping:/تسوق|اسواق/,food:/مطعم|مطاعم/,family:/اماكن اطفال/};
  return Object.keys(tests).filter(key=>tests[key].test(text));
 }
-module.exports={suggestions};
+// This is a calendar cursor only. No candidate is sent before explicit confirmation.
+function nextRange(hint,today){
+ if(!hint)return null;
+ const {month,from,to}=hint;
+ const firstYear=Number(today.slice(0,4));
+ for(let year=firstYear;year<=firstYear+8;year++){
+  const date=day=>new Date(Date.UTC(year,month-1,day)).toISOString().slice(0,10);
+  const start=date(from),end=date(to);
+  if(start>=today&&Number(end.slice(5,7))===month)return {start,end};
+ }
+ return null;
+}
+module.exports={suggestions,nextRange};

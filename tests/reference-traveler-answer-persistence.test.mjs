@@ -378,3 +378,74 @@ test('option edits are durable and isolated: early airport alternative, fixed ti
   assert.deepEqual(openGeneralOperatorArchive(dir).read(receipt).bytes,bytes);
  }finally{db.close()}
 });
+
+test('structural activity edits replay across restart, preserve later slot IDs and compose with flight selection',async t=>{
+ const dir=directory(t),authorization=grant(dir),answer=optionAnswer(),day=answer.days[0];
+ day.schedule.push({...entry('Walk from park','Plaza','14:00','14:30'),kind:'transport',place:null,from:place('الحديقة'),to:place('Plaza'),durationMinutes:30});
+ day.schedule.push(entry('Plaza visit','Plaza','15:00','16:00'),entry('Evening museum','Evening museum','17:00','18:00'));
+ day.optionalIdeas.push(entry('Gallery','Gallery','15:00','16:00'),entry('Unknown timing','Unknown',null,null));
+ const response=raw();response.output[0].content[0].text=JSON.stringify(answer);
+ const bytes=Buffer.from(JSON.stringify(response,null,2));let calls=0;
+ const options={directory:dir,testOnly:true,model,env,grant:authorization,owners:[owner,other],
+  testTransport:async(_body,callbacks)=>{calls++;callbacks.onRawResponse(bytes,{httpStatus:200,providerRequestId:null});return response;}};
+ let host=open({...options,travelerAnswer:true});t.after(()=>host.close());
+ let base=await host.listen(),token=host.accounts[0].token;
+ const command=await lock(base,token);
+ await call(base,token,'/general/run',command);
+ const save=await call(base,token,'/general/trips',{...command,intent:'draft'}),tripId=save.trip.id,path='/general/trips/'+tripId;
+ const initial=await call(base,token,path),previewPath='/general/trips/edit-preview',approvePath='/general/trips/edit-approve';
+ const remove={tripId,baseRevision:2,kind:'remove_activity',activityId:'day-1-entry-2'};
+ assert.equal(initial.activityChoices.some(c=>c.activityId==='day-1-entry-1'),false);
+ assert.ok(initial.activityChoices.some(c=>c.activityId==='day-1-entry-4'&&c.optionIds.includes('day-1-idea-1')));
+ await call(base,token,previewPath,{...remove,activityId:'day-1-entry-1'},409);
+ await call(base,host.accounts[1].token,previewPath,remove,404);
+ const preview=await call(base,token,previewPath,remove);
+ assert.equal(preview.status,'activity_edit_preview');assert.equal(preview.replacementEntry,null);
+ assert.equal(preview.previousEntry.id,'day-1-entry-2');
+ assert.ok(preview.review.unresolved.some(f=>f.code==='ACTIVITY_REMOVAL_CONNECTION_REVIEW'));
+ assert.equal((await call(base,token,path)).revision,2);
+ await call(base,token,approvePath,{command:remove,previewFingerprint:'0'.repeat(64)},409);
+ const approve={command:remove,previewFingerprint:preview.previewFingerprint};
+ const removed=await call(base,token,approvePath,approve);
+ assert.equal(removed.status,'activity_edit_saved');assert.equal(removed.trip.revision,3);
+ const later=await call(base,token,path);
+ assert.deepEqual(later.view.days[0].schedule.map(e=>e.id),['day-1-entry-1','day-1-entry-3','day-1-entry-4','day-1-entry-5']);
+ const transport=later.view.days[0].schedule.find(e=>e.id==='day-1-entry-3');
+ assert.equal(transport.start,'14:00');assert.equal(transport.links.fromId,null);
+ assert.equal(transport.links.toId,'day-1-entry-4');
+ // Moving a later unaffected slot must not use its new array index.
+ const move={tripId,baseRevision:3,activityId:'day-1-entry-5',proposedStart:1035};
+ const mp=await call(base,token,previewPath,move);
+ await call(base,token,approvePath,{command:move,previewFingerprint:mp.previewFingerprint});
+ const replace={tripId,baseRevision:4,kind:'replace_activity',activityId:'day-1-entry-4',optionId:'day-1-idea-1'};
+ await call(base,token,previewPath,{...replace,optionId:'day-2-idea-1'},409);
+ const rp=await call(base,token,previewPath,replace);
+ assert.equal(rp.replacementEntry.title,'Gallery');assert.equal(rp.replacementEntry.id,'day-1-entry-4');
+ const ra={command:replace,previewFingerprint:rp.previewFingerprint};
+ const replaced=await call(base,token,approvePath,ra);
+ assert.equal(replaced.trip.revision,5);
+ await call(base,token,previewPath,{...replace,baseRevision:5,activityId:'day-1-entry-5'},409);
+ const select={tripId,baseRevision:5,kind:'select_travel',targetId:'return',optionId:'return-alternative-1'};
+ const sp=await call(base,token,previewPath,select);
+ await call(base,token,approvePath,{command:select,previewFingerprint:sp.previewFingerprint});
+ const shift={tripId,baseRevision:6,activityId:'day-1-entry-4',proposedStart:915};
+ const shifted=await call(base,token,previewPath,shift);
+ await call(base,token,approvePath,{command:shift,previewFingerprint:shifted.previewFingerprint});
+ await host.close();host=open({...options,reopen:true,travelerAnswer:false});base=await host.listen();token=host.accounts[0].token;
+ assert.deepEqual(await call(base,token,approvePath,approve),removed);
+ assert.deepEqual(await call(base,token,approvePath,ra),replaced);
+ const current=await call(base,token,path);
+ assert.equal(current.revision,7);assert.equal(current.view.return.selectedOptionId,'return-alternative-1');
+ assert.equal(current.view.days[0].schedule[0].start,'10:00');
+ assert.equal(current.view.days[0].schedule[2].title,'Gallery');assert.equal(current.view.days[0].schedule[2].start,'15:15');
+ assert.equal(current.view.days[0].schedule[3].title,'Evening museum');assert.equal(current.view.days[0].schedule[3].start,'17:15');
+ assert.deepEqual(current.view.days[0].optionalIdeas.map(e=>e.id),['day-1-idea-2']);
+ assert.equal(current.bookingExecuted,false);assert.equal(calls,1);
+ assert.deepEqual((await call(base,token,'/general/sessions/'+command.requestId+'/result')).response,response);
+ await host.close();
+ const db=new DatabaseSync(join(dir,'general-operator-test.sqlite'),{readOnly:true});
+ try{
+  const receipt=JSON.parse(db.prepare('SELECT receipt FROM general_operator_requests WHERE request_id=?').get(command.requestId).receipt);
+  assert.deepEqual(openGeneralOperatorArchive(dir).read(receipt).bytes,bytes);
+ }finally{db.close()}
+});
