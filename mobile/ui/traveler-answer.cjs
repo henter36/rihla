@@ -71,6 +71,17 @@ function safeLink(value){
 function canSave(result){
  return result.status==='projected'&&result.view.days.some(day=>day.schedule.length)&&result.review.conflicts.length===0;
 }
+// A recovered edit may retain independent issues in an already saved trip.
+// Match full diagnostics, consuming each previous occurrence only once.
+function noNewConflicts(before,after){
+ const remaining=[...before];
+ return after.every(issue=>{
+  const index=remaining.findIndex(previous=>sameJson(previous,issue));
+  if(index<0)return false;
+  remaining.splice(index,1);
+  return true;
+ });
+}
 function answerReader({get,post,generalPreview}){
  const id=generalPreview.requestId;
  async function read(trip){
@@ -95,9 +106,9 @@ function answerReader({get,post,generalPreview}){
   catch(error){if(!error.unverifiedReceipt)throw error}
   const saved=await read({id:tripId,revision:revision+1});
   const entry=saved.view.days.flatMap(d=>d.schedule).find(e=>e.id===choice.id);
-  if(entry?.start!==choice.start||saved.review.conflicts.length)throw new Error('Unverified change');
+  if(entry?.start!==choice.start||!noNewConflicts(model.review.conflicts,saved.review.conflicts))throw new Error('Unverified change');
   return saved;
  }
  return {read,save,edit,activities:require('./answer-activities.cjs').activityApi(post,read,sameJson),options:require('./answer-options.cjs').optionApi(post,read,sameJson)};
 }
-module.exports={modeLabel,localStamp,localText,answerReader,explain,safeLink,canSave};
+module.exports={noNewConflicts,modeLabel,localStamp,localText,answerReader,explain,safeLink,canSave};
