@@ -78,3 +78,19 @@ test('only an offered owner edit can consume a fresh matching server preview',as
  }
  assert.equal(calls,1);
 });
+
+test('travel window notices identify the affected leg without changing save eligibility',()=>{
+ const findings=[
+  {code:'SELECTED_TRAVEL_WINDOW_REVIEW',id:'outbound'},
+  {code:'SELECTED_TRAVEL_WINDOW_REVIEW',id:'return'},
+  {code:'SELECTED_TRAVEL_RETURN_DATE_REVIEW',id:'return'}
+ ];
+ assert.deepEqual(findings.map(f=>reader.explain(draft.view,f)),[
+  'راجع وقت الوصول إلى الوجهة','راجع وقت مغادرة الوجهة للعودة','تحقق من تاريخ الوصول عند العودة'
+ ]);
+ assert.equal(reader.explain(draft.view,{code:'SELECTED_TRAVEL_WINDOW_REVIEW',id:'internal'}),'راجع وقت الرحلة مع فترة سفرك');
+ for(const finding of findings){
+  assert.equal(reader.canSave({...draft,review:{conflicts:[],unresolved:[finding]}}),true);
+  assert.equal(reader.canSave({...draft,review:{conflicts:[finding],unresolved:[]}}),false);
+ }
+});
