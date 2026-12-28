@@ -2,6 +2,7 @@ import React,{useState,useEffect,useRef} from 'react';
 import {Linking,Pressable,View,ScrollView,StyleSheet} from 'react-native';
 import {Txt,Button} from './components';
 import {Costs,Option} from './AnswerOptions';
+import ActivityActions from './ActivityActions';
 import LocalPhoto from './LocalPhoto';
 const {placeArt}=require('./local-art.cjs');
 const {modeLabel,localStamp,localText,answerReader,explain,safeLink,canSave}=require('./traveler-answer.cjs');
@@ -72,7 +73,7 @@ function Stay({stay,controls}){
   </View>)}
  </>;
 }
-function Entry({entry:e,day,editing}){
+function Entry({entry:e,day,editing,controls}){
  if(e.kind==='transport')return <View style={s.leg}>
   <Line>{join(modeLabel(e.mode),e.title,duration(e.durationMinutes),span(e.start,e.end))}</Line>
   {(e.from||e.to)&&<Line>{span(e.from?.name,e.to?.name)}</Line>}
@@ -87,9 +88,11 @@ function Entry({entry:e,day,editing}){
   {editing?.choices.filter(choice=>choice.id===e.id).map(choice=><Button key={choice.delta} variant="quiet"
    disabled={editing.busy} title={'غيّر وقت '+e.title+' إلى '+choice.start} onPress={()=>editing.change(choice)}/>)}
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
+  {controls&&e.kind==='activity'&&<ActivityActions controls={controls} day={day} entry={e}
+   renderEntry={entry=><Entry entry={entry} day={day}/>}/>}
  </View>;
 }
-function Days({days,editing,index,select}){
+function Days({days,editing,index,select,controls}){
  const d=days[index];
  if(!days.length)return <Line>لم يرد جدول يومي</Line>;
  if(!d)return <>
@@ -107,7 +110,7 @@ function Days({days,editing,index,select}){
   <Title>{join(d.city,localText(d.date)||'التاريخ غير محدد')}</Title>
   <Line>{d.note}</Line><Place label="البداية" item={d.startPlace}/>
   {!d.schedule.length&&<Line>اليوم غير مكتمل</Line>}
-  {d.schedule.map(e=><Entry editing={editing} key={e.id} entry={e} day={d}/>)}
+  {d.schedule.map(e=><Entry controls={controls} editing={editing} key={e.id} entry={e} day={d}/>)}
   <Place label="النهاية" item={d.endPlace}/>
   <Line>المبيت · {d.overnightCity||'غير محدد'}</Line>
   {!!d.optionalIdeas.length&&<Title>أفكار اختيارية</Title>}
@@ -128,7 +131,10 @@ function Program({model,editing,controls}){
   {!!incomplete&&<View style={s.warn}><Title>خطة تحتاج استكمالًا</Title>{gaps.map((x,i)=><Line key={i}>{x}</Line>)}</View>}
   <Line>الانطلاق · {endpoint(v.origin)||'غير محدد'}</Line>
   {v.stops.map(stop=><Line key={stop.id}>{join(endpoint(stop),span(stop.arrivalDate,stop.departureDate))}</Line>)}
-  <Days days={v.days} editing={editing} index={index} select={select}/>
+  <Days controls={controls} days={v.days} editing={editing} index={index} select={next=>{
+   if(controls.busy)return;
+   controls.cancel();select(next);
+  }}/>
   {index===null&&<>
   <Travel controls={controls} label="الذهاب" segment={v.outbound}/>
   {v.intercity.map(t=><Travel controls={controls} key={t.id} label="بين المدن" segment={t}/>)}
@@ -153,17 +159,29 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   }
   finally{lock.current=false;setBusy(false)}
  }
+ async function reviewActivity(id,optionId){
+  if(lock.current||pending)return;
+  lock.current=true;setBusy(true);notify(null);
+  try{show(await answerReader(source).activities.preview(model,id,optionId))}
+  catch(error){
+   const text=error.status===409?'يتعذر هذا التعديل. راجع الوقت والموعد أو افتح أحدث نسخة.':'تعذرت المعاينة. بقي الجدول كما هو.';
+   notify({id,text});
+  }finally{lock.current=false;setBusy(false)}
+ }
  async function approve(){
   if(lock.current||!pending)return;
   lock.current=true;setBusy(true);
+  const {activityId,optionId}=pending.command;
+  const reader=answerReader(source);
   try{
-   const next=await answerReader(source).options.approve(pending);
-   setModel(next);notify({id:pending.command.optionId,text:'حُفظ الاختيار دون حجز.'});
+   const next=await (activityId?reader.activities:reader.options).approve(pending);
+   setModel(next);
+   notify({id:activityId||optionId,text:activityId?'حُفظ تعديل الزيارة.':'حُفظ الاختيار دون حجز.'});
    lock.current=false;setBusy(false);
-  }catch{fail(true);notify({id:pending.command.optionId,text:'تعذر التحقق من الحفظ. افتح الرحلة مجددًا.'})}
+  }catch{fail(true);notify({id:activityId||optionId,text:'تعذر التحقق من الحفظ. افتح الرحلة مجددًا.'})}
   finally{show(null)}
  }
- const controls={view:model?.view,pending,notice,busy,saved:!!trip,preview,approve,cancel:()=>show(null)};
+ const controls={reviewActivity,activityChoices:trip?model?.activityChoices:null,view:model?.view,pending,notice,busy,saved:!!trip,preview,approve,cancel:()=>show(null)};
  useEffect(()=>{
   let live=true;
   answerReader(source).read(trip).then(value=>{if(live)setModel(value)}).catch(()=>{if(live)fail(true)});

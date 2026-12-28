@@ -8,7 +8,7 @@ import {pathToFileURL} from 'node:url';
 import {chromium} from 'playwright-core';
 import {enterTravelerWeb,startGeneralOperator} from './general-browser.mjs';
 import {exportGeneralOperatorWeb,restrictDesktopEnvironment} from '../../scripts/research-general-operator-web.mjs';
-import {canSave} from '../ui/traveler-answer.cjs';
+import {canSave,noNewConflicts} from '../ui/traveler-answer.cjs';
 
 const open='افتح البرنامج';
 const schedule=trip=>trip.view.days.map(day=>day.schedule);
@@ -24,7 +24,7 @@ function candidate(trip){
 }
 function verifyChange(before,after,choice){
  assert.equal(after.revision,before.revision+1);
- assert.equal(after.review.conflicts.length,0);
+ assert.ok(noNewConflicts(before.review.conflicts,after.review.conflicts));
  const expected=structuredClone(schedule(before));
  const entry=expected.flat().find(e=>e.id===choice.id);
  const minutes=s=>Number(s.slice(0,2))*60+Number(s.slice(3));
@@ -130,6 +130,7 @@ async function replay(ctx,settings){
  }
  const before=current();
  assert.equal(before.archiveSha256,digest);
+ report.existingConflicts=before.review.conflicts.length;
  const target=candidate(before);
  await session(ctx,settings,target?['edit']:[],async ui=>{
   await ui.button(open).waitFor();
@@ -147,6 +148,7 @@ async function replay(ctx,settings){
   report.edited=true;
  });
  const final=current();
+ report.remainingConflicts=final.review.conflicts.length;
  settings.reopen();
  await session(ctx,settings,[],async ui=>{
   await ui.click(open);

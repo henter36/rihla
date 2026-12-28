@@ -44,3 +44,16 @@ test('combined quotes on multiple segments are not shown as an independent subto
  assert.equal(options.ambiguous({selected:[{...price,unit:'total per direction'}]},view),false);
  assert.equal(options.ambiguous({selected:[price]},{...view,return:null}),false);
 });
+test('the traveler sees missing flights and lodging and only comparable room differences',async()=>{
+ const {exclusions,roomDifference}=await import('../mobile/ui/answer-price-copy.cjs');
+ const flight={recommended:{mode:'flight',id:'fly'},alternatives:[],id:'outbound'};
+ const view={outbound:flight,intercity:[],lodging:[{}]};
+ const row={id:'fly',reason:'UNIT_UNKNOWN'};
+ assert.equal(exclusions({missing:[row],selected:[row]},view),'لا يشمل الطيران والمبيت');
+ assert.equal(exclusions({missing:[],selected:[row]},view),'لا يشمل المبيت');
+ const room={basis:'one_room_reference',quantity:4,observedAt:'2026-12-27',currency:'EUR',amount:640,id:'a'};
+ const quote={options:[room,{...room,id:'b',amount:540}]};
+ assert.match(roomDifference(quote,'a','b'),/أقل بمقدار 100 EUR/);
+ quote.options[1].currency='SAR';
+ assert.match(roomDifference(quote,'a','b'),/العملتان مختلفتان/);
+});

@@ -1,3 +1,4 @@
+import {nextRange} from '../mobile/ui/written-trip.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fields from '../mobile/ui/request-choices.cjs';
@@ -62,4 +63,17 @@ test('an unqualified date range never supplies a year or a family count',()=>{
  assert.equal(fields.infer({},'أسبوع في مايو').durationDays,7);
  assert.equal(fields.infer({},'خمسة أيام في دبي').durationDays,5);
  assert.equal(fields.infer({},'مدريد في مايو').writtenWhen,'مايو');
+});
+test('departure offsets, companions and unconfirmed ranges stay separate',()=>{
+ const after=fields.infer({},'نسافر دبي بعد أسبوع بدون أطفال');
+ assert.equal(after.durationDays,null);
+ assert.equal(fields.infer({},'نسافر دبي لمدة أسبوع').durationDays,7);
+ assert.equal(fields.infer({},'بعد ٥ أيام').durationDays,null);
+ assert.equal(fields.infer({},'بعد أسبوع لمدة ٣أيام').durationDays,3);
+ assert.equal(after.party,null);
+ assert.equal(fields.infer({},'مع أصدقائي').party,'أصدقاء');
+ assert.equal(fields.infer({},'بعد أسبوع لمدة خمسة أيام').durationDays,5);
+ const may=fields.infer({},'مدريد 4–8 مايو');
+ assert.deepEqual(nextRange(may.tentative,'2026-12-28'),{start:'2027-05-04',end:'2027-05-08'});
+ assert.equal(fields.forSubmission(may).startDate,undefined);
 });
