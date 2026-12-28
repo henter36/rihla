@@ -42,7 +42,7 @@ async function session(ctx,settings,stages,exercise,dropRead=false){
   page=await browser.newPage({viewport,serviceWorkers:'block'});
   page.setDefaultTimeout(12000);
   const writes=[];
-  await page.route('**/*',route=>{
+  await page.route('**/*',async route=>{
    const request=route.request(),url=new URL(request.url());
    if(url.origin!==web.base)return route.abort();
    if(dropRead&&request.method()==='GET'&&url.pathname==='/itineraries/'+settings.requestId&&!report.readLost){
