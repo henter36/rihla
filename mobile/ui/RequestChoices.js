@@ -8,7 +8,7 @@ const {fullDate,monthYear}=require('./format.cjs');
 const {nextRange}=require('./written-trip.cjs');
 const {range,durationNotice}=require('./general-entry.cjs');
 const {localToday}=require('./picker-model.cjs');
-const {confirmRoute,infer,search,interests}=require('./request-choices.cjs');
+const {confirmRoute,infer,manual,search,interests}=require('./request-choices.cjs');
 function Grid({items,selected,pick,cols=items.length}){
  const rows=[];
  for(let i=0;i<items.length;i+=cols)rows.push(items.slice(i,i+cols));
