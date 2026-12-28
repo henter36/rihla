@@ -142,7 +142,7 @@ export default function RequestChoices({form:f,onChange:change,Field,Fixed,More}
    <Txt weight="bold">هذا ما فهمناه</Txt>
   </>}
   <Group {...common} name="الوجهة" value={routeLabel(f)}><City {...controls}/></Group>
-  {f.writing&&f.routeHint&&<Button title="تأكيد المسار" onPress={()=>change(confirmRoute(f))}/>
+  {f.writing&&f.routeHint&&<Button title="تأكيد المسار" onPress={()=>change(confirmRoute(f))}/>}
   <Group {...common} name="تاريخ السفر" value={f.writtenWhen||f.month||[fullDate(f.startDate),fullDate(f.lastDate)].filter(Boolean).join(' — ')||f.when}><Dates {...controls}/></Group>
   {!!notice&&<Txt weight="semibold">{notice}</Txt>}
   {!(f.startDate&&f.lastDate)&&<Group {...common} name="كم المدة؟" value={f.durationDays&&f.durationDays+' أيام'}>
