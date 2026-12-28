@@ -2,6 +2,9 @@
 // Private owner acceptance on a disposable local copy. No provider, approval,
 // credentials or writes to the original ledger/response. A trusted local
 // browser runner may use the same bounded copy lifetime as the CLI.
+// A forced process exit (including Ctrl-C) may leave a private temporary
+// rihla-native-replay-* directory. After confirming the process has stopped,
+// check for its abandoned copy locally; never delete the original store.
 import assert from 'node:assert/strict';
 import {DatabaseSync,backup} from 'node:sqlite';
 import {createHash} from 'node:crypto';
@@ -147,8 +150,14 @@ function scopedCopy(directory,owner,requestId,initial,testOnly){
   if(!connection)throw invalid();
   return connection.forOwner(owner);
  }
- const request=id=>{if(id!==requestId)throw invalid();return api()};
- const trip=id=>{if(!tripId||tripId!==id)throw invalid();return api().trips};
+ const request=id=>{
+  if(id!==requestId)throw invalid();
+  return api();
+ };
+ const trip=id=>{
+  if(!tripId||tripId!==id)throw invalid();
+  return api().trips;
+ };
  const reject=()=>{throw invalid()};
  const trips=Object.freeze({
   save(id,...args){
@@ -166,7 +175,11 @@ function scopedCopy(directory,owner,requestId,initial,testOnly){
   createSession:reject,preview:reject,finalize:reject,run:reject,
   recover:id=>request(id).recover(id),result:id=>request(id).result(id),trips
  });
- const access=Object.freeze({forOwner:id=>{if(id!==owner)throw invalid();api();return bound}});
+ const access=Object.freeze({forOwner:id=>{
+  if(id!==owner)throw invalid();
+  api();
+  return bound;
+ }});
  const settings=Object.freeze({access,owner,requestId,recoveryOnly:true,testOnly,travelerAnswer:true,
   reopen(){api();connection.close();connection=null;connection=open()}
  });
