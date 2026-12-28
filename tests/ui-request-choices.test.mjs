@@ -212,3 +212,18 @@ test('written destination confirmation is optional, current and independent of m
  assert.equal(fields.confirmDestination(cleared).destination,'');
  assert.equal(fields.infer(changed,'من جدة إلى باريس').destinationHint,null);
 });
+test('a stay in a city can be confirmed without choosing a year or mistaking residence for travel',()=>{
+ for(const [preferences,city] of [['أسبوع في مدريد','مدريد'],['من 4 إلى 8 مايو في روما','روما'],['من ٤ إلى ٨ مايو في روما','روما']]){
+  const suggested=fields.infer({choices:true},preferences);
+  assert.equal(suggested.destinationHint,city);
+  const input=form=>flexibleRequest(fields.forSubmission(form),'id');
+  const original={requestId:'id',travelerScenario:{preferences}};
+  if(city==='مدريد')original.durationDays=7;
+  else assert.deepEqual(suggested.tentative,{month:5,from:4,to:8});
+  assert.deepEqual(input(suggested),original);
+  assert.deepEqual(input(fields.confirmDestination(suggested)),{...original,destination:city});
+ }
+ for(const text of ['ساكن في الرياض','أنا ساكنة في جدة','أعيش في مدريد','مقيم في دبي','سكني في روما','لا أرغب في لندن']){
+  assert.equal(fields.infer({},text).destinationHint,null,text);
+ }
+});
