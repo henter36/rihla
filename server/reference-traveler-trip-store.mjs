@@ -6,7 +6,7 @@ import {ownedTripRecordReader} from './owned-trip-record-reader.mjs';
 import {isTravelerAnswerSnapshot} from './reference-traveler-answer-snapshot.mjs';
 import {recoverTravelerAnswer} from './reference-traveler-answer-archive.mjs';
 import {isTravelerAnswerTrip,readTravelerAnswerTripRecord} from './reference-traveler-trip-record.mjs';
-import {deriveTravelerAnswerEdit,travelerAnswerEditChoices} from './reference-traveler-trip-edit.mjs';
+import {deriveTravelerAnswerEdit,replayTravelerAnswerEdit,travelerAnswerEditChoices} from './reference-traveler-trip-edit.mjs';
 import {isOptionEdit,travelerAnswerEditCommand} from './reference-traveler-option-edit.mjs';
 import {isActivityEdit,travelerActivityChoices} from './reference-traveler-activity-edit.mjs';
 import {fail,jsonHash,matchesBinding,uuid} from './reference-general-rehearsal-record.mjs';
@@ -51,7 +51,7 @@ function replay(owner,record,root,context){
  for(const edit of record.trip.edits){
   const command=editCommand(record.trip,edit);
   if(previewDigest(owner,record.trip,prior,command)!==edit.previewFingerprint)throw conflict();
-  projected=deriveTravelerAnswerEdit(projected,context,command).changed;
+  projected=replayTravelerAnswerEdit(projected,context,command).changed;
   prior.push(edit);
  }
  return projected;
