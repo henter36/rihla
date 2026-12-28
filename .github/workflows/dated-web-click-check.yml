@@ -51,6 +51,7 @@ jobs:
           s=s.replace("bookingUrl:'https://example.test/book',note:null", "bookingUrl:'https://example.test/book',note:'[Carrier guide](https://example.test/carrier)'")
           s=s.replace("kind:'activity',description:null","kind:'activity',description:'[Activity guide](https://example.test/visit)'")
           s=s.replace("  await saveAndOpen();","""  if(!official){
+             if(await button('ملخص الأيام').count())await click('ملخص الأيام');
              const program=page.getByTestId('traveler-program');
              const summary=await program.innerText();
              assert.match(summary,/Narrative/);
