@@ -83,7 +83,9 @@ jobs:
           s=s.replace("  await click('تعديل Gallery');","""  const previousPhoto=page.getByTestId('schedule-entry').filter({hasText:'Gallery'}).getByTestId('visit-photo');
             if(scenario==='allowed')assert.match(await previousPhoto.getAttribute('src'),/gallery[.]jpg$/);
             await click('تعديل Gallery');""")
-          s=s.replace("  await click('تعديل Unconfirmed event');","""  const savedPhoto=page.getByTestId('schedule-entry').filter({hasText:'Unconfirmed event'}).getByTestId('visit-photo');
+          s=s.replace("  await click('تعديل Unconfirmed event');","""  await review.waitFor({state:'detached'});
+            await button('تعديل Unconfirmed event').waitFor();
+            const savedPhoto=page.getByTestId('schedule-entry').filter({hasText:'Unconfirmed event'}).getByTestId('visit-photo');
             if(scenario==='allowed')assert.match(await savedPhoto.getAttribute('src'),/garden[.]jpg$/);
             await click('تعديل Unconfirmed event');""")
           s=s.replace("  await click('اعتمد الاستبدال');","""  if(scenario==='allowed'){
