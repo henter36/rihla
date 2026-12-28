@@ -322,9 +322,12 @@ function reviewSelectedWindow(segment,context,conflicts,unresolved){
 function reviewSelectedOptions(days,segments,lodging,selections,context,conflicts,unresolved){
  for(const segment of segments){
   const option=segment?.selectedOption;
-  if(!option||selections[segment.id]===undefined)continue;
-  if(option.id!==segment.recommended?.id)unresolved.push(finding('SELECTED_TRAVEL_CONNECTION_REVIEW',segment.id));
+  if(!option)continue;
+  // The traveler's explicit window constrains the visible recommendation
+  // just as it constrains a replacement. Connection review remains edit-only.
   reviewSelectedWindow(segment,context,conflicts,unresolved);
+  if(selections[segment.id]===undefined)continue;
+  if(option.id!==segment.recommended?.id)unresolved.push(finding('SELECTED_TRAVEL_CONNECTION_REVIEW',segment.id));
   for(const day of days)for(const entry of day.schedule)reviewOptionTiming(day,entry,option,segment,conflicts,unresolved);
  }
  for(const stay of lodging){
