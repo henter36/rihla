@@ -54,11 +54,13 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p=Path('mobile/scripts/check-traveler-answer.mjs')
-          s=p.read_text()
+          s=p.read_text().replace("const edits=(exerciseOptions?3:1)+(activities?3:0);","const edits=1;")
+          s=s.replace("  entry('إلى المتحف'", "  entry('To hotel','09:00','09:15',null,{kind:'transport',from:park,to:hotel}),\n  entry('إلى المتحف'")
           s=s[:s.index("  entry('Fixed museum'")]+"""  entry('Park visit','11:00','11:30',park)
           """+s[s.index(' ];',s.index("  entry('Park visit'")):]
-          s=s.replace("'Fixed museum','10:00','11:00','Rest','To park'", "'لم يتضح موضع الموعد الثابت','11:00','Park visit'")
-          s=s[:s.index('  const changed=await editSaved();')]+"""  assert.equal(await button('غيّر وقت Park visit إلى 10:45').count(),0);
+          s=s.replace("'Fixed museum','10:00','11:00','Rest','To park'", "'لم يتضح موضع الموعد الثابت','To hotel','Park visit'")
+          s=s[:s.index('  const changed=await editSaved();')]+"""  await page.getByText(/11:00. — .11:30/).first().waitFor();
+            assert.equal(await button('غيّر وقت Park visit إلى 10:45').count(),0);
             await click('غيّر وقت Park visit إلى 11:15');
             const moved=/11:15. — .11:45/;
             await page.getByText(moved).first().waitFor();
