@@ -7,7 +7,8 @@ import {isTravelerAnswerSnapshot} from './reference-traveler-answer-snapshot.mjs
 import {recoverTravelerAnswer} from './reference-traveler-answer-archive.mjs';
 import {isTravelerAnswerTrip,readTravelerAnswerTripRecord} from './reference-traveler-trip-record.mjs';
 import {deriveTravelerAnswerEdit,travelerAnswerEditChoices} from './reference-traveler-trip-edit.mjs';
-import {wholeVisitEditCommand} from './reference-whole-visit-edit.mjs';
+import {isOptionEdit,travelerAnswerEditCommand} from './reference-traveler-option-edit.mjs';
+import {isActivityEdit,travelerActivityChoices} from './reference-traveler-activity-edit.mjs';
 import {fail,jsonHash,matchesBinding,uuid} from './reference-general-rehearsal-record.mjs';
 
 const conflict=()=>fail('GENERAL_TRIP_CONFLICT');
@@ -34,7 +35,14 @@ function previewDigest(owner,trip,prior,command){
  return jsonHash({owner,tripId:trip.id,receiptId:trip.receiptId,requestFingerprint:trip.requestFingerprint,
   archiveSha256:trip.archiveSha256,prior,command});
 }
+function activityDetails(input){
+ const detail={kind:input.kind,activityId:input.activityId};
+ if(input.kind==='replace_activity')detail.optionId=input.optionId;
+ return detail;
+}
 function editCommand(trip,edit){
+ if(isActivityEdit(edit))return {tripId:trip.id,baseRevision:edit.baseRevision,...activityDetails(edit)};
+ if(isOptionEdit(edit))return {tripId:trip.id,baseRevision:edit.baseRevision,kind:edit.kind,targetId:edit.targetId,optionId:edit.optionId};
  return {tripId:trip.id,baseRevision:edit.baseRevision,activityId:edit.activityId,proposedStart:edit.proposedStart};
 }
 function replay(owner,record,root,context){
@@ -47,6 +55,18 @@ function replay(owner,record,root,context){
   prior.push(edit);
  }
  return projected;
+}
+function editSaved(input,revision){
+ if(isActivityEdit(input))return {status:'activity_edit_saved',trip:{id:input.tripId,revision},...activityDetails(input),bookingExecuted:false};
+ const details=isOptionEdit(input)?{kind:input.kind,targetId:input.targetId,optionId:input.optionId}:
+  {activityId:input.activityId,proposedStart:input.proposedStart};
+ return {status:isOptionEdit(input)?'option_edit_saved':'visit_edit_saved',trip:{id:input.tripId,revision},...details,bookingExecuted:false};
+}
+function editImpact(input,result){
+ const review=result.changed.review,costSummary=result.changed.view.costSummary;
+ if(isActivityEdit(input))return {status:'activity_edit_preview',previousEntry:result.previousEntry,replacementEntry:result.replacementEntry,review,costSummary};
+ if(isOptionEdit(input))return {status:'option_edit_preview',previousOptionId:result.previousOptionId,review,costSummary};
+ return {status:'visit_edit_preview',previousStart:result.previousStart};
 }
 function saved(trip){
  return {status:'saved',trip:{id:trip.id,revision:trip.revision},bookingExecuted:false};
@@ -70,7 +90,7 @@ export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope
  function view(id){
   const {record,context,projected}=read(id),{edits,...trip}=record.trip;
   return {...trip,status:'projected',view:projected.view,review:projected.review,
-   choices:travelerAnswerEditChoices(projected,context),canSaveDraft:true,canApprove:false};
+   choices:travelerAnswerEditChoices(projected,context),activityChoices:travelerActivityChoices(projected,context),canSaveDraft:true,canApprove:false};
  }
  function save(requestId,binding,intent='draft'){
   // Projection is not an approval validator. Preserve a draft even when
@@ -92,17 +112,18 @@ export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope
   });
  }
  function derive(command,loaded){
-  const input=wholeVisitEditCommand(command),{record,context,projected}=loaded,{trip}=record;
+  const input=travelerAnswerEditCommand(command),{record,context,projected}=loaded,{trip}=record;
   if(trip.revision!==input.baseRevision)throw fail('REFERENCE_EDIT_STALE');
-  const {previousStart}=deriveTravelerAnswerEdit(projected,context,input);
+  const result=deriveTravelerAnswerEdit(projected,context,input);
   const previewFingerprint=previewDigest(owner,trip,trip.edits,input);
-  const edit={baseRevision:input.baseRevision,activityId:input.activityId,proposedStart:input.proposedStart,previewFingerprint};
+  const edit={...input,previewFingerprint};
+  delete edit.tripId;
   const candidate=readTravelerAnswerTripRecord({...record,trip:{...trip,revision:trip.revision+1,edits:[...trip.edits,edit]}});
-  return {candidate,preview:{status:'visit_edit_preview',...input,previousStart,previewFingerprint,bookingExecuted:false}};
+  return {candidate,preview:{...editImpact(input,result),...input,previewFingerprint,bookingExecuted:false}};
  }
  function previewEdit(command){return atomic(db,()=>derive(command,read(command?.tripId)).preview)}
  function approveEdit(command,previewFingerprint){
-  const input=wholeVisitEditCommand(command);
+  const input=travelerAnswerEditCommand(command);
   return atomic(db,()=>{
    const loaded=read(input.tripId),{trip}=loaded.record;
    const existing=trip.edits.find(edit=>edit.baseRevision===input.baseRevision);
@@ -110,12 +131,12 @@ export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope
    // different edit at the same revision is stale and may not overwrite it.
    if(existing){
     if(existing.previewFingerprint!==previewFingerprint||!isDeepStrictEqual(editCommand(trip,existing),input))throw fail('REFERENCE_EDIT_STALE');
-    return {status:'visit_edit_saved',trip:{id:trip.id,revision:input.baseRevision+1},activityId:input.activityId,proposedStart:input.proposedStart,bookingExecuted:false};
+    return editSaved(input,input.baseRevision+1);
    }
    const {candidate,preview}=derive(input,loaded);
    if(preview.previewFingerprint!==previewFingerprint)throw fail('REFERENCE_EDIT_STALE');
    if(update.run(candidate.trip.revision,JSON.stringify(candidate),owner,trip.id,trip.revision).changes!==1)throw conflict();
-   return {status:'visit_edit_saved',trip:{id:trip.id,revision:candidate.trip.revision},activityId:input.activityId,proposedStart:input.proposedStart,bookingExecuted:false};
+   return editSaved(input,candidate.trip.revision);
   });
  }
  return Object.freeze({save,get:view,list:()=>records.list().filter(record=>isTravelerAnswerTrip(record)).map(r=>view(r.trip.id)),previewEdit,approveEdit});

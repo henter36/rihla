@@ -137,7 +137,7 @@ function TripFlows({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,o
  // A flexible plan in flight when the app closed (#320) resumes here too, read back, not started again.
  const flexResume=fx.flexibleResume(newTrip?.resume);
  if(newTrip&&source.generalPreview&&!newTrip.initial&&!newTrip.resume){
-  const initial={...nt.initialForm(),...require('./general-entry.cjs').entry(newTrip.destination)};
+  const initial={...nt.initialForm(),...require('./general-entry.cjs').entry(newTrip.destination),initialDestination:newTrip.destination,manual:{destination:!!newTrip.destination},origin:source.generalPreview.initial?.previousOrigin??''};
   return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source,setNewTrip)} initial={initial}
    onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
  }

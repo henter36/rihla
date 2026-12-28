@@ -2,6 +2,7 @@
 // this answer, not real-world places, bookings, or verified sources.
 import {validateTravelerAnswer} from './reference-traveler-answer-read.mjs';
 import {localInstant} from './research-transport.mjs';
+import {travelerAnswerCost} from './reference-traveler-answer-cost.mjs';
 const clean=v=>typeof v==='string'?v.normalize('NFKC').trim().toLowerCase():null;
 const same=(a,b)=>Boolean(clean(a)&&clean(a)===clean(b));
 const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
@@ -34,7 +35,7 @@ function lodgingLink(stays,day){
  return candidates.length===1?candidates[0].id:null;
 }
 function samePlace(a,b){
- return a!==null&&b!==null&&same(a.name,b.name)&&
+ return same(a?.name,b?.name)&&
   ['address','city','country'].every(key=>!a[key]||!b[key]||same(a[key],b[key]));
 }
 function adjacentEndpoint(legPlace,neighbor,anchor,anchorId){
@@ -42,8 +43,28 @@ function adjacentEndpoint(legPlace,neighbor,anchor,anchorId){
  if(!samePlace(legPlace,adjacent))return null;
  return neighbor?.place?neighbor.id:anchorId;
 }
-function dayEntries(day,unresolved){
- const entries=numbered(day.schedule,day.id+'-entry');
+// Replaying a removal never renumbers unrelated entries. Replacements
+// keep the slot ID and reference the original idea; only the view changes.
+function changedEntries(day,ideas,changes,unresolved){
+ const entries=[];
+ for(const entry of numbered(day.schedule,day.id+'-entry')){
+  const change=changes[entry.id];
+  if(change?.kind==='remove_activity'){
+   unresolved.push(finding('ACTIVITY_REMOVAL_CONNECTION_REVIEW',entry.id));
+   continue;
+  }
+  if(change?.kind==='replace_activity'){
+   const idea=ideas.find(option=>option.id===change.optionId);
+   if(!idea)throw new Error('TRAVELER_ANSWER_ACTIVITY_OVERLAY_INVALID');
+   const replacement={...idea,id:entry.id,replacementOptionId:idea.id,...change.timing};
+   unresolved.push(finding('ACTIVITY_REPLACEMENT_CONNECTION_REVIEW',entry.id));
+   unresolved.push(finding('ACTIVITY_REPLACEMENT_TIME_REVIEW',entry.id));
+   entries.push(replacement);
+  }else entries.push(entry);
+ }
+ return entries;
+}
+function dayEntries(day,entries,unresolved){
  return entries.map((entry,i)=>{
   if(entry.kind!=='transport')return entry;
   // Only adjacent, explicitly named endpoints. Never use a similarly
@@ -55,12 +76,14 @@ function dayEntries(day,unresolved){
   return {...entry,links:{fromId,toId}};
  });
 }
-function groupDays(answer,stops,stays,unresolved){
+function groupDays(answer,stops,stays,unresolved,changes){
  return numbered(answer.days,'day').map(day=>{
   const stopId=uniqueStop(stops,day.city,day.date),lodgingId=lodgingLink(stays,day);
   if(stopId===null)unresolved.push(finding('DAY_STOP_UNRESOLVED',day.id));
   if(day.overnightCity!==null&&lodgingId===null)unresolved.push(finding('DAY_LODGING_UNRESOLVED',day.id));
-  return {...day,stopId,lodgingId,schedule:dayEntries(day,unresolved),optionalIdeas:numbered(day.optionalIdeas,day.id+'-idea')};
+  const ideas=numbered(day.optionalIdeas,day.id+'-idea'),entries=changedEntries(day,ideas,changes,unresolved);
+  const used=new Set(entries.map(entry=>entry.replacementOptionId).filter(Boolean));
+  return {...day,stopId,lodgingId,schedule:dayEntries(day,entries,unresolved),optionalIdeas:ideas.filter(idea=>!used.has(idea.id))};
  });
 }
 function travelEndpoint(endpoint,external,stops,at,externalId){
@@ -68,21 +91,22 @@ function travelEndpoint(endpoint,external,stops,at,externalId){
  if(externalId!==null)return external!==null&&same(external.city,endpoint.city)?externalId:null;
  return uniqueStop(stops,endpoint.city,stampDate(at));
 }
-function projectTravel(segment,id,stops,externalFrom,externalTo,unresolved){
+function projectTravel(segment,id,stops,externalFrom,externalTo,unresolved,selections){
  if(segment===null)return null;
- const option=segment.recommended;
+ const recommended=segment.recommended===null?null:{...segment.recommended,id:id+'-recommended'};
+ const alternatives=numbered(segment.alternatives,id+'-alternative');
+ const option=selections[id]===undefined?recommended:[recommended,...alternatives].find(o=>o?.id===selections[id]);
  const fromId=travelEndpoint(segment.from,externalFrom,stops,option?.departure, id==='outbound'?'origin':null);
  const toId=travelEndpoint(segment.to,externalTo,stops,option?.arrival,id==='return'?'return-city':null);
  if(fromId===null||toId===null)unresolved.push(finding('TRAVEL_LINK_UNRESOLVED',id));
- return {...segment,id,fromId,toId,recommended:option===null?null:{...option,id:id+'-recommended'},
-  alternatives:numbered(segment.alternatives,id+'-alternative')};
+ return {...segment,id,fromId,toId,recommended,alternatives,selectedOptionId:option?.id??null,selectedOption:option??null};
 }
-function projectStays(answer,conflicts,unresolved){
+function projectStays(answer,conflicts,unresolved,selections){
  return numbered(answer.lodging,'stay').map(stay=>{
   const options=numbered(stay.options,stay.id+'-option'),selected=options.filter(o=>o.recommended);
   if(date(stay.checkIn)&&date(stay.checkOut)&&stay.checkOut<=stay.checkIn)conflicts.push(finding('LODGING_DATE_CONFLICT',stay.id));
-  if(selected.length>1)unresolved.push(finding('LODGING_CHOICE_AMBIGUOUS',stay.id));
-  return {...stay,options,selectedOptionId:selected.length===1?selected[0].id:null};
+  if(selected.length>1&&selections[stay.id]===undefined)unresolved.push(finding('LODGING_CHOICE_AMBIGUOUS',stay.id));
+  return {...stay,options,selectedOptionId:selections[stay.id]??(selected.length===1?selected[0].id:null)};
  });
 }
 function toInstant(day,value){
@@ -115,7 +139,7 @@ function scheduleReview(day,conflicts,unresolved){
 }
 function travelReview(segment,conflicts,unresolved){
  if(!segment)return;
- const option=segment.recommended;
+ const option=segment.selectedOption;
  const start=absolute(option?.departure),end=absolute(option?.arrival);
  if(start===null||end===null){unresolved.push(finding('TRAVEL_TIMING_UNRESOLVED',segment.id));return}
  if(end<start)conflicts.push(finding('TRAVEL_TIME_CONFLICT',segment.id));
@@ -127,7 +151,7 @@ function reviewTravelOrder(segments,conflicts,unresolved){
  for(const segment of segments){
   if(!segment)continue;
   travelReview(segment,conflicts,unresolved);
-  const start=absolute(segment.recommended?.departure),end=absolute(segment.recommended?.arrival);
+  const start=absolute(segment.selectedOption?.departure),end=absolute(segment.selectedOption?.arrival);
   if(start!==null&&last!==null&&start<last)conflicts.push(finding('TRAVEL_ORDER_CONFLICT',segment.id));
   if(end!==null)last=last===null?end:Math.max(last,end);
  }
@@ -187,8 +211,8 @@ function protectedTravelReview(segments,appointments,conflicts,unresolved){
   const span=appointmentWindow(appointment);
   if(span===null){unresolved.push(finding('APPOINTMENT_WINDOW_UNRESOLVED',appointment.id??null));continue}
   for(const segment of segments){
-   if(!segment?.recommended)continue;
-   const start=absolute(segment.recommended.departure),end=absolute(segment.recommended.arrival);
+   if(!segment?.selectedOption)continue;
+   const start=absolute(segment.selectedOption.departure),end=absolute(segment.selectedOption.arrival);
    const overlaps=start!==null&&end!==null&&end>=start&&start<span.end&&end>span.start;
    const departureInside=start!==null&&start>=span.start&&start<span.end;
    const arrivalInside=end!==null&&end>span.start&&end<span.end;
@@ -209,7 +233,7 @@ function coveredDates(days,segments,unresolved){
  }
  // Known main travel dates are not missing local itineraries.
  for(const segment of segments){
-  for(const value of [segment?.recommended?.departure,segment?.recommended?.arrival]){
+  for(const value of [segment?.selectedOption?.departure,segment?.selectedOption?.arrival]){
    const day=stampDate(value);
    if(day!==null)covered.add(day);
   }
@@ -232,7 +256,7 @@ function dayCoverage(answer,context,days,segments,unresolved){
  if(date(context.requestReferenceDate)&&first<context.requestReferenceDate)unresolved.push(finding('PERIOD_BEFORE_REQUEST','period'));
 }
 function departureReview(days,back,unresolved){
- const departure=absolute(back?.recommended?.departure),from=back?.from;
+ const departure=absolute(back?.selectedOption?.departure),from=back?.from;
  if(departure===null||!from?.zone)return;
  const local=localAt(departure,from.zone);
  if(local===null)return;
@@ -250,13 +274,72 @@ function periodReview(answer,context,conflicts){
   if(date(context[key])&&date(period[key])&&context[key]!==period[key])conflicts.push(finding('TRAVELER_DATE_CONFLICT',key));
  }
 }
-export function projectTravelerAnswer(answer,context={}){
+// Only a change to an existing option needs connection review. Exact
+// same-place transfer evidence permits a timing comparison; no invented
+// airport/check-in buffer or implicit schedule changes.
+function reviewOptionTiming(day,entry,option,segment,conflicts,unresolved){
+ const span=range(day,entry);
+ if(span?.basis!=='absolute')return;
+ const start=absolute(option.departure),end=absolute(option.arrival);
+ const overlaps=start!==null&&end!==null&&start<span.end&&end>span.start;
+ const beforeArrival=segment.id==='outbound'&&end!==null&&same(day.city,segment.to?.city)&&span.start<end;
+ const afterDeparture=segment.id==='return'&&start!==null&&same(day.city,segment.from?.city)&&span.end>start;
+ if(entry.kind!=='transport'){
+  if(overlaps||beforeArrival||afterDeparture){
+   if(entry.kind==='activity')conflicts.push(finding('SELECTED_TRAVEL_ACTIVITY_CONFLICT',entry.id));
+   // Meals/rest/other entries may be possible onboard. Keep them visible
+   // with an entry-specific warning, not a manufactured hard conflict.
+   else unresolved.push(finding('SELECTED_TRAVEL_ENTRY_REVIEW',entry.id));
+  }
+  return;
+ }
+ const recommended=segment.recommended;
+ const oldDeparture=absolute(recommended?.departure),oldArrival=absolute(recommended?.arrival);
+ const departDate=stampDate(recommended?.departure),arrivalDate=stampDate(recommended?.arrival);
+ if(day.date===departDate&&start!==null&&oldDeparture!==null&&span.end<=oldDeparture&&
+  samePlace(entry.to,recommended?.departurePlace)&&samePlace(entry.to,option.departurePlace)&&span.end>=start){
+  conflicts.push(finding('SELECTED_TRAVEL_TRANSFER_CONFLICT',segment.id));
+ }
+ if(day.date===arrivalDate&&end!==null&&oldArrival!==null&&span.start>=oldArrival&&
+  samePlace(entry.from,recommended?.arrivalPlace)&&samePlace(entry.from,option.arrivalPlace)&&span.start<end){
+  conflicts.push(finding('SELECTED_TRAVEL_TRANSFER_CONFLICT',segment.id));
+ }
+}
+function reviewSelectedWindow(segment,context,conflicts,unresolved){
+ const scenario=context.travelerScenario;
+ const option=segment.selectedOption;
+ const window=segment.id==='outbound'?scenario?.arrival:segment.id==='return'?scenario?.departure:null;
+ const at=absolute(segment.id==='outbound'?option.arrival:option.departure);
+ if(window&&(at===null||at<Date.parse(window.earliest)||at>Date.parse(window.latest))){
+  (at===null?unresolved:conflicts).push(finding('SELECTED_TRAVEL_WINDOW_REVIEW',segment.id));
+ }
+ if(segment.id==='return'&&scenario?.returnArrivalDate){
+  const arrival=absolute(option.arrival);
+  const arrived=arrival===null?null:scenario.returnArrivalZone?localAt(arrival,scenario.returnArrivalZone)?.date??null:stampDate(option.arrival);
+  if(arrived!==scenario.returnArrivalDate)(arrived===null?unresolved:conflicts).push(finding('SELECTED_TRAVEL_RETURN_DATE_REVIEW',segment.id));
+ }
+}
+function reviewSelectedOptions(days,segments,lodging,selections,context,conflicts,unresolved){
+ for(const segment of segments){
+  const option=segment?.selectedOption;
+  if(!option||selections[segment.id]===undefined)continue;
+  if(option.id!==segment.recommended?.id)unresolved.push(finding('SELECTED_TRAVEL_CONNECTION_REVIEW',segment.id));
+  reviewSelectedWindow(segment,context,conflicts,unresolved);
+  for(const day of days)for(const entry of day.schedule)reviewOptionTiming(day,entry,option,segment,conflicts,unresolved);
+ }
+ for(const stay of lodging){
+  if(selections[stay.id]!==undefined&&!stay.options.some(o=>o.id===stay.selectedOptionId&&o.recommended)){
+   unresolved.push(finding('SELECTED_LODGING_CONNECTION_REVIEW',stay.id));
+  }
+ }
+}
+export function projectTravelerAnswer(answer,context={},selections={},activityChanges={}){
  const original=structuredClone(validateTravelerAnswer(answer)),data=structuredClone(original),conflicts=[],unresolved=[];
- const stops=numbered(data.stops,'stop'),lodging=projectStays(data,conflicts,unresolved);
- const days=groupDays(data,stops,lodging,unresolved);
- const outbound=projectTravel(data.outbound,'outbound',stops,data.origin,null,unresolved);
- const intercity=data.intercity.map((s,i)=>projectTravel(s,'intercity-'+(i+1),stops,null,null,unresolved));
- const back=projectTravel(data.return,'return',stops,null,data.returnCity,unresolved);
+ const stops=numbered(data.stops,'stop'),lodging=projectStays(data,conflicts,unresolved,selections);
+ const days=groupDays(data,stops,lodging,unresolved,activityChanges);
+ const outbound=projectTravel(data.outbound,'outbound',stops,data.origin,null,unresolved,selections);
+ const intercity=data.intercity.map((s,i)=>projectTravel(s,'intercity-'+(i+1),stops,null,null,unresolved,selections));
+ const back=projectTravel(data.return,'return',stops,null,data.returnCity,unresolved,selections);
  for(const day of days)scheduleReview(day,conflicts,unresolved);
  const segments=[outbound,...intercity,back],appointments=context.ownedAppointments??[];
  reviewTravelOrder(segments,conflicts,unresolved);
@@ -265,5 +348,7 @@ export function projectTravelerAnswer(answer,context={}){
  dayCoverage(original,context,days,segments,unresolved);
  departureReview(days,back,unresolved);
  periodReview(original,context,conflicts);
- return {original,view:{...data,stops,lodging,days,outbound,intercity,return:back},review:{conflicts,unresolved}};
+ reviewSelectedOptions(days,segments,lodging,selections,context,conflicts,unresolved);
+ const view={...data,stops,lodging,days,outbound,intercity,return:back};
+ return {original,view:{...view,costSummary:travelerAnswerCost(view,context)},review:{conflicts,unresolved},selections:{...selections},activityChanges:structuredClone(activityChanges)};
 }
