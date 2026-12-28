@@ -13,6 +13,21 @@ const label=x=>typeof x==='string'&&x.trim().length>0;
 const norm=x=>x.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
 const same=(a,b)=>label(a)&&label(b)&&norm(a)===norm(b);
 
+function locationKey(value){
+ return label(value)?norm(value).replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').trim():'';
+}
+function protectedLocationMatcher(snapshot){
+ const places=(snapshot?.context?.ownedAppointments??[]).map(a=>locationKey(a?.place)).filter(Boolean);
+ return value=>{
+  const key=locationKey(value);
+  if(!key)return false;
+  const phrase=` ${key} `;
+  // Compare entire word sequences, not substrings (e.g. Place vs Placebo).
+  // A shared address is conservative: do not learn it from this private trip.
+  return places.some(place=>` ${place} `.includes(phrase)||phrase.includes(` ${place} `));
+ };
+}
+
 function placeCandidate(place,city,country){
  if(!label(place?.name)||!label(city)||place.identity?.basis!=='source_reported')return null;
  const urls=new Set(place.identity.citations.map(c=>c.url));
@@ -133,12 +148,11 @@ export function ingestTravelerAnswerPublicPlaces({snapshot,raw,publicPlaceObserv
   // The native contract represents an owned appointment as an ordinary
   // activity. Its venue must not seed the shared index, even if a public
   // source verifies it or the model uses a different activity title.
-  const protectedPlaces=new Set((snapshot?.context?.ownedAppointments??[]).map(a=>a?.place).filter(name=>label(name)).map(name=>norm(name)));
-  const privateName=name=>label(name)&&protectedPlaces.has(norm(name));
-  candidates=nativeCandidates(readTravelerAnswer(snapshot,raw)).filter(candidate=>!privateName(candidate.name));
+  const privateLocation=protectedLocationMatcher(snapshot);
+  candidates=nativeCandidates(readTravelerAnswer(snapshot,raw)).filter(candidate=>!privateLocation(candidate.name)&&!privateLocation(candidate.address));
   const prepared=Array.isArray(publicPlaceObservations)?publicPlaceObservations:[];
   const observations=[...prepared,...readPublicVenueObservations(publicSourcePages)]
-   .filter(row=>publicEvidence(row)&&![row.name,...row.aliases].some(name=>privateName(name)));
+   .filter(row=>publicEvidence(row)&&![row.name,row.address,...row.aliases].some(value=>privateLocation(value)));
   venues=eligibleVenues(candidates,observations);
  }catch{return {...empty}}
  return writeVenues(libraryIndex,candidates,venues);
