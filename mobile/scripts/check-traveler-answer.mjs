@@ -260,7 +260,8 @@ async function exercise(browser,loss,viewport){
   assert.doesNotMatch(content,/https?:|Private evidence|\b(?:walk|flight)\b|\d{4}-\d{2}-\d{2}T/i);
   assert.equal(await page.getByTestId('visit-no-photo').count(),0);
  }
- try{
+ const optionButtons=()=>page.getByRole('button',{name:/راجع اختيار/});
+ async function checkDraft(){
   await launch();
   await page.getByTestId('traveler-program').waitFor();
   const ms=Math.round(performance.now()-submittedAt);
@@ -282,8 +283,10 @@ async function exercise(browser,loss,viewport){
    await card.scrollIntoViewIfNeeded();
    console.log('PHONE_'+viewport.width+' '+(await page.screenshot({type:'jpeg',quality:70})).toString('base64'));
   }
-  const optionButtons=()=>page.getByRole('button',{name:/راجع اختيار/});
   assert.equal(await optionButtons().count(),0);
+  return {ms,throughSubmit};
+ }
+ async function saveAndOpen(){
   await click('احفظ في رحلاتي');
   await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
   await check();
@@ -296,6 +299,8 @@ async function exercise(browser,loss,viewport){
   await launch();await click('افتح البرنامج');await check();
   assert.equal(await button('احفظ في رحلاتي').count(),0);
   assert.equal(await page.getByRole('button',{name:/غيّر وقت Fixed museum/}).count(),0);
+ }
+ async function editSaved(){
   const changed=official?/11:30. — .12:30/:/12:45. — .13:15/;
   await click(official?'غيّر وقت زيارة مرنة تجريبية إلى 11:30':'غيّر وقت Park visit إلى 12:45');
   await page.getByText(changed).first().waitFor();
@@ -324,6 +329,9 @@ async function exercise(browser,loss,viewport){
    if(activities)await activityFlow();
    else if(process.argv.includes('--prior-server'))assert.equal(await button('تعديل Park visit').count(),0);
   }
+  return changed;
+ }
+ async function checkReopened(changed){
   const expected=exerciseOptions?['edit','option']:['edit'];
   if(activities)expected.push('replace_activity','remove_activity');
   assert.deepEqual(web.dropped(),loss?expected:[]);
@@ -352,6 +360,8 @@ async function exercise(browser,loss,viewport){
    await button('راجع اختيار Hotel A').waitFor();
    await button('راجع اختيار Carrier C').waitFor();
   }
+ }
+ function checkWrites(){
   fixture.verify(requestId);
   const actions=writes.filter(p=>p!=='/general/sessions');
   assert.deepEqual(actions.splice(0,3),['/general/preview','/general/finalize','/general/run']);
@@ -364,6 +374,13 @@ async function exercise(browser,loss,viewport){
   assert.equal(actions.length,2);
   assert.equal(actions[0],'/itineraries/'+requestId+'/approve');
   assert.match(actions[1],/^\/trips\/[a-f0-9-]+\/reference-visit-edit\/approve$/);
+ }
+ try{
+  const {ms,throughSubmit}=await checkDraft();
+  await saveAndOpen();
+  const changed=await editSaved();
+  await checkReopened(changed);
+  checkWrites();
   console.log({official,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:2+edits,edits,syntheticCalls:1,paidCalls:0,unchanged:true});
  }catch(error){
   console.error(await page?.locator('body').innerText().then(t=>t.slice(0,350)).catch(()=>''));throw error;
