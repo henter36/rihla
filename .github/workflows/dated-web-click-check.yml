@@ -1,0 +1,124 @@
+name: City and library context in Chrome
+on:
+  push:
+    branches: ['ui/603-city-in-prose-chrome']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: cb4895061ec12c6d47b6f13118233da5f2b668fc
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: aa451ba2132b85aa637b242d4d88282bafb2bb0e
+          persist-credentials: false
+          path: context-proof
+          sparse-checkout: |
+            server
+            tests
+      - name: Overlay only the six context changes for integration
+        run: |
+          for file in server/model-library-task-context.mjs server/reference-general-operator-access.mjs server/reference-traveler-answer-archive.mjs server/reference-traveler-answer-definition.mjs server/reference-traveler-answer-snapshot.mjs tests/reference-traveler-library-context.test.mjs; do cp "context-proof/$file" "$file"; done
+          mv context-proof "$RUNNER_TEMP/context-proof"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Verify synthetic recordings without provider
+        run: |
+          set -eu
+          npm --prefix core ci --no-audit --no-fund
+          npm run build
+          node --test tests/reference-traveler-library-context.test.mjs tests/ui-request-choices.test.mjs tests/ui-answer-activities.test.mjs tests/ui-private-answer-cards.test.mjs tests/reference-native-answer-diagnostics.test.mjs tests/research-general-traveler-answer-replay.test.mjs
+          npm --prefix mobile ci --no-audit --no-fund
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.56.1
+
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
+          cd ..
+          export CHROME_BIN="$(which google-chrome)"
+          google-chrome --version
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('mobile/scripts/check-traveler-answer.mjs')
+          s=p.read_text()
+          source=Path('tests/reference-traveler-library-context.test.mjs').read_text()
+          helpers=source[source.index('const policy='):source.index('function baseline')].replace('2027-12-31','2035-12-31')
+          s=s.replace("function operator(directory){","""import {openFixturePublicIndex} from '../../server/public-index.mjs';
+          let libraryIndex;
+          function operator(directory){
+           const libraryTime=Date.now();
+          """+helpers.replace('new Date(now)','new Date(libraryTime)')+"""
+           libraryIndex=openFixturePublicIndex(join(directory,'public-proof.sqlite'),policy,{clock:()=>libraryTime});
+           libraryIndex.importBatch({version:1,venues:[venue('Madrid Museum','museum','public','مدريد'),venue('Restricted','secret','restricted','مدريد'),venue('Rome Gallery','gallery','public','روما')],sessions:[]});
+          """).replace("travelerAnswer:true,grant,","travelerAnswer:true,libraryIndex,grant,").replace("{dropStages:loss?", "{libraryIndex,dropStages:loss?").replace("access?.close();","access?.close();libraryIndex.close();")
+          s=s.replace("function operator(directory){","let which,bodyInput;\nfunction operator(directory){").replace("assert.equal(++calls,1);","assert.equal(++calls,1);bodyInput=JSON.parse(body.input);")
+          s=s[:s.index('  const {ms,throughSubmit}=await checkDraft();')]+"""  bodyInput=null;
+            await launch();
+            await page.getByTestId('traveler-program').waitFor();
+            assert.equal(inputs.length,1);
+            const input=inputs[0];
+            assert.equal(input.travelerScenario.preferences,phrase());
+            const destination=({1:'باريس',2:'القاهرة',5:'مدريد',6:'باريس',13:'إسطنبول',14:'مدريد',15:'القاهرة',17:'مدريد',19:'روما'})[which];
+            const origin=[1,2,6].includes(which)?'جدة':undefined;
+            assert.equal(input.destination,destination);
+            assert.equal(input.origin,origin);
+            assert.equal(input.travelers,undefined);
+            assert.equal(writes.filter(x=>x==='/general/run').length,1);
+            assert.equal(bodyInput.travelerScenario.preferences,phrase());
+            assert.equal(bodyInput.origin,origin??null);
+            assert.equal(bodyInput.destination,destination??null);
+            const observations=bodyInput.libraryKnowledge?.observations??[];
+            assert.deepEqual(observations.map(x=>x.name),({'مدريد':['Madrid Museum'],'روما':['Rome Gallery']})[destination]??[]);
+            assert.equal(input.libraryKnowledge,undefined);
+            assert.equal(input.startDate,undefined);
+            assert.equal(input.endDate,undefined);
+            if(which===16||which===17)assert.equal(input.durationDays,7);
+            console.log('CITY_PROOF '+JSON.stringify({which,viewport,clicks,ms:Math.round(performance.now()-submittedAt),origin,destination,hints:observations.length,exact:true,synthetic:1,paid:0}));
+          """+s[s.index(' }catch(error){',s.index('  const {ms,throughSubmit}=await checkDraft();')):]
+          s=s[:s.index(" await click('مدريد');")]+""" await click('أكتب');
+           const field='رغباتك وقيود الرحلة';
+           await fill(field,[5,6].includes(which)?'من جدة إلى باريس':phrase());
+           if(which<3||[5,6].includes(which))await page.getByRole('button',{name:/الوجهة.*بانتظار التأكيد/}).waitFor();
+           else assert.equal(await page.getByText('تأكيد المسار').count(),0);
+           if([1,2,6].includes(which)){await click('تأكيد المسار');await page.getByText('تأكيد المسار').waitFor({state:'detached'})}
+           if(which===5){
+            await click(page.getByRole('button',{name:/الوجهة.*بانتظار التأكيد/}));
+            await click('مدريد');
+            await page.getByRole('button',{name:/الوجهة.*مدريد/}).waitFor();
+           }
+           if([5,6].includes(which))await fill(field,phrase());
+           if(which>=7&&which<=11)assert.equal(await page.getByRole('button',{name:/الوجهة.*غير محدد/}).count(),1);
+           if(which>=12&&which<20){
+            await page.getByRole('button',{name:/الوجهة.*بانتظار التأكيد/}).waitFor();
+            if(which===14){
+             await click(page.getByRole('button',{name:/الوجهة.*بانتظار التأكيد/}));
+             await click('مدريد');
+            }else if(![12,16,18].includes(which))await click('تأكيد الوجهة');
+           }
+           if(![12,16,18].includes(which))assert.equal(await page.getByText('تأكيد الوجهة').count(),0);
+           if(which!==0)assert.equal(await page.getByText('تأكيد المسار').count(),0);
+           assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+           const start=performance.now();
+           await click('اقترح البرنامج');
+           return start;
+          }
+          function phrase(){
+           return ['أرغب رحلة عائلية مع ابنتي'+String.fromCharCode(10)+'من جدة إلى باريس','من جدة إلى باريس','من جدة إلى القاهرة','من جدة إلى زيلامسي','لا أريد السفر من جدة إلى دبي','من جدة إلى لندن','من لندن إلى مدريد','ساكن في الرياض وأبغى جورجيا','نغادر الرياض إلى باكو','من مدينة جدة إلى باكو','من مطار جدة إلى تبليسي','لا أريد باريس، أبغى مكان هادئ','أسافر اسطنبول أسبوعين مع زوجتي وطفلين أعمارهم 4 و7','أسافر اسطنبول أسبوعين مع زوجتي وطفلين أعمارهم 4 و7','أبغى باريس','نسافر إلى القاهرة بدون أطفال','أسبوع في مدريد','أسبوع في مدريد','من 4 إلى 8 مايو في روما','من ٤ إلى ٨ مايو في روما','أنا ساكنة في جدة','أعيش في مدريد','مقيم في دبي','سكني في روما','لا أرغب في لندن'][which];
+          }
+          """+s[s.index("async function checkClock"):]
+          s=s.replace("for(const loss of [false,true])await exercise(browser,loss,viewport)","for(which=0;which<25;which++)await exercise(browser,false,viewport)")
+          p.with_name('family-proof.mjs').write_text(s)
+          PY
+          node mobile/scripts/family-proof.mjs "$RUNNER_TEMP/out"
+          node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --activities
