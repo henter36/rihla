@@ -1,3 +1,4 @@
+import {optionEdit} from './traveler-answer-session.mjs';
 // Authenticated loopback only. The launcher supplies the owner session.
 import {createServer} from 'node:http';
 import {randomUUID,randomBytes} from 'node:crypto';
@@ -32,6 +33,8 @@ function travelerApi(host){
   throw denied(404);
  }
  async function post(path,body){
+  if(path==='/general/trips/edit-preview')return optionEdit(host,trips.model,false,body);
+  if(path==='/general/trips/edit-approve')return optionEdit(host,trips.model,true,body);
   const promotion=/^\/trips\/([a-f0-9-]+)\/approve-draft$/.exec(path);
   if(promotion)return trips.promote(promotion[1],body);
   if(path==='/itineraries/'+host.id+'/approve')return trips.save(body);
@@ -62,6 +65,7 @@ function lossStage(path){
  if(path==='/general/finalize')return 'finalize';
  if(path==='/general/run')return 'run';
  if(path.endsWith('/reference-visit-edit/approve'))return 'edit';
+ if(path==='/general/trips/edit-approve')return 'option';
  if(path.startsWith('/itineraries/')&&path.endsWith('/approve'))return 'save';
  return null;
 }

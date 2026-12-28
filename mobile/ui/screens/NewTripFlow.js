@@ -42,7 +42,7 @@ function Chips({options,values,onToggle,label}){
 function Field({label,value,onChange,placeholder,hint,multiline=false}){
  return <View style={s.gap}>
   <Txt weight="semibold">{label}</Txt>
-  <TextInput accessibilityLabel={label} placeholder={placeholder} value={value} onChangeText={onChange} multiline={multiline} style={[s.input,multiline&&{minHeight:96,textAlignVertical:"top"}]}/>
+  <TextInput accessibilityLabel={label} placeholder={placeholder} placeholderTextColor="#657069" value={value} onChangeText={onChange} multiline={multiline} style={[s.input,multiline&&{minHeight:96,textAlignVertical:"top"}]}/>
   {hint&&<Txt style={s.caption}>{hint}</Txt>}
  </View>;
 }
@@ -588,7 +588,10 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  };
  const back={basics:locked?null:onCancel,draft:null,plan:null,outcome:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
 
- return <ScrollView contentContainerStyle={[s.body,previewOnly&&s.general]} keyboardShouldPersistTaps="handled">
+ const previewControl=previewOnly&&(<PreviewAction form={form} session={api.generalPreview} locked={locked} onLock={setLocked}
+    onDraft={d=>{const id=api.generalPreview.requestId;setAttempt(id);showDraft(d,id)}}/>);
+ return <View style={{flex:1}}>
+ <ScrollView contentContainerStyle={[s.body,previewOnly&&s.general]} keyboardShouldPersistTaps="handled">
   {!(form.choices&&step==='basics')&&<FlowHeading readOnly={api.calibrationReadOnly} back={back} step={step} dv={dv} reference={reference} destination={form.destination} recoveringPilot={recoveringPilot} operatorPilot={api.operatorPilot}/>}
   {step!=='plan'&&error!==''&&<Banner tone="danger" text={error}/>}
 
@@ -607,8 +610,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   </Card>}
   {step==='basics'&&!recoveringPilot&&<>{api.operatorPilot&&<Banner tone="info" text={api.calibrationLabel??PILOT_CASE}/>}{!locked&&<Basics form={form} item={api.travelerCase} onChange={setFields}/>}
    {formError&&form.destination.trim()!==''&&<Txt style={s.caption}>{formError}</Txt>}
-   {previewOnly?<PreviewAction form={form} session={api.generalPreview} locked={locked} onLock={setLocked}
-    onDraft={d=>{const id=api.generalPreview.requestId;setAttempt(id);showDraft(d,id)}}/>:<>
+   {previewOnly?(!form.choices&&previewControl):<>
    {api.chargeNotice&&<Banner tone="info" text={api.chargeNotice}/>}
    <Button title="اقترح البرنامج" disabled={busy||!!formError} onPress={generate}/>
    <Txt style={s.caption}>{nt.SEND_NOTE}</Txt>
@@ -710,7 +712,9 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
     </Pressable>
     <Button title={busy?'جارٍ الحفظ…':'احفظ الرحلة'} disabled={busy||!accepted} onPress={approve}/>
    </>}</>}
- </ScrollView>;
+ </ScrollView>
+ {form.choices&&step==='basics'&&!recoveringPilot&&<View style={[s.general,{padding:10}]}>{previewControl}</View>}
+ </View>;
 }
 
 const s=StyleSheet.create({

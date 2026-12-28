@@ -8,6 +8,7 @@ import {recoverTravelerAnswer} from './reference-traveler-answer-archive.mjs';
 import {isTravelerAnswerTrip,readTravelerAnswerTripRecord} from './reference-traveler-trip-record.mjs';
 import {deriveTravelerAnswerEdit,travelerAnswerEditChoices} from './reference-traveler-trip-edit.mjs';
 import {isOptionEdit,travelerAnswerEditCommand} from './reference-traveler-option-edit.mjs';
+import {isActivityEdit,travelerActivityChoices} from './reference-traveler-activity-edit.mjs';
 import {fail,jsonHash,matchesBinding,uuid} from './reference-general-rehearsal-record.mjs';
 
 const conflict=()=>fail('GENERAL_TRIP_CONFLICT');
@@ -34,7 +35,13 @@ function previewDigest(owner,trip,prior,command){
  return jsonHash({owner,tripId:trip.id,receiptId:trip.receiptId,requestFingerprint:trip.requestFingerprint,
   archiveSha256:trip.archiveSha256,prior,command});
 }
+function activityDetails(input){
+ const detail={kind:input.kind,activityId:input.activityId};
+ if(input.kind==='replace_activity')detail.optionId=input.optionId;
+ return detail;
+}
 function editCommand(trip,edit){
+ if(isActivityEdit(edit))return {tripId:trip.id,baseRevision:edit.baseRevision,...activityDetails(edit)};
  if(isOptionEdit(edit))return {tripId:trip.id,baseRevision:edit.baseRevision,kind:edit.kind,targetId:edit.targetId,optionId:edit.optionId};
  return {tripId:trip.id,baseRevision:edit.baseRevision,activityId:edit.activityId,proposedStart:edit.proposedStart};
 }
@@ -50,9 +57,16 @@ function replay(owner,record,root,context){
  return projected;
 }
 function editSaved(input,revision){
+ if(isActivityEdit(input))return {status:'activity_edit_saved',trip:{id:input.tripId,revision},...activityDetails(input),bookingExecuted:false};
  const details=isOptionEdit(input)?{kind:input.kind,targetId:input.targetId,optionId:input.optionId}:
   {activityId:input.activityId,proposedStart:input.proposedStart};
  return {status:isOptionEdit(input)?'option_edit_saved':'visit_edit_saved',trip:{id:input.tripId,revision},...details,bookingExecuted:false};
+}
+function editImpact(input,result){
+ const review=result.changed.review,costSummary=result.changed.view.costSummary;
+ if(isActivityEdit(input))return {status:'activity_edit_preview',previousEntry:result.previousEntry,replacementEntry:result.replacementEntry,review,costSummary};
+ if(isOptionEdit(input))return {status:'option_edit_preview',previousOptionId:result.previousOptionId,review,costSummary};
+ return {status:'visit_edit_preview',previousStart:result.previousStart};
 }
 function saved(trip){
  return {status:'saved',trip:{id:trip.id,revision:trip.revision},bookingExecuted:false};
@@ -76,7 +90,7 @@ export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope
  function view(id){
   const {record,context,projected}=read(id),{edits,...trip}=record.trip;
   return {...trip,status:'projected',view:projected.view,review:projected.review,
-   choices:travelerAnswerEditChoices(projected,context),canSaveDraft:true,canApprove:false};
+   choices:travelerAnswerEditChoices(projected,context),activityChoices:travelerActivityChoices(projected,context),canSaveDraft:true,canApprove:false};
  }
  function save(requestId,binding,intent='draft'){
   // Projection is not an approval validator. Preserve a draft even when
@@ -105,9 +119,7 @@ export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope
   const edit={...input,previewFingerprint};
   delete edit.tripId;
   const candidate=readTravelerAnswerTripRecord({...record,trip:{...trip,revision:trip.revision+1,edits:[...trip.edits,edit]}});
-  const impact=isOptionEdit(input)?{previousOptionId:result.previousOptionId,review:result.changed.review,costSummary:result.changed.view.costSummary}:
-   {previousStart:result.previousStart};
-  return {candidate,preview:{status:isOptionEdit(input)?'option_edit_preview':'visit_edit_preview',...input,...impact,previewFingerprint,bookingExecuted:false}};
+  return {candidate,preview:{...editImpact(input,result),...input,previewFingerprint,bookingExecuted:false}};
  }
  function previewEdit(command){return atomic(db,()=>derive(command,read(command?.tripId)).preview)}
  function approveEdit(command,previewFingerprint){

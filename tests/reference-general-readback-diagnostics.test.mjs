@@ -103,6 +103,9 @@ test('private replay of an archived response returns draft and checkout evidence
  const files=()=>new Map(readdirSync(directory).sort((a,b)=>a.localeCompare(b)).filter(name=>!name.endsWith('-shm')&&!name.endsWith('-wal')).map(name=>[name,readFileSync(join(directory,name))]));
  const before=files(),result=readGeneralOperatorStore(directory,owner,{testOnly:true,requestIds:[requestId]});
  assert.equal(result.networkRequests,0);assert.equal(result.claims.length,1);
+ assert.equal(result.claims[0].publishedStandardEstimate.status,'synthetic_not_billed');
+ assert.equal(result.claims[0].publishedStandardEstimate.estimatedUsd,null);
+ assert.equal(result.claims[0].estimatedReportedUsd,0.0005);
  assert.equal(result.claims[0].review.canSaveDraft,true);assert.equal(result.claims[0].review.canApprove,false);
  assert.equal(result.claims[0].review.editSample.dayNumber,3);assert.equal(result.claims[0].review.checkoutBindings[0].acceptedByReview,true);
  assert.deepEqual(files(),before);assert.equal(attempts,1);

@@ -188,7 +188,7 @@ test('cost comparison is dated, selected, currency-separated and never assumes a
  const answer=sample(),unitPrice=(amount,currency,unit,observedAt='2026-12-25')=>({...price,amount,currency,unit,observedAt});
  answer.outbound.recommended.price=unitPrice(120,'EUR','per person');
  answer.outbound.alternatives[0].price=unitPrice(90,'EUR','per person');
- answer.return.recommended.price=unitPrice(400,'SAR','total');
+ answer.return.recommended.price=unitPrice(400,'SAR','total per direction');
  answer.days[0].schedule[1].price=unitPrice(20,'EUR','per adult');
  answer.days[0].schedule[3].price=unitPrice(4,'EUR','per person');
  const travelers={adults:2,children:0};
@@ -231,4 +231,83 @@ test('explicitly returning to the original recommendation still reviews current 
  assert.ok(p.review.conflicts.some(o=>o.code==='SELECTED_TRAVEL_ACTIVITY_CONFLICT'&&o.id==='day-1-entry-2'));
  assert.equal(p.view.return.selectedOption.id,'return-recommended');
  assert.deepEqual(p.original,answer);
+});
+
+// Structural edits use stable slot IDs and retain the model's alternative
+// timing and provenance, including unknowns, rather than inventing a schedule.
+import {deriveTravelerAnswerEdit} from '../server/reference-traveler-trip-edit.mjs';
+function editableAnswer(){
+ const answer=sample(),day=answer.days[0];
+ day.schedule.push(entry('activity','Flexible park','14:00','15:00',{place:place('Park'),durationMinutes:60}));
+ day.optionalIdeas.push(entry('activity','Different gallery','14:00','15:00',{place:place('Gallery'),durationMinutes:60,evidence}));
+ return answer;
+}
+test('structural replacement keeps model evidence, unknown time and stable original slot; removal restores the unused idea',()=>{
+ const answer=editableAnswer(),before=JSON.stringify(answer),p=projectTravelerAnswer(answer,context);
+ const chosen=deriveTravelerAnswerEdit(p,context,{kind:'replace_activity',activityId:'day-1-entry-5',optionId:'day-1-idea-1'});
+ assert.equal(chosen.replacementEntry.start,null);
+ assert.equal(chosen.replacementEntry.end,null);
+ assert.equal(chosen.replacementEntry.replacementOptionId,'day-1-idea-1');
+ assert.equal(chosen.changed.view.days[0].optionalIdeas.some(x=>x.id==='day-1-idea-1'),false);
+ assert.ok(chosen.changed.review.unresolved.some(f=>f.code==='ACTIVITY_REPLACEMENT_TIME_REVIEW'));
+ assert.deepEqual(chosen.changed.view.days[0].schedule.slice(0,4),p.view.days[0].schedule.slice(0,4));
+ const removed=deriveTravelerAnswerEdit(chosen.changed,context,{kind:'remove_activity',activityId:'day-1-entry-5'});
+ assert.equal(removed.replacementEntry,null);
+ assert.ok(removed.changed.view.days[0].optionalIdeas.some(x=>x.id==='day-1-idea-1'));
+ assert.equal(JSON.stringify(removed.changed.original),before);
+ assert.equal(JSON.stringify(answer),before);
+});
+test('structural edits reject fixed appointment, wrong day, real overlap, and known time during an unscheduled owned appointment',()=>{
+ const answer=editableAnswer(),day=answer.days[0];
+ day.optionalIdeas.push(entry('activity','Overlap','10:30',null,{place:place('Gallery')}));
+ day.optionalIdeas.push(entry('activity','Wrong date','2027-05-06T14:00+02:00','2027-05-06T15:00+02:00',{place:place('Gallery')}));
+ day.optionalIdeas.push(entry('activity','Partial during owned event','16:30',null,{place:place('Gallery')}));
+ const ctx={...context,ownedAppointments:[...context.ownedAppointments,{id:'later',title:'Owned later',place:'Different',date:day.date,zone:day.zone,start:960,durationMinutes:60}]};
+ const p=projectTravelerAnswer(answer,ctx),edit={kind:'replace_activity',activityId:'day-1-entry-5'};
+ assert.throws(()=>deriveTravelerAnswerEdit(p,ctx,{kind:'remove_activity',activityId:'day-1-entry-2'}),/REFERENCE_EDIT_PROTECTED/);
+ assert.throws(()=>deriveTravelerAnswerEdit(p,ctx,{...edit,optionId:'day-2-idea-1'}),/REFERENCE_EDIT_INVALID/);
+ for(const optionId of ['day-1-idea-3','day-1-idea-4','day-1-idea-5']){
+  assert.throws(()=>deriveTravelerAnswerEdit(p,ctx,{...edit,optionId}),/REFERENCE_EDIT_WINDOW_CONFLICT/);
+ }
+ const changed=deriveTravelerAnswerEdit(p,ctx,{...edit,optionId:'day-1-idea-2'});
+ assert.deepEqual(changed.replacementEntry.evidence,evidence);
+ assert.equal(changed.replacementEntry.start,'14:00');
+ assert.equal(changed.replacementEntry.end,'15:00');
+});
+
+test('structural edit preserves protected identity with an unknown day and rejects replacement beyond a known return departure',()=>{
+ const answer=editableAnswer(),day=answer.days[0];
+ day.date=null;
+ const unknown=projectTravelerAnswer(answer,context);
+ assert.throws(()=>deriveTravelerAnswerEdit(unknown,context,{kind:'remove_activity',activityId:'day-1-entry-2'}),/REFERENCE_EDIT_PROTECTED/);
+ day.date='2027-05-08';
+ answer.days[0].optionalIdeas[1].start='17:00';
+ answer.days[0].optionalIdeas[1].end='18:00';
+ const p=projectTravelerAnswer(answer,context);
+ assert.throws(()=>deriveTravelerAnswerEdit(p,context,{kind:'replace_activity',activityId:'day-1-entry-5',optionId:'day-1-idea-2'}),/REFERENCE_EDIT_WINDOW_CONFLICT/);
+});
+
+test('ambiguous multi-segment totals remain dated references rather than being double-counted',()=>{
+ const answer=sample(),fare={...price,amount:200,unit:'total'};
+ answer.outbound.recommended.price=fare;
+ answer.return.recommended.price={...fare,unit:'per booking'};
+ const p=projectTravelerAnswer(answer,{...context,travelers:{adults:2,children:0}});
+ assert.deepEqual(p.view.costSummary.totals,[]);
+ assert.deepEqual(p.view.costSummary.selected.filter(o=>o.reason==='TRAVEL_PRICE_SCOPE_UNKNOWN').map(o=>[o.id,o.amount,o.basis]),
+  [['outbound-recommended',200,'travel_scope_reference'],['return-recommended',200,'travel_scope_reference']]);
+ answer.return.recommended.price.unit='total per direction';
+ const explicit=projectTravelerAnswer(answer,context);
+ assert.deepEqual(explicit.view.costSummary.totals,[{currency:'EUR',amount:200}]);
+ assert.equal(explicit.original.outbound.recommended.price.amount,200);
+});
+test('meal during an explicitly chosen flight receives an entry warning without inventing a conflict',()=>{
+ const answer=sample(),day=answer.days[0];
+ day.date='2027-05-08';
+ day.schedule=[entry('meal','Breakfast','08:00','08:30'),entry('rest','Rest','09:00','09:30')];
+ answer.return.alternatives[0]=option('Early carrier','2027-05-08T07:50+02:00','2027-05-08T10:00+03:00');
+ const p=projectTravelerAnswer(answer,{...context,ownedAppointments:[]},{return:'return-alternative-1'});
+ assert.ok(p.review.unresolved.some(f=>f.code==='SELECTED_TRAVEL_ENTRY_REVIEW'&&f.id==='day-1-entry-1'));
+ assert.ok(p.review.unresolved.some(f=>f.code==='SELECTED_TRAVEL_ENTRY_REVIEW'&&f.id==='day-1-entry-2'));
+ assert.deepEqual(p.review.conflicts,[]);
+ assert.deepEqual(p.original.days[0].schedule,day.schedule);
 });
