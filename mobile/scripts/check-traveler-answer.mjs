@@ -16,7 +16,7 @@ const official=process.argv.includes('--test-answer');
 const supportsOptions=!process.argv.includes('--legacy-server');
 const exerciseOptions=supportsOptions&&!official;
 const activities=exerciseOptions&&process.argv.includes('--activities');
-const edits=(exerciseOptions?3:1)+(activities?2:0);
+const edits=(exerciseOptions?3:1)+(activities?3:0);
 const wishes=activities?'أسبوع في مدريد من 4 إلى 8 مايو':'رحلة عائلية هادئة مع متاحف';
 const evidence=[{claim:'Private evidence claim',basis:'published',url:'https://example.test/price',excerpt:'Private evidence excerpt',observedAt:'2026-12-25'}];
 const origin={city:'الرياض',country:'السعودية',zone:'Asia/Riyadh'};
@@ -47,7 +47,7 @@ function sample(){
  const optionalIdeas=[entry('Unconfirmed event',null,null,park)];
  if(activities){
   schedule.push(entry('Gallery','14:00','14:30',park),entry('River','15:00','15:30',park));
-  optionalIdeas.push(entry('Clash','10:15','10:45',museum));
+  optionalIdeas.push(entry('Unconfirmed event II',null,null,park),entry('Clash','10:15','10:45',museum));
  }
  const startDate='2027-05-04',endDate='2027-05-08';
  return {overview:'رحلة عائلية إلى مدريد',question:null,origin,returnCity:origin,period:{startDate,endDate,reason:null},
@@ -219,7 +219,16 @@ async function exercise(browser,loss,viewport){
   assert.equal(await page.getByText(/راجع توقيت النشاط البديل.*Gallery/).count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await click('اعتمد الاستبدال');
-  await button('تعديل Unconfirmed event').waitFor();
+  await click('تعديل Unconfirmed event');
+  await click('استبدل Unconfirmed event');
+  await click('عاين Unconfirmed event II');
+  await review.waitFor();
+  const warnings=await review.innerText();
+  assert.match(warnings,/راجع توقيت النشاط البديل.*Unconfirmed event II/);
+  assert.match(warnings,/راجع التنقل من وإلى النشاط البديل.*Unconfirmed event II/);
+  assert.doesNotMatch(warnings,/التوقيت غير محسوم|لم يرد برنامج لهذه الفترة/);
+  await click('اعتمد الاستبدال');
+  await button('تعديل Unconfirmed event II').waitFor();
   await click('تعديل River');
   await click('احذف River');
   await click('تأكيد حذف الزيارة');
@@ -326,12 +335,12 @@ async function exercise(browser,loss,viewport){
    const [trip]=access.forOwner(owner).trips.list();
    if(activities){
     const [day]=trip.view.days;
-    assert.deepEqual(day.schedule.map(e=>e.title),['إلى المتحف','Fixed museum','Rest','To park','Park visit','Unconfirmed event']);
+    assert.deepEqual(day.schedule.map(e=>e.title),['إلى المتحف','Fixed museum','Rest','To park','Park visit','Unconfirmed event II']);
     assert.equal(day.schedule.at(-1).start,null);
     assert.equal(day.schedule.at(-1).end,null);
     assert.deepEqual(day.optionalIdeas.map(e=>e.title),['Clash']);
     assert.equal(day.schedule[3].start,'11:30');
-    await button('تعديل Unconfirmed event').waitFor();
+    await button('تعديل Unconfirmed event II').waitFor();
     assert.equal(await button('تعديل River').count(),0);
    }
    assert.equal(trip.view.return.selectedOption.carrier,'Carrier D');
@@ -349,7 +358,7 @@ async function exercise(browser,loss,viewport){
   if(exerciseOptions){
    const preview='/general/trips/edit-preview',approve='/general/trips/edit-approve';
    const sequence=[preview,preview,preview,approve,preview,approve];
-   if(activities)sequence.push(preview,preview,preview,approve,preview,approve);
+   if(activities)sequence.push(preview,preview,preview,approve,preview,approve,preview,approve);
    assert.deepEqual(actions.splice(2),sequence);
   }
   assert.equal(actions.length,2);

@@ -48,3 +48,11 @@ test('preview retains new issues on other visits and changed costs only',()=>{
  assert.ok(actions.costChanged(cost,{...cost,totals:[]}));
  assert.ok(actions.costChanged(cost,{...cost,missing:[]}));
 });
+
+test('a second replacement keeps its own timing and connection warnings only once',()=>{
+ const time={id:'visit',code:'ACTIVITY_REPLACEMENT_TIME_REVIEW'};
+ const route={id:'visit',code:'ACTIVITY_REPLACEMENT_CONNECTION_REVIEW'};
+ const generic={id:'visit',code:'ENTRY_TIMING_UNRESOLVED'};
+ const previous=[time,route,generic,{...time,id:'other'}];
+ assert.deepEqual(actions.newWarnings(previous,structuredClone(previous),'visit'),[time,route]);
+});
