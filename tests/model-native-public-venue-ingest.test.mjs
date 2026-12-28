@@ -16,12 +16,12 @@ const snapshot={taskIdentity:{task,strategy,version,fingerprint},context:{secret
 const context={destination:'Madrid',destinationCountry:'Spain',startDate:'2027-05-04',endDate:'2027-05-05',planning:{zone:'Europe/Madrid'},ownedAppointments:[]};
 const fixture=()=>JSON.parse(syntheticTravelerAnswer({model:'synthetic-only',input:JSON.stringify(context),text:{format}}).output[0].content[0].text);
 const wrap=answer=>({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(answer)}]}]});
-function source(name,key,type='Museum',city='Madrid',alternateName){
+function source(name,key,type='Museum',city='Madrid',alternateName,address='1 Public Street'){
  const url='https://city.example.org/places/'+key;
  const evidence={claim:'PRIVATE CLAIM',basis:'published',url,excerpt:'PRIVATE EXCERPT',observedAt:checkedAt};
  const page={url,format:'html',retrievedAt:checkedAt,html:'<script type="application/ld+json">'+JSON.stringify({
-  '@context':'https://schema.org','@type':type,'@id':url+'#venue',url,name,alternateName,address:{'@type':'PostalAddress',addressLocality:city,addressCountry:'Spain',streetAddress:'1 Public Street'}})+'</script>'};
- return {evidence,page:{policyId:'publisher',page},place:{name,city,country:'Spain',address:'1 Public Street',evidence:[evidence]}};
+  '@context':'https://schema.org','@type':type,'@id':url+'#venue',url,name,alternateName,address:{'@type':'PostalAddress',addressLocality:city,addressCountry:'Spain',streetAddress:address}})+'</script>'};
+ return {evidence,page:{policyId:'publisher',page},place:{name,city,country:'Spain',address,evidence:[evidence]}};
 }
 function setup(t){
  const dir=mkdtempSync(join(tmpdir(),'rihla-native-intake-')),file=join(dir,'index.sqlite');
@@ -91,4 +91,35 @@ test('owned appointment venues never enter the shared index through native activ
  h.reopen();
  assert.equal(run(h,raw,pages,{snapshot:privateSnapshot}).inserted,0);
  assert.deepEqual(h.db.modelPlaceKnowledge({destination:'Madrid'}).observations.map(row=>row.name),['Public Gallery']);
+});
+
+test('described appointment location protects names, aliases and addresses without matching partial words',t=>{
+ const h=setup(t),answer=fixture(),day=answer.days[0],entry=day.schedule[0];
+ const direct=source('Private Place','direct');
+ const addressOnly=source('Different place label','address');
+ const alias=source('Other venue label','alias','Museum','Madrid','Private Place','3 Side Street');
+ const publicVenue=source('Private Placebo Gallery','public','ArtGallery','Madrid',undefined,'2 Public Street');
+ Object.assign(entry,{title:'Different title',place:direct.place});
+ day.schedule.push(...[addressOnly,alias,publicVenue].map(row=>({...structuredClone(entry),place:row.place})));
+ const privateSnapshot={...snapshot,context:{...context,ownedAppointments:[{title:'Private meeting',place:'  Ｐｒｉｖａｔｅ Place، 1 Public Street  '}]}};
+ const raw=wrap(answer),before=structuredClone(raw),pages=[direct,addressOnly,alias,publicVenue].map(row=>row.page);
+ assert.equal(run(h,raw,pages,{snapshot:privateSnapshot}).inserted,1);
+ assert.deepEqual(h.db.modelPlaceKnowledge({destination:'Madrid'}).observations.map(row=>row.name),['Private Placebo Gallery']);
+ assert.deepEqual(raw,before);
+ h.reopen();
+ assert.equal(run(h,raw,pages,{snapshot:privateSnapshot}).inserted,0);
+ assert.deepEqual(h.db.modelPlaceKnowledge({destination:'Madrid'}).observations.map(row=>row.name),['Private Placebo Gallery']);
+});
+
+test('address-only appointment location protects source address even when model address is unknown',t=>{
+ const h=setup(t),answer=fixture(),day=answer.days[0],entry=day.schedule[0];
+ const direct=source('Different venue name','address','Museum','Madrid',undefined,'1 Public Street, Madrid');
+ const publicVenue=source('Public Gallery','public','ArtGallery','Madrid',undefined,'11 Public Street');
+ Object.assign(entry,{place:{...direct.place,address:null}});
+ day.schedule.push({...structuredClone(entry),place:publicVenue.place});
+ const privateSnapshot={...snapshot,context:{...context,ownedAppointments:[{title:'Private meeting',place:'1 Public Street'}]}};
+ const raw=wrap(answer),before=structuredClone(raw),pages=[direct,publicVenue].map(row=>row.page);
+ assert.equal(run(h,raw,pages,{snapshot:privateSnapshot}).inserted,1);
+ assert.deepEqual(h.db.modelPlaceKnowledge({destination:'Madrid'}).observations.map(row=>row.name),['Public Gallery']);
+ assert.deepEqual(raw,before);
 });
