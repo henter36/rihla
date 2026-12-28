@@ -63,10 +63,11 @@ jobs:
            await fill(field,which>=5?'من جدة إلى باريس':phrase());
            if(which<3||which>=5)await page.getByRole('button',{name:/الوجهة.*بانتظار التأكيد/}).waitFor();
            else assert.equal(await page.getByText('تأكيد المسار').count(),0);
-           if([1,2,6].includes(which))await click('تأكيد المسار');
+           if([1,2,6].includes(which)){await click('تأكيد المسار');await page.getByText('تأكيد المسار').waitFor({state:'detached'})}
            if(which===5){
             await click(page.getByRole('button',{name:/الوجهة.*بانتظار التأكيد/}));
             await click('مدريد');
+            await page.getByRole('button',{name:/الوجهة.*مدريد/}).waitFor();
            }
            if(which>=5)await fill(field,phrase());
            if(which!==0)assert.equal(await page.getByText('تأكيد المسار').count(),0);
