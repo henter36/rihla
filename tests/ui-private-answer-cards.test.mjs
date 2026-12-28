@@ -24,7 +24,7 @@ test('archive integrity alone cannot pass the traveler journey',()=>{
  assert.equal(journeyStatus({saved:true,edited:true,reopened:true}),'passed');
 });
 
-test('archived evidence stays private while inline sources and booking remain',async()=>{
+test('only booking links appear inside cards and inline prose survives',async()=>{
  const item={title:'Walk',bookingUrl:'https://example.test/book',evidence:[{url:'https://example.test/private',claim:'Private claim'}]};
  const render=(sourceLinks,otherLinks,booking=true)=>program({'schedule-entry':[{text:'Walk Guide',sourceLinks,otherLinks,booking}]});
  const day={schedule:[item]};
@@ -32,8 +32,11 @@ test('archived evidence stays private while inline sources and booking remain',a
  await assert.rejects(checkDay(render(0,1),day),/Unexpected card link/);
  await assert.rejects(checkDay(render(0,0,false),day),/Booking link/);
  item.note='[Guide](https://example.test/guide)';
- await assert.rejects(checkDay(render(0,0),day),/Missing inline source/);
- await checkDay(render(1,0),day);
+ const before=structuredClone(day);
+ await checkDay(render(0,0),day);
+ await assert.rejects(checkDay(render(1,0),day),/Unexpected source link/);
+ await assert.rejects(checkDay(program({'schedule-entry':[{text:'Walk',booking:true}]}),day),/Missing card/);
+ assert.deepEqual(day,before);
 });
 test('ideas are checked separately from scheduled entries and keep their order',async()=>{
  const day={schedule:[{title:'Walk'}],optionalIdeas:[{title:'Museum'},{title:'Park'}]};

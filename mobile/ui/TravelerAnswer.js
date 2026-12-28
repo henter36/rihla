@@ -14,9 +14,17 @@ const endpoint=p=>join(p?.city,p?.country);
 const timing=e=>!e.start&&!e.end&&e.durationMinutes==null?'التوقيت غير محدد':join(span(e.start,e.end),duration(e.durationMinutes));
 const duration=n=>n===null?'المدة غير محددة':n+' دقيقة';
 const span=(a,b)=>[localText(a)||'غير محدد',localText(b)||'غير محدد'].join(' — ');
+// Inline attribution remains in the surrounding narrative. Cards keep only
+// the readable wording and their separate booking action.
+const InCard=React.createContext(false);
+function Card({children,...props}){
+ return <InCard.Provider value={true}><View {...props}>{children}</View></InCard.Provider>;
+}
 function Readable({children}){
+ const inCard=React.useContext(InCard);
  if(typeof children!=='string')return React.Children.map(children,item=>typeof item==='string'?<Readable>{item}</Readable>:item);
  const {text,sources}=require('./answer-copy.cjs').copy(children);
+ if(inCard)return text;
  return <>{text}{sources.map((href,i)=><Txt key={href} testID="inline-source" accessibilityRole="link" style={s.url}
   onPress={()=>Linking.openURL(href).catch(()=>{})}>{sources.length===1?'  المصدر':'  ['+(i+1)+']'}</Txt>)}</>;
 }
@@ -53,34 +61,34 @@ function Travel({segment,label,controls}){
  return <>
   <Title>{label}</Title><Line>{span(endpoint(segment.from),endpoint(segment.to))}</Line><Line>{segment.note}</Line>
   {!segment.recommended&&<Line>الخيار المقترح غير محدد</Line>}
-  {[segment.recommended,...segment.alternatives].map((o,i)=>o&&<View testID="travel-option" key={o.id} style={s.card}>
+  {[segment.recommended,...segment.alternatives].map((o,i)=>o&&<Card testID="travel-option" key={o.id} style={s.card}>
    <Title>{join(i?'بديل '+i:'المقترح',modeLabel(o.mode),o.carrier,o.serviceNumber)}</Title>
    <Place label="من" item={o.departurePlace}/><FlightTime label="المغادرة" value={o.departure}/>
    <Place label="إلى" item={o.arrivalPlace}/><FlightTime label="الوصول" value={o.arrival}/>
    <Line>{join(duration(require('./answer-options.cjs').elapsed(o)),...o.connections)}</Line><Details item={o} price={o.price} required/>
    <Option group={segment} option={o} controls={controls} kind="select_travel"/>
-  </View>)}
+  </Card>)}
  </>;
 }
 function Stay({stay,controls}){
  return <>
   <Title>{join('المبيت',stay.city)}</Title><Line>{span(stay.checkIn,stay.checkOut)}</Line><Line>{stay.note}</Line>
   {!stay.options.length&&<Line>خيار المبيت غير محدد</Line>}
-  {stay.options.map(o=><View testID="lodging-option" key={o.id} style={s.card}>
+  {stay.options.map(o=><Card testID="lodging-option" key={o.id} style={s.card}>
    <Title>{join(o.name,o.recommended?'موصى به':null)}</Title>
    <Line>{join(o.area,o.address!==o.area&&o.address)}</Line><Line>الغرفة · {o.room||'غير محددة'}</Line>
    <Details item={o} price={o.pricePerNight} required/>
    <Option group={stay} option={o} controls={controls} kind="select_lodging"/>
-  </View>)}
+  </Card>)}
  </>;
 }
 function Entry({entry:e,day,editing,controls,testID}){
- if(e.kind==='transport')return <View testID={testID} style={s.leg}>
+ if(e.kind==='transport')return <Card testID={testID} style={s.leg}>
   <Line>{join(modeLabel(e.mode),e.title,timing(e))}</Line>
   {(e.from||e.to)&&<Line>{span(e.from?.name,e.to?.name)}</Line>}
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
- </View>;
- return <View testID={testID} style={s.card}>
+ </Card>;
+ return <Card testID={testID} style={s.card}>
   <Txt weight="semibold">{join(kinds[e.kind],timing(e))}</Txt>
   <Title>{e.title}</Title>
   {e.kind==='activity'&&<LocalPhoto label={e.place?.name} art={placeArt({city:e.place?.city||day.city,zone:day.zone,place:e.place?.name,address:e.place?.address})}/>}
@@ -91,7 +99,7 @@ function Entry({entry:e,day,editing,controls,testID}){
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
   {controls&&e.kind==='activity'&&<ActivityActions controls={controls} day={day} entry={e}
    renderEntry={entry=><Entry entry={entry} day={day}/>}/>}
- </View>;
+ </Card>;
 }
 function Days({days,editing,index,select,controls}){
  const d=days[index];
@@ -101,7 +109,7 @@ function Days({days,editing,index,select,controls}){
   {days.map((day,i)=><Pressable accessibilityRole="button" accessibilityLabel={'عرض اليوم '+(i+1)}
    key={day.id} style={s.overview} onPress={()=>select(i)}>
    <Txt weight="bold" style={s.day}>{join('اليوم '+(i+1),localText(day.date),day.city)}  ‹</Txt>
-   <Txt numberOfLines={2}><Readable>{day.schedule.filter(e=>e.kind==='activity').map(e=>e.title).join(' · ')||day.schedule[0]?.title||'اليوم غير مكتمل'}</Readable></Txt>
+   <Txt numberOfLines={2}><InCard.Provider value={true}><Readable>{day.schedule.filter(e=>e.kind==='activity').map(e=>e.title).join(' · ')||day.schedule[0]?.title||'اليوم غير مكتمل'}</Readable></InCard.Provider></Txt>
   </Pressable>)}
  </>;
  return <>
