@@ -11,7 +11,7 @@ import {buildGeneralCalibrationPreview} from '../server/reference-general-calibr
 import {travelerAnswerSnapshot} from '../server/reference-traveler-answer-snapshot.mjs';
 import {prepareTravelerAnswerRequest} from '../server/reference-general-operator-budget.mjs';
 import {syntheticTravelerAnswer,syntheticTravelerAnswerTransport} from '../scripts/research-general-traveler-answer-fixture.mjs';
-import {replayNativeTravelerArchive} from '../scripts/research-general-traveler-answer-replay.mjs';
+import {replayNativeTravelerArchive,withNativeTravelerArchiveCopy} from '../scripts/research-general-traveler-answer-replay.mjs';
 import {jsonHash} from '../server/reference-general-rehearsal-record.mjs';
 
 const owner='private-test-owner',model='synthetic-only';
@@ -20,7 +20,7 @@ const input={origin:'PRIVATE ORIGIN',destination:'PRIVATE DESTINATION',startDate
  travelers:{adults:2,children:0},planning:{zone:'Europe/Madrid'},travelerScenario:{returnCity:'PRIVATE ORIGIN'},
  fixedAppointments:[{date:'2027-06-01',title:'PRIVATE FIXED',place:'PRIVATE MUSEUM',start:600,duration:60}]};
 const contents=dir=>Object.fromEntries(readdirSync(dir).filter(n=>!n.endsWith('-shm')).sort((a,b)=>a.localeCompare(b)).map(name=>[name,readFileSync(join(dir,name))]));
-async function setup(t,{saved=false,form=input}={}){
+async function setup(t,{saved=false,form=input,other=false}={}){
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'native-replay-test-')));
  t.after(()=>rmSync(directory,{recursive:true,force:true}));
  const now=Date.now(),grant={grantId:randomUUID(),scope:'operator_test',storageDirectory:directory,ownerId:owner,decisionRef:'synthetic-only',
@@ -30,7 +30,7 @@ async function setup(t,{saved=false,form=input}={}){
  const access=openGeneralOperatorAccess(directory,{testOnly:true,model,grant,travelerAnswer:true,
   env:{RIHLA_OPENAI_RATES_JSON:JSON.stringify({[model]:rates})},
   testTransport:async(body,callbacks)=>{calls++;return syntheticTravelerAnswerTransport(body,callbacks)}});
- let requestId,trip=null;
+ let requestId,trip=null,otherTrip=null;
  try{
   const api=access.forOwner(owner),session=api.createSession();
   requestId=session.requestId;
@@ -46,9 +46,18 @@ async function setup(t,{saved=false,form=input}={}){
    api.trips.approveEdit(command,edit.previewFingerprint);
    trip=api.trips.get(first.id);
   }
+  if(other){
+   const second=api.createSession(),value={...form,destination:'OTHER PRIVATE DESTINATION',requestId:second.requestId};
+   const next=api.preview(value);
+   api.finalize(value,next.binding);
+   const result=await api.run(second.requestId,next.binding);
+   assert.equal(result.status,'completed');
+   const written=api.trips.save(second.requestId,result.binding,'draft');
+   otherTrip=api.trips.get(written.trip.id);
+  }
  }finally{access.close()}
  const [claim]=readGeneralOperatorStore(directory,owner,{testOnly:true,requestIds:[requestId]}).claims;
- return {directory,requestId,sha256:claim.original.sha256,trip,calls:()=>calls};
+ return {directory,requestId,sha256:claim.original.sha256,trip,otherTrip,calls:()=>calls};
 }
 const replay=f=>replayNativeTravelerArchive(f.directory,owner,f.requestId,f.sha256,{testOnly:true});
 test('native archive replay saves a draft and exercises alternatives, fixed visit, time edit, restart and exact replay off the source',async t=>{
@@ -123,4 +132,69 @@ test('owner CLI path consumes a live-shaped archive without a grant or provider,
  assert.deepEqual(contents(directory),before);assert.equal(fetch.mock.callCount(),0);
  assert.equal(existsSync(join(directory,'general-operator-usage.sqlite')),false);
  assert.equal(existsSync(join(directory,'general-operator-operations.sqlite')),false);
+});
+
+const withCopy=(f,fn)=>withNativeTravelerArchiveCopy(f.directory,owner,f.requestId,f.sha256,fn,{testOnly:true});
+const refused={code:'GENERAL_NATIVE_REPLAY_INVALID'};
+function assertScoped(settings,f){
+ assert.equal(settings.recoveryOnly,true);
+ assert.equal(settings.travelerAnswer,true);
+ assert.equal(settings.owner,owner);
+ assert.equal(settings.requestId,f.requestId);
+ assert.throws(()=>settings.access.forOwner('another-owner'),refused);
+ const api=settings.access.forOwner(owner);
+ for(const name of ['createSession','preview','finalize','run'])assert.throws(()=>api[name](),refused);
+ assert.throws(()=>api.recover(f.otherTrip.requestId),refused);
+ assert.throws(()=>api.result(f.otherTrip.requestId),refused);
+ assert.throws(()=>api.trips.save(f.otherTrip.requestId,{}),refused);
+ assert.throws(()=>api.trips.get(f.otherTrip.id),refused);
+ assert.throws(()=>api.trips.previewEdit({tripId:f.otherTrip.id}),refused);
+ assert.throws(()=>api.trips.approveEdit({tripId:f.otherTrip.id},'wrong'),refused);
+ return api;
+}
+test('shared copy capability is bounded to selected request, hides other saved trips, supports restart and expires',async t=>{
+ const f=await setup(t,{other:true}),before=contents(f.directory);
+ const fetch=t.mock.method(globalThis,'fetch',()=>{throw new Error('network forbidden')});
+ let exposed;
+ const report=await withCopy(f,async settings=>{
+  exposed=settings;
+  const api=assertScoped(settings,f);
+  assert.deepEqual(api.trips.list(),[]);
+  const recovered=api.recover(f.requestId);
+  const saved=api.trips.save(f.requestId,recovered.binding,'draft');
+  const trip=api.trips.get(saved.trip.id),choice=trip.choices[0];
+  assert.deepEqual(api.trips.list(),[trip]);
+  const command={tripId:trip.id,baseRevision:trip.revision,activityId:choice.id,proposedStart:choice.proposedStart};
+  const edit=api.trips.previewEdit(command),applied=api.trips.approveEdit(command,edit.previewFingerprint);
+  const final=api.trips.get(trip.id),raw=api.result(f.requestId).response;
+  settings.reopen();
+  assert.deepEqual(api.trips.list(),[final]);
+  assert.deepEqual(api.trips.approveEdit(command,edit.previewFingerprint),applied);
+  assert.deepEqual(api.result(f.requestId).response,raw);
+  assertScoped(settings,f);
+  await Promise.resolve();
+  return {revision:final.revision};
+ });
+ assert.equal(report.proof.revision,3);
+ assert.equal(report.archiveUnchanged,true);assert.equal(report.sourceUnchanged,true);
+ assert.equal(report.claimLedgerUnchanged,true);
+ assert.throws(()=>exposed.access.forOwner(owner),refused);
+ assert.throws(()=>exposed.reopen(),refused);
+ assert.equal(fetch.mock.callCount(),0);assert.equal(f.calls(),2);
+ assert.deepEqual(contents(f.directory),before);
+});
+test('callback failure revokes retained methods and leaves no private copy or source writes',async t=>{
+ const f=await setup(t,{saved:true}),before=contents(f.directory);
+ const copies=()=>readdirSync(tmpdir()).filter(n=>n.startsWith('rihla-native-replay-')).sort((a,b)=>a.localeCompare(b));
+ const existing=copies();
+ let retained;
+ await assert.rejects(withCopy(f,settings=>{
+  retained=settings.access.forOwner(owner);
+  assert.deepEqual(retained.trips.list(),[f.trip]);
+  throw new Error('browser failure');
+ }),/browser failure/);
+ assert.throws(()=>retained.recover(f.requestId),refused);
+ assert.throws(()=>retained.trips.list(),refused);
+ assert.deepEqual(copies(),existing);
+ assert.deepEqual(contents(f.directory),before);assert.equal(f.calls(),1);
 });

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Private owner acceptance on a disposable local copy. No provider, approval,
-// credentials, HTTP host or writes to the original ledger/response.
+// credentials or writes to the original ledger/response. A trusted local
+// browser runner may use the same bounded copy lifetime as the CLI.
 import assert from 'node:assert/strict';
 import {DatabaseSync,backup} from 'node:sqlite';
 import {createHash} from 'node:crypto';
@@ -136,12 +137,42 @@ function exercise(trips,trip,commands,verify){
  }
  return {after:trip,proof:{status:commands.length?'no_eligible_candidate':'no_candidate',candidates:commands.length,blocked},replay:null};
 }
-function runCopy(directory,file,owner,row,testOnly){
- const initial=copiedState(directory,file,owner,row.requestId),open=()=>openGeneralOperatorAccess(directory,{
+// The callback receives capabilities, never the copy directory or raw ledger.
+function scopedCopy(directory,owner,requestId,initial,testOnly){
+ const open=()=>openGeneralOperatorAccess(directory,{
   testOnly,liveEnabled:!testOnly,reopen:true,recoveryOnly:true,model:initial.model,env:{}
  });
- let access=open();
- try{
+ let connection=open(),tripId=initial.saved?.id??null;
+ function api(){
+  if(!connection)throw invalid();
+  return connection.forOwner(owner);
+ }
+ const request=id=>{if(id!==requestId)throw invalid();return api()};
+ const trip=id=>{if(!tripId||tripId!==id)throw invalid();return api().trips};
+ const reject=()=>{throw invalid()};
+ const trips=Object.freeze({
+  save(id,...args){
+   const saved=request(id).trips.save(id,...args);
+   if(tripId&&saved.trip.id!==tripId)throw invalid();
+   tripId=saved.trip.id;
+   return saved;
+  },
+  list(){api();return tripId?[trip(tripId).get(tripId)]:[]},
+  get:id=>trip(id).get(id),
+  previewEdit:command=>trip(command?.tripId).previewEdit(command),
+  approveEdit:(command,fingerprint)=>trip(command?.tripId).approveEdit(command,fingerprint)
+ });
+ const bound=Object.freeze({
+  createSession:reject,preview:reject,finalize:reject,run:reject,
+  recover:id=>request(id).recover(id),result:id=>request(id).result(id),trips
+ });
+ const access=Object.freeze({forOwner:id=>{if(id!==owner)throw invalid();api();return bound}});
+ const settings=Object.freeze({access,owner,requestId,recoveryOnly:true,testOnly,travelerAnswer:true,
+  reopen(){api();connection.close();connection=null;connection=open()}
+ });
+ return {settings,close(){connection?.close();connection=null}};
+}
+function runCopy({access,owner,reopen},initial,row){
   const api=access.forOwner(owner),state=api.recover(row.requestId),raw=api.result(row.requestId);
   assert.equal(state.receipt.receiptId,row.receiptId);
   assert.equal(raw.travelerAnswer.status,'projected');
@@ -158,7 +189,7 @@ function runCopy(directory,file,owner,row,testOnly){
   const final=timeEdit.after;
   assert.deepEqual(appointmentEntries(final,initial.appointments??[]).map(m=>m.map(x=>x.entry)),
    appointmentEntries(first,initial.appointments??[]).map(m=>m.map(x=>x.entry)));
-  access.close();access=null;access=open();
+  reopen();
   const reopened=access.forOwner(owner),edits=[travelEdit,lodgingEdit,timeEdit];
   assert.deepEqual(reopened.trips.get(first.id),final);
   for(const {replay} of edits)if(replay)assert.deepEqual(
@@ -167,17 +198,15 @@ function runCopy(directory,file,owner,row,testOnly){
   assert.deepEqual(reopened.result(row.requestId).response,raw.response);
   assert.equal(reopened.recover(row.requestId).receipt.receiptId,row.receiptId);
   assert.equal(reopened.trips.save(row.requestId,state.binding,'draft').trip.id,first.id);
-  assert.equal(copiedState(directory,file,owner,row.requestId).ledger,initial.ledger);
   return {savedPreviously:initial.saved!==null,initialRevision:first.revision,finalRevision:final.revision,
    days:final.view.days.length,entries:entries(final).length,
    travel:travelEdit.proof,lodging:lodgingEdit.proof,visitTime:timeEdit.proof,appointments:fixed,
    conflicts:codes(final.review.conflicts),unresolved:codes(final.review.unresolved),
-   exactReplays:edits.filter(e=>e.replay).length,reopened:true,claimLedgerUnchanged:true};
- }finally{access?.close()}
+   exactReplays:edits.filter(e=>e.replay).length,reopened:true};
 }
 // The testOnly path is available to trusted tests, not the owner CLI.
-export async function replayNativeTravelerArchive(directory,owner,requestId,sha256,{testOnly=false}={}){
- if(!uuid(requestId)||!digest(sha256)||typeof testOnly!=='boolean')throw invalid();
+async function withVerifiedCopy(directory,owner,requestId,sha256,exercise,{testOnly=false}={}){
+ if(!uuid(requestId)||!digest(sha256)||typeof testOnly!=='boolean'||typeof exercise!=='function')throw invalid();
  const row=selected(directory,owner,requestId,sha256,testOnly),file=dbName(testOnly);
  const archive='general-operator-response-'+scope(testOnly)+'-'+row.receiptId+'.json';
  const first=await evidence(directory,file,archive);
@@ -186,15 +215,33 @@ export async function replayNativeTravelerArchive(directory,owner,requestId,sha2
   await copyLedger(directory,copy,file,archive);
   const copied=selected(copy,owner,requestId,sha256,testOnly);
   assert.deepEqual(copied.original,row.original);
-  const proof=runCopy(copy,file,owner,copied,testOnly);
-  const after=selected(copy,owner,requestId,sha256,testOnly);
-  assert.deepEqual(after.original,row.original);
-  assert.equal(await hashFile(join(copy,archive)),first[archive]);
-  if(jsonHash(first)!==jsonHash(await evidence(directory,file,archive))||
-   jsonHash(row)!==jsonHash(selected(directory,owner,requestId,sha256,testOnly)))throw mismatch();
-  return {status:'passed',source:testOnly?'synthetic_archive':'provider_archive',networkRequests:0,
-   sourceUnchanged:true,archiveUnchanged:true,...proof};
+  const initial=copiedState(copy,file,owner,requestId);
+  const session=scopedCopy(copy,owner,requestId,initial,testOnly);
+  let proof;
+  try{proof=await exercise(session.settings,initial,copied)}
+  finally{
+   session.close();
+   const after=selected(copy,owner,requestId,sha256,testOnly);
+   assert.deepEqual(after.original,row.original);
+   assert.equal(await hashFile(join(copy,archive)),first[archive]);
+   assert.equal(copiedState(copy,file,owner,requestId).ledger,initial.ledger);
+   if(jsonHash(first)!==jsonHash(await evidence(directory,file,archive))||
+    jsonHash(row)!==jsonHash(selected(directory,owner,requestId,sha256,testOnly)))throw mismatch();
+  }
+  return {status:'passed',source:testOnly?'synthetic_archive':'provider_archive',
+   sourceUnchanged:true,archiveUnchanged:true,claimLedgerUnchanged:true,proof};
  }finally{rmSync(copy,{recursive:true,force:true})}
+}
+// Trusted in-process runner: await all browser/HTTP work and close the host
+// inside exercise. Reopen only after the current host has closed. Retained
+// capabilities are invalid when exercise finishes, including on failure.
+export function withNativeTravelerArchiveCopy(directory,owner,requestId,sha256,exercise,options){
+ if(typeof exercise!=='function')throw invalid();
+ return withVerifiedCopy(directory,owner,requestId,sha256,settings=>exercise(settings),options);
+}
+export async function replayNativeTravelerArchive(directory,owner,requestId,sha256,options){
+ const {proof,...integrity}=await withVerifiedCopy(directory,owner,requestId,sha256,runCopy,options);
+ return {...integrity,networkRequests:0,...proof};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
