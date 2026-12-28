@@ -48,7 +48,9 @@ function familyHint(text,mentions){
  const count=dual.has(mentions[0])?2:Number(single.has(mentions[0]));
  const ageText=text.split(/(?:^|\s)(?:اعمارهم|اعمارهما|عمرهما|عمره|عمرها)\s+/u);
  if(ageText.length!==2)return null;
- const years=ageText[1].trim().replace(/\s+(?:سنة|سنوات|سنين)$/u,'');
+ const words=ageText[1].trim().split(/\s+/u);
+ if(['سنة','سنوات','سنين'].includes(words.at(-1)))words.pop();
+ const years=words.join(' ');
  const match=/^(\d{1,2})(?:\s*و\s*(\d{1,2}))?$/u.exec(years);
  if(!match)return null;
  const ages=match.slice(1).filter(Boolean).map(Number);
