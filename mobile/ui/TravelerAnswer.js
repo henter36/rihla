@@ -3,7 +3,7 @@ import {Linking,Pressable,View,ScrollView,StyleSheet} from 'react-native';
 import {Txt,Button} from './components';
 import {Costs,Option} from './AnswerOptions';
 import ActivityActions from './ActivityActions';
-import VisitCover,{VisitMediaContext} from './VisitCover';
+import VisitCover,{VisitMediaProvider} from './VisitCover';
 const {modeLabel,localStamp,localText,answerReader,explain,safeLink,canSave}=require('./traveler-answer.cjs');
 const {color:c,size,radius}=require('./tokens.cjs');
 const basis={published:'منشور',estimate:'تقديري',traveler:'من المسافر',unknown:'غير محسوم'};
@@ -82,7 +82,7 @@ function Stay({stay,controls}){
   </Card>)}
  </>;
 }
-function Entry({entry:e,day,editing,controls,testID}){
+function Entry({entry:e,day,editing,controls,testID,mediaId=e.id}){
  if(e.kind==='transport')return <Card testID={testID} style={s.leg}>
   <Line>{join(modeLabel(e.mode),e.title,timing(e))}</Line>
   {(e.from||e.to)&&<Line>{span(e.from?.name,e.to?.name)}</Line>}
@@ -91,7 +91,7 @@ function Entry({entry:e,day,editing,controls,testID}){
  return <Card testID={testID} style={s.card}>
   <Txt weight="semibold">{join(kinds[e.kind],timing(e))}</Txt>
   <Title>{e.title}</Title>
-  {e.kind==='activity'&&<VisitCover compact media={{dayId:day.id,visitId:e.id,
+  {(e.kind==='activity'||e.kind==='meal')&&<VisitCover compact media={{dayId:day.id,visitId:mediaId,
    title:e.title,city:e.place?.city||day.city,zone:day.zone,place:e.place?.name,address:e.place?.address}}/>}
   <Place item={e.place} title={e.title}/><Place label="من" item={e.from}/><Place label="إلى" item={e.to}/>
   <Line>{e.mode?modeLabel(e.mode):null}</Line>
@@ -99,7 +99,7 @@ function Entry({entry:e,day,editing,controls,testID}){
    disabled={editing.busy} title={'غيّر وقت '+e.title+' إلى '+choice.start} onPress={()=>editing.change(choice)}/>)}
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
   {controls&&e.kind==='activity'&&<ActivityActions controls={controls} day={day} entry={e}
-   renderEntry={entry=><Entry entry={entry} day={day}/>}/>}
+   renderEntry={entry=><Entry entry={entry} day={day} mediaId={entry.replacementOptionId}/>}/>}
  </Card>;
 }
 function Days({days,editing,index,select,controls}){
@@ -232,9 +232,9 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   {error&&<Txt style={s.error}>تعذر التحقق من النسخة. راجع رحلاتي قبل المحاولة مجددًا.</Txt>}
   {model?.status==='projected'?<View testID="traveler-program" style={s.stack}>
    <Title>{trip?'مسودة محفوظة':'مسودة البرنامج'}</Title>
-   <VisitMediaContext.Provider value={model.activityMedia}>
+   <VisitMediaProvider key={model.requestId} value={model.activityMedia}>
     <Program controls={controls} model={model} editing={trip&&!pending&&model.choices?{choices:model.choices,busy,change}:null}/>
-   </VisitMediaContext.Provider>
+   </VisitMediaProvider>
 
   </View>:model&&<Txt>تعذر عرض الجدول من الأرشيف. لم يُرسل طلب جديد.</Txt>}
   <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy&&!error} onPress={onBack}/>
