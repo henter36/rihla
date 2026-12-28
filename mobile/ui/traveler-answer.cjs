@@ -53,6 +53,10 @@ const causes={
  TRAVEL_TIME_CONFLICT:'تعارض في أوقات السفر',TRAVEL_TIMING_UNRESOLVED:'أوقات السفر غير محسومة'
 };
 function explain(view,{code,id},replacement){
+ if(code==='SELECTED_TRAVEL_WINDOW_REVIEW'){
+  if(id==='outbound')return 'راجع وقت الوصول إلى الوجهة';
+  if(id==='return')return 'راجع وقت مغادرة الوجهة للعودة';
+ }
  if(code==='DAY_COVERAGE_UNRESOLVED'){
   const dates=typeof id==='string'?id.split('/').map(value=>fullDate(value)).filter(Boolean):[];
   return [causes[code],...new Set(dates)].join(' · ');
