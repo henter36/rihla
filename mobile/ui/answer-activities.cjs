@@ -54,7 +54,7 @@ function newWarnings(previous,next){
 }
 function costChanged(before,after){
  if(!before||!after)return before!==after;
- const values=s=>[s.scope,s.totals,[...new Set(s.missing.map(m=>m.reason))].sort(),s.notIncluded];
+ const values=s=>[s.scope,s.totals,[...new Set(s.missing.map(m=>m.reason))].sort((a,b)=>a.localeCompare(b)),s.notIncluded];
  return JSON.stringify(values(before))!==JSON.stringify(values(after));
 }
 module.exports={activityApi,activityPlan,newWarnings,costChanged};
