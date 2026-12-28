@@ -40,7 +40,7 @@ function evidenceCounts(answer){
  const totals={claims:0,withSource:0,publishedWithoutSource:0,unknown:0};
  function visit(value){
   if(Array.isArray(value)){
-   value.forEach(visit);
+   value.forEach(item=>visit(item));
    return;
   }
   if(!object(value))return;
@@ -52,14 +52,14 @@ function evidenceCounts(answer){
    if(value.basis==='unknown')totals.unknown++;
    return;
   }
-  Object.values(value).forEach(visit);
+  Object.values(value).forEach(item=>visit(item));
  }
  visit(answer);
  return totals;
 }
 export function nativeAnswerContentDiagnostics(answer,view){
  return {originalFieldsPreserved:originalFieldsMatch(answer,view),
-  travel:{outbound:segmentCounts(answer.outbound),return:segmentCounts(answer.return),intercity:answer.intercity.map(segmentCounts)},
+  travel:{outbound:segmentCounts(answer.outbound),return:segmentCounts(answer.return),intercity:answer.intercity.map(segment=>segmentCounts(segment))},
   lodging:lodgingCounts(answer.lodging),
   program:{entries:answer.days.reduce((count,day)=>count+day.schedule.length,0),
    optionalIdeas:answer.days.reduce((count,day)=>count+day.optionalIdeas.length,0),reportedUnknowns:answer.unresolved.length},
