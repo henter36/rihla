@@ -1,0 +1,269 @@
+#!/usr/bin/env node
+// Private owner acceptance on a disposable local copy. No provider, approval,
+// credentials or writes to the original ledger/response. A trusted local
+// browser runner may use the same bounded copy lifetime as the CLI.
+// A forced process exit (including Ctrl-C) may leave a private temporary
+// rihla-native-replay-* directory. After confirming the process has stopped,
+// check for its abandoned copy locally; never delete the original store.
+import assert from 'node:assert/strict';
+import {DatabaseSync,backup} from 'node:sqlite';
+import {createHash} from 'node:crypto';
+import {createReadStream,chmodSync,copyFileSync,existsSync,mkdtempSync,realpathSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {pathToFileURL} from 'node:url';
+import {readGeneralOperatorStore} from './research-general-operator-readback.mjs';
+import {openGeneralOperatorAccess} from '../server/reference-general-operator-access.mjs';
+import {fail,jsonHash,uuid} from '../server/reference-general-rehearsal-record.mjs';
+
+const invalid=()=>fail('GENERAL_NATIVE_REPLAY_INVALID');
+const mismatch=()=>fail('GENERAL_NATIVE_REPLAY_SOURCE_CHANGED');
+const digest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+const refused=new Set(['REFERENCE_EDIT_INVALID','REFERENCE_EDIT_PROTECTED','REFERENCE_EDIT_WINDOW_CONFLICT']);
+const codes=items=>[...new Set(items.map(item=>item.code))].sort((a,b)=>a.localeCompare(b));
+const dbName=testOnly=>testOnly?'general-operator-test.sqlite':'general-operator.sqlite';
+const scope=testOnly=>testOnly?'single_operator_test_request':'single_live_general_request';
+
+function selected(directory,owner,requestId,sha256,testOnly){
+ const {claims}=readGeneralOperatorStore(directory,owner,{testOnly,requestIds:[requestId]});
+ const [row]=claims;
+ if(claims.length!==1||row.status!=='completed'||row.original?.sha256!==sha256||
+  row.review?.task!=='traveler_answer'||row.review.canSaveDraft!==true||!uuid(row.receiptId))throw invalid();
+ return row;
+}
+async function hashFile(path){
+ const h=createHash('sha256');
+ for await(const chunk of createReadStream(path))h.update(chunk);
+ return h.digest('hex');
+}
+async function evidence(directory,file,archive){
+ // The SQLite shared-memory lock file can change even with read-only
+ // access; compare the database, journal/WAL and exact archive bytes instead.
+ const paths=[file,file+'-wal',file+'-journal',archive];
+ const pairs=await Promise.all(paths.map(async name=>{
+  const path=join(directory,name);
+  return [name,existsSync(path)?await hashFile(path):null];
+ }));
+ return Object.fromEntries(pairs);
+}
+async function copyLedger(directory,copy,file,archive){
+ const db=new DatabaseSync(join(directory,file),{readOnly:true});
+ try{db.exec('PRAGMA query_only=ON');await backup(db,join(copy,file))}finally{db.close()}
+ chmodSync(join(copy,file),0o600);
+ copyFileSync(join(directory,archive),join(copy,archive));
+ chmodSync(join(copy,archive),0o600);
+}
+function copiedState(directory,file,owner,requestId){
+ const db=new DatabaseSync(join(directory,file),{readOnly:true});
+ try{
+  const row=db.prepare('SELECT snapshot FROM general_operator_requests WHERE owner_id=? AND request_id=?').get(owner,requestId);
+  const saved=db.prepare("SELECT id,revision FROM owned_trips WHERE owner_id=? AND json_extract(body,'$.schemaVersion')=6 AND json_extract(body,'$.trip.requestId')=?").all(owner,requestId);
+  if(saved.length>1||!row)throw invalid();
+  // No new request, receipt, reservation, diagnostic or grant on the copy.
+  const claims=db.prepare('SELECT * FROM general_operator_requests ORDER BY request_id').all();
+  const grants=db.prepare('SELECT * FROM general_operator_grants ORDER BY grant_id').all();
+  return {model:JSON.parse(row.snapshot).requestBody.model,appointments:JSON.parse(row.snapshot).context.ownedAppointments,
+   saved:saved[0]??null,ledger:jsonHash({claims,grants})};
+ }finally{db.close()}
+}
+const entries=trip=>trip.view.days.flatMap(day=>day.schedule.map(entry=>({day,entry})));
+const schedule=trip=>trip.view.days.map(day=>day.schedule);
+const normalized=v=>typeof v==='string'?v.normalize('NFKC').trim().toLowerCase():null;
+const same=(a,b)=>Boolean(normalized(a)&&normalized(a)===normalized(b));
+function appointmentEntries(trip,appointments){
+ return appointments.map(a=>entries(trip).filter(({day,entry})=>day.date===a.date&&entry.kind==='activity'&&same(entry.title,a.title)&&same(entry.place?.name,a.place)));
+}
+function protection(trips,trip,appointments){
+ const matches=appointmentEntries(trip,appointments),unique=matches.filter(m=>m.length===1);
+ let rejected=0;
+ for(const [i,items] of matches.entries()){
+  if(items.length!==1)continue;
+  const at=appointments[i].start;
+  assert.throws(()=>trips.previewEdit({tripId:trip.id,baseRevision:trip.revision,
+   activityId:items[0].entry.id,proposedStart:at<1425?at+15:at-15}),{code:'REFERENCE_EDIT_PROTECTED'});
+  rejected++;
+ }
+ assert.equal(rejected,unique.length);
+ return {owned:appointments.length,represented:unique.length,rejected,unresolved:appointments.length-unique.length};
+}
+const travel=trip=>[trip.view.outbound,...trip.view.intercity,trip.view.return].filter(Boolean);
+function optionCommands(trip,kind){
+ const targets=kind==='select_travel'?travel(trip):trip.view.lodging;
+ return targets.flatMap(target=>{
+  const options=kind==='select_travel'?[target.recommended,...target.alternatives]:target.options;
+  return options.filter(o=>o&&o.id!==target.selectedOptionId).map(option=>({tripId:trip.id,baseRevision:trip.revision,
+   kind,targetId:target.id,optionId:option.id}));
+ });
+}
+function visitCommands(trip){
+ return trip.choices.map(choice=>({tripId:trip.id,baseRevision:trip.revision,activityId:choice.id,proposedStart:choice.proposedStart}));
+}
+function stamp(minute){return String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0')}
+function choiceCatalog(trip){
+ return {travel:travel(trip).map(({id,recommended,alternatives,selectedOptionId})=>({id,recommended,alternatives,selectedOptionId})),
+  lodging:trip.view.lodging.map(({id,options,selectedOptionId})=>({id,options,selectedOptionId}))};
+}
+function verifyVisit(before,after,command){
+ const adjusted=structuredClone(schedule(before));
+ const target=adjusted.flat().find(e=>e.id===command.activityId);
+ assert.ok(target);
+ const minutes=v=>Number(v.slice(0,2))*60+Number(v.slice(3));
+ const duration=minutes(target.end)-minutes(target.start);
+ target.start=stamp(command.proposedStart);target.end=stamp(command.proposedStart+duration);
+ assert.deepEqual(schedule(after),adjusted);
+ assert.deepEqual(choiceCatalog(after),choiceCatalog(before));
+}
+function verifyOption(before,after,command){
+ const expected=choiceCatalog(before);
+ const targets=command.kind==='select_travel'?expected.travel:expected.lodging;
+ const target=targets.find(item=>item.id===command.targetId);
+ assert.ok(target);
+ target.selectedOptionId=command.optionId;
+ assert.deepEqual(choiceCatalog(after),expected);
+ assert.deepEqual(schedule(after),schedule(before));
+}
+function exercise(trips,trip,commands,verify){
+ let blocked=0;
+ for(const command of commands){
+  let preview;
+  try{preview=trips.previewEdit(command)}catch(error){
+   if(!refused.has(error.code))throw error;
+   blocked++;continue;
+  }
+  assert.deepEqual(trips.get(trip.id),trip); // preview never writes
+  const saved=trips.approveEdit(command,preview.previewFingerprint);
+  const after=trips.get(trip.id);
+  assert.equal(after.revision,trip.revision+1);
+  assert.equal(saved.trip.revision,after.revision);
+  verify(trip,after,command);
+  return {after,proof:{status:'saved',candidates:commands.length,blocked},replay:{command,fingerprint:preview.previewFingerprint,saved}};
+ }
+ return {after:trip,proof:{status:commands.length?'no_eligible_candidate':'no_candidate',candidates:commands.length,blocked},replay:null};
+}
+// The callback receives capabilities, never the copy directory or raw ledger.
+function scopedCopy(directory,owner,requestId,initial,testOnly){
+ const open=()=>openGeneralOperatorAccess(directory,{
+  testOnly,liveEnabled:!testOnly,reopen:true,recoveryOnly:true,model:initial.model,env:{}
+ });
+ let connection=open(),tripId=initial.saved?.id??null;
+ function api(){
+  if(!connection)throw invalid();
+  return connection.forOwner(owner);
+ }
+ const request=id=>{
+  if(id!==requestId)throw invalid();
+  return api();
+ };
+ const trip=id=>{
+  if(!tripId||tripId!==id)throw invalid();
+  return api().trips;
+ };
+ const reject=()=>{throw invalid()};
+ const trips=Object.freeze({
+  save(id,...args){
+   const saved=request(id).trips.save(id,...args);
+   if(tripId&&saved.trip.id!==tripId)throw invalid();
+   tripId=saved.trip.id;
+   return saved;
+  },
+  list(){api();return tripId?[trip(tripId).get(tripId)]:[]},
+  get:id=>trip(id).get(id),
+  previewEdit:command=>trip(command?.tripId).previewEdit(command),
+  approveEdit:(command,fingerprint)=>trip(command?.tripId).approveEdit(command,fingerprint)
+ });
+ const bound=Object.freeze({
+  createSession:reject,preview:reject,finalize:reject,run:reject,
+  recover:id=>request(id).recover(id),result:id=>request(id).result(id),trips
+ });
+ const access=Object.freeze({forOwner:id=>{
+  if(id!==owner)throw invalid();
+  api();
+  return bound;
+ }});
+ const settings=Object.freeze({access,owner,requestId,recoveryOnly:true,testOnly,travelerAnswer:true,
+  reopen(){api();connection.close();connection=null;connection=open()}
+ });
+ return {settings,close(){connection?.close();connection=null}};
+}
+function runCopy({access,owner,reopen},initial,row){
+  const api=access.forOwner(owner),state=api.recover(row.requestId),raw=api.result(row.requestId);
+  assert.equal(state.receipt.receiptId,row.receiptId);
+  assert.equal(raw.travelerAnswer.status,'projected');
+  const saved=api.trips.save(row.requestId,state.binding,'draft');
+  const first=api.trips.get(saved.trip.id);
+  if(initial.saved)assert.deepEqual(saved.trip,{...initial.saved});
+  else{assert.equal(first.revision,2);assert.deepEqual(first.view,raw.travelerAnswer.view)}
+  assert.equal(first.archiveSha256,row.original.sha256);
+  assert.deepEqual(api.trips.save(row.requestId,state.binding,'draft'),saved);
+  const fixed=protection(api.trips,first,initial.appointments??[]);
+  const travelEdit=exercise(api.trips,first,optionCommands(first,'select_travel'),verifyOption);
+  const lodgingEdit=exercise(api.trips,travelEdit.after,optionCommands(travelEdit.after,'select_lodging'),verifyOption);
+  const timeEdit=exercise(api.trips,lodgingEdit.after,visitCommands(lodgingEdit.after),verifyVisit);
+  const final=timeEdit.after;
+  assert.deepEqual(appointmentEntries(final,initial.appointments??[]).map(m=>m.map(x=>x.entry)),
+   appointmentEntries(first,initial.appointments??[]).map(m=>m.map(x=>x.entry)));
+  reopen();
+  const reopened=access.forOwner(owner),edits=[travelEdit,lodgingEdit,timeEdit];
+  assert.deepEqual(reopened.trips.get(first.id),final);
+  for(const {replay} of edits)if(replay)assert.deepEqual(
+   reopened.trips.approveEdit(replay.command,replay.fingerprint),replay.saved);
+  assert.deepEqual(reopened.trips.get(first.id),final);
+  assert.deepEqual(reopened.result(row.requestId).response,raw.response);
+  assert.equal(reopened.recover(row.requestId).receipt.receiptId,row.receiptId);
+  assert.equal(reopened.trips.save(row.requestId,state.binding,'draft').trip.id,first.id);
+  return {savedPreviously:initial.saved!==null,initialRevision:first.revision,finalRevision:final.revision,
+   days:final.view.days.length,entries:entries(final).length,
+   travel:travelEdit.proof,lodging:lodgingEdit.proof,visitTime:timeEdit.proof,appointments:fixed,
+   conflicts:codes(final.review.conflicts),unresolved:codes(final.review.unresolved),
+   exactReplays:edits.filter(e=>e.replay).length,reopened:true};
+}
+// The testOnly path is available to trusted tests, not the owner CLI.
+async function withVerifiedCopy(directory,owner,requestId,sha256,exercise,{testOnly=false}={}){
+ if(!uuid(requestId)||!digest(sha256)||typeof testOnly!=='boolean'||typeof exercise!=='function')throw invalid();
+ const row=selected(directory,owner,requestId,sha256,testOnly),file=dbName(testOnly);
+ const archive='general-operator-response-'+scope(testOnly)+'-'+row.receiptId+'.json';
+ const first=await evidence(directory,file,archive);
+ const copy=mkdtempSync(join(realpathSync(tmpdir()),'rihla-native-replay-'));
+ try{
+  await copyLedger(directory,copy,file,archive);
+  const copied=selected(copy,owner,requestId,sha256,testOnly);
+  assert.deepEqual(copied.original,row.original);
+  const initial=copiedState(copy,file,owner,requestId);
+  const session=scopedCopy(copy,owner,requestId,initial,testOnly);
+  let proof;
+  try{proof=await exercise(session.settings,initial,copied)}
+  finally{
+   session.close();
+   const after=selected(copy,owner,requestId,sha256,testOnly);
+   assert.deepEqual(after.original,row.original);
+   assert.equal(await hashFile(join(copy,archive)),first[archive]);
+   assert.equal(copiedState(copy,file,owner,requestId).ledger,initial.ledger);
+   if(jsonHash(first)!==jsonHash(await evidence(directory,file,archive))||
+    jsonHash(row)!==jsonHash(selected(directory,owner,requestId,sha256,testOnly)))throw mismatch();
+  }
+  return {status:'passed',source:testOnly?'synthetic_archive':'provider_archive',
+   sourceUnchanged:true,archiveUnchanged:true,claimLedgerUnchanged:true,proof};
+ }finally{rmSync(copy,{recursive:true,force:true})}
+}
+// Trusted in-process runner: await all browser/HTTP work and close the host
+// inside exercise. Reopen only after the current host has closed. Retained
+// capabilities are invalid when exercise finishes, including on failure.
+export function withNativeTravelerArchiveCopy(directory,owner,requestId,sha256,exercise,options){
+ if(typeof exercise!=='function')throw invalid();
+ return withVerifiedCopy(directory,owner,requestId,sha256,settings=>exercise(settings),options);
+}
+export async function replayNativeTravelerArchive(directory,owner,requestId,sha256,options){
+ const {proof,...integrity}=await withVerifiedCopy(directory,owner,requestId,sha256,runCopy,options);
+ return {...integrity,networkRequests:0,...proof};
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ try{
+  process.umask(0o077);
+  const args=process.argv.slice(2);
+  if(args.length!==3)throw invalid();
+  console.log(JSON.stringify(await replayNativeTravelerArchive(args[0],process.env.RIHLA_GENERAL_OWNER_ID,args[1],args[2]),null,2));
+ }catch(error){
+  console.error(['GENERAL_NATIVE_REPLAY_INVALID','GENERAL_NATIVE_REPLAY_SOURCE_CHANGED'].includes(error.code)?error.code:'GENERAL_NATIVE_REPLAY_FAILED');
+  process.exitCode=1;
+ }
+}
