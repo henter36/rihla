@@ -1,0 +1,151 @@
+name: Library photo lifecycle in Chrome
+on:
+  push:
+    branches: ['ui/603-library-covers-chrome']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 0a41cff121395f698e8389bd7aff02f6e718f84f
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 73d3ad3c8ae6bb122478b4b42695347bc567483a
+          path: integration
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Verify synthetic recordings without provider
+        run: |
+          set -eu
+          for f in server/public-images.mjs server/public-index.mjs server/reference-traveler-answer-media.mjs tests/reference-traveler-answer-media.test.mjs; do cp "integration/$f" "$f"; done
+          mv integration "$RUNNER_TEMP/integration"
+          npm --prefix core ci --no-audit --no-fund
+          npm run build
+          node --test tests/reference-traveler-answer-media.test.mjs tests/ui-native-library-covers.test.mjs tests/ui-answer-activities.test.mjs tests/ui-private-answer-cards.test.mjs tests/reference-native-answer-diagnostics.test.mjs tests/research-general-traveler-answer-replay.test.mjs
+          npm --prefix mobile ci --no-audit --no-fund
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.56.1
+
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
+          cd ..
+          export CHROME_BIN="$(which google-chrome)"
+          google-chrome --version
+          mkdir -p "$RUNNER_TEMP/proof"
+          export PROOF="$RUNNER_TEMP/proof"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('mobile/scripts/check-traveler-answer.mjs')
+          s=p.read_text()
+          t=Path('tests/public-images.test.mjs').read_text()
+          setup=t[t.index('const now='):t.index('function setup(')]
+          s="""import {openFixturePublicIndex} from '../../server/public-index.mjs';
+          """+setup+"""
+          const indexRoot=mkdtempSync(join(tmpdir(),'cover-proof-'));
+          let scenario;
+          const db=openFixturePublicIndex(join(indexRoot,'index.sqlite'),policy,{clock:()=>scenario==='expired'?now+8*DAY:now,imagePolicy:images});
+          function populate(){
+          for(const [slug,name] of [['hotel','Hotel A'],['museum','Fixed museum'],['gallery','Gallery'],['garden','Garden']]){
+           const value=batch();
+           Object.assign(value.venues[0],{sourceKey:slug,name,country:'إسبانيا',city:'مدريد',destination:'مدريد',sourceUrl:'https://example.org/culture/'+slug});
+           const itemId=db.importBatch(value).venues[0];
+           const input={itemId,grantId:'licensed',url:'https://photos.example.org/public/'+slug+'.jpg',sourceUrl:'https://photos.example.org/public/'+slug,attribution:'RIHLA test',dossierRef:'dossier-'+randomUUID(),quality:4,expiresAt:'2027-02-01T00:00:00Z'};
+           const row=db.proposeImage(editor,input);
+           assert.equal(db.decideImage(approver,row.id,accept).displayable,true);
+          
+          }
+          
+          }
+          const identity=slug=>[{...evidence[0],url:'https://example.org/culture/'+slug+(scenario==='wrong'?'-another-branch':'')}];
+          function library(){
+           if(scenario==='absent')return undefined;
+           return db;
+          }
+          """+s
+          s=s.replace("   {dropStages:loss?", "   {libraryIndex:library(),dropStages:loss?")
+          s=s.replace(" const optionalIdeas=[entry", """ options[0].evidence=identity('hotel');
+           museum.evidence=identity('museum');
+           const optionalIdeas=[entry""")
+          s=s.replace("entry('Gallery','14:00','14:30',park)", "entry('Gallery','14:00','14:30',{...location('Gallery'),evidence:identity('gallery')})")
+          s=s.replace("entry('Unconfirmed event',null,null,park)", "entry('Unconfirmed event',null,null,{...location('Garden'),evidence:identity('garden')})")
+          s=s.replace("  await click('تعديل Gallery');","""  const previousPhoto=page.getByTestId('schedule-entry').filter({hasText:'Gallery'}).getByTestId('visit-photo');
+            if(scenario==='allowed')assert.match(await previousPhoto.getAttribute('src'),/gallery[.]jpg$/);
+            await click('تعديل Gallery');""")
+          s=s.replace("  await click('تعديل Unconfirmed event');","""  const savedPhoto=page.getByTestId('schedule-entry').filter({hasText:'Unconfirmed event'}).getByTestId('visit-photo');
+            if(scenario==='allowed')assert.match(await savedPhoto.getAttribute('src'),/garden[.]jpg$/);
+            await click('تعديل Unconfirmed event');""")
+          s=s.replace("  await click('اعتمد الاستبدال');","""  if(scenario==='allowed'){
+             const photo=review.getByTestId('visit-photo');
+             if((await review.innerText()).includes('Unconfirmed event II'))assert.equal(await photo.count(),0);
+             else{
+              assert.match(await photo.getAttribute('src'),/garden[.]jpg$/);
+              await review.screenshot({path:join(process.env.PROOF,viewport.width+'-replacement.png')});
+             }
+            }
+            await click('اعتمد الاستبدال');""")
+          s=s.replace(" let page,web,submittedAt,clicks=0;", """ let page,web,submittedAt,clicks=0,phase=0;
+           const loaded=[];
+           async function card(target,slug){
+            const photo=target.getByTestId('visit-photo');
+            await target.waitFor();
+            if(scenario==='allowed'){
+             await photo.waitFor();
+             await photo.evaluate(el=>el.decode());
+             assert.ok((await photo.getAttribute('src')).endsWith('/'+slug+'.jpg'));
+             assert.equal(await photo.getAttribute('referrerpolicy'),'no-referrer');
+             assert.match(await target.innerText(),/RIHLA test · Synthetic license/);
+            }else{
+             await photo.waitFor({state:'detached'});
+             assert.doesNotMatch(await target.innerText(),/RIHLA test/);
+            }
+            assert.equal(await target.getByTestId('inline-source').count(),0);
+            assert.equal(await target.getByTestId('visit-no-photo').count(),0);
+            if(['absent','allowed'].includes(scenario))await target.screenshot({path:join(process.env.PROOF,[viewport.width,scenario,phase,slug].join('-')+'.png')});
+           }""")
+          s=s.replace("  page.setDefaultTimeout(9000);","""  page.setDefaultTimeout(9000);
+            await page.route('https://photos.example.org/**',async route=>{
+             const slug=route.request().url().split('/').pop().split('.')[0];
+             loaded.push(slug);
+             assert.equal(route.request().headers().referer,undefined);
+             if(scenario==='broken')return route.fulfill({status:404,body:''});
+             const color=slug==='hotel'?'#336e63':'#b9744b';
+             const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300" width="600" height="300"><rect width="600" height="300" fill="'+color+'"/><circle cx="420" cy="90" r="38" fill="#fce5a0"/><path d="M180 190V105L300 56L420 105V190Z" fill="#f9eacc"/><path d="M210 190V125M265 190V125M325 190V125M380 190V125" stroke="'+color+'" stroke-width="23"/><text x="300" y="238" font-family="sans-serif" text-anchor="middle" font-size="25" fill="white">TEST · '+slug+'</text></svg>';
+             return route.fulfill({status:200,contentType:'image/svg+xml',body:svg});
+            });""")
+          s=s.replace("  const summary=await program.innerText();","""  phase++;
+            await card(program.getByTestId('lodging-option').filter({hasText:'Hotel A'}),'hotel');
+            assert.equal(await program.getByTestId('lodging-option').filter({hasText:'Hotel B'}).getByTestId('visit-photo').count(),0);
+            const summary=await program.innerText();""")
+          s=s.replace("  const content=summary+", """  await card(program.getByTestId('schedule-entry').filter({hasText:'Fixed museum'}).filter({hasNotText:'مشي'}).first(),'museum');
+            assert.equal(await program.getByTestId('schedule-entry').filter({hasText:'Unconfirmed event II'}).getByTestId('visit-photo').count(),0);
+            const content=summary+""")
+          s=s.replace('  checkWrites();',"""  checkWrites();
+            if(['absent','wrong','expired'].includes(scenario))assert.deepEqual(loaded,[]);
+            else assert.ok(loaded.includes('hotel')&&loaded.includes('museum')&&loaded.includes('gallery'));
+            if(scenario==='broken')for(const slug of ['hotel','museum','gallery','garden'])assert.ok(loaded.filter(x=>x===slug).length<=4);
+            console.log('MEDIA_PROOF '+JSON.stringify({scenario,viewport,phase,requests:loaded.length}));""")
+          s=s.replace('for(const loss of [false,true])await exercise(browser,loss,viewport)','await exercise(browser,scenario!=="absent",viewport)').replace('finally{await browser.close()}','finally{await browser.close();db.close();rmSync(indexRoot,{recursive:true,force:true})}')
+          s=s.replace('try{for(const viewport of','try{populate();for(scenario of ["absent","allowed","wrong","broken","expired"])for(const viewport of')
+          p.with_name('media-proof.mjs').write_text(s)
+          PY
+          node --check mobile/scripts/media-proof.mjs
+          node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --test-answer
+          node mobile/scripts/media-proof.mjs "$RUNNER_TEMP/out" --activities
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-card-comparison
+          path: ${{ runner.temp }}/proof/*.png
+          retention-days: 7
