@@ -39,6 +39,20 @@ function mediaFor(activityMedia,requestId){
  const rows=activityMedia.filter(row=>row?.requestId===requestId);
  return rows.length?{activityMedia:rows}:{};
 }
+// Resolve against the current view, not the original slot of a replaced
+// activity. The library belongs to the launcher, never the request body.
+async function displayed(host,model){
+ const output={...model};
+ delete output.activityMedia;
+ if(model.status!=='projected'||!host.libraryIndex||!host.travelerAnswerMedia)return output;
+ try{
+  const rows=await host.travelerAnswerMedia(structuredClone(model.view),host.libraryIndex);
+  if(Array.isArray(rows)&&rows.length)output.activityMedia=rows;
+ }catch{
+  // Photos are optional. Keep the text and the verified save snapshot intact.
+ }
+ return output;
+}
 function summary({id,revision,requestId,journey:j,decision}){
  const days=j.referencePlan.days;
  return {id,revision,requestId,kind:'private_reference_trip',destination:j.stops.map(s=>s.city).join(' — '),
@@ -81,7 +95,7 @@ export function sessionTrips(host){
    if(!travelerAnswer)return {requestId:host.id,revision:1,status:'original_only'};
    requireMatch(travelerAnswer.requestId===host.id&&travelerAnswer.revision===1);
    reviewed=structuredClone(travelerAnswer);
-   return travelerAnswer;
+   return displayed(host,travelerAnswer);
   }
   if(claims?.result==='needs_input'){
    reviewed=null;
@@ -94,10 +108,13 @@ export function sessionTrips(host){
   const flags=decision?{decision,canSaveDraft:decision.canSaveDraft,canApprove:decision.canApprove}:{canApprove:eligible(review)};
   return {...mediaFor(activityMedia,host.id),status:'itinerary_draft',requestId:host.id,trip:{revision:1},...flags,review,journey,bookingExecuted:false};
  }
- async function model(key){
+ async function model(key,includeMedia=true){
   const trip=await trips.detail(key);
   requireMatch(trip?.requestId===host.id&&trip.id===key&&Number.isSafeInteger(trip.revision));
-  if(trip.status==='projected')return answerModel(trip);
+  if(trip.status==='projected'){
+   const answer=answerModel(trip);
+   return includeMedia?displayed(host,answer):answer;
+  }
   const {context,response,activityMedia}=await host.result();
   const decision=decisions.readiness(trip,trip.readiness);
   return {...mediaFor(activityMedia,host.id),...(decision?{decision}:{}),id:key,kind:'private_reference_trip',requestId:host.id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints,host.mode,response,trip.dateProposal)};
@@ -106,7 +123,7 @@ export function sessionTrips(host){
   const items=await trips.list();
   const matching=items.filter(item=>item.requestId===host.id);
   return {trips:await Promise.all(matching.map(async item=>{
-   const current=await model(item.id);
+   const current=await model(item.id,false);
    return current.status==='projected'?answerSummary(current):summary(current);
   }))};
  }
@@ -124,7 +141,7 @@ export function sessionTrips(host){
   return receipt;
  }
  async function promote(key,body){
-  const current=await model(key);
+  const current=await model(key,false);
   requireMatch(decisions.canPromote(current)&&isDeepStrictEqual(body,{baseRevision:current.revision}));
   const {binding}=await host.recover();
   const receipt=await trips.save(binding,'approve',current.revision);
@@ -135,7 +152,7 @@ export function sessionTrips(host){
   const {previewFingerprint,...fields}=body;
   requireMatch(!Object.hasOwn(fields,'tripId'));
   const command={...fields,tripId:key};
-  const current=await model(key);
+  const current=await model(key,false);
   requireMatch(current.revision===command.baseRevision);
   if(current.status==='projected')return changeAnswer(trips,current,action,body);
   if(action==='approve')return trips.approve(command,previewFingerprint);
