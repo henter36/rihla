@@ -23,6 +23,45 @@ const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 function modelVenueLabelKeys(b){
  return [b.name,...b.aliases].map(name=>JSON.stringify([norm(b.city),norm(b.country),norm(name)]));
 }
+const mediaNameKey=(city,name)=>JSON.stringify([norm(city),norm(name)]);
+function mediaVenueDirectory(rows){
+ const names=new Map(),pages=new Map();
+ function append(map,key,row){
+  if(!map.has(key))map.set(key,[]);
+  map.get(key).push(row);
+ }
+ for(const {body} of rows){
+  const venue=JSON.parse(body);
+  for(const key of new Set([venue.name,...venue.aliases].map(name=>mediaNameKey(venue.city,name))))append(names,key,venue);
+  append(pages,venue.sourceUrl,venue);
+ }
+ return {names,pages};
+}
+function mediaSourceUrls(values){
+ const urls=new Set();
+ for(const value of values){
+  try{
+   const url=new URL(value);
+   if(text(value,2000)&&url.protocol==='https:'&&!url.username&&!url.password&&!url.hash)urls.add(url.href);
+  }catch{/* A malformed or unavailable citation authorizes nothing. */}
+ }
+ return urls;
+}
+function reviewedMediaBranch(venues,identityFor){
+ const identities=venues.map(venue=>identityFor(venue.id));
+ const canonical=identities[0]?.canonicalPlaceId;
+ return Boolean(canonical)&&identities.every(identity=>identity?.branchIdentityVerified===true&&identity.canonicalPlaceId===canonical);
+}
+function mediaCandidates(input,{names,pages},identityFor){
+ if(!only(input,['name','city','country','sourceUrls'])||!text(input.name)||!text(input.city,120)||
+  !(input.country===null||text(input.country,120))||!Array.isArray(input.sourceUrls))return [];
+ const venues=(names.get(mediaNameKey(input.city,input.name))??[]).filter(v=>input.country===null||norm(v.country)===norm(input.country));
+ // No name-only/chain/city fallback. Distinct observations of an ambiguous
+ // branch need a current reviewed identity link before sharing an image.
+ if(venues.length>1&&!reviewedMediaBranch(venues,identityFor))return [];
+ const urls=mediaSourceUrls(input.sourceUrls);
+ return venues.filter(v=>urls.has(v.sourceUrl)&&pages.get(v.sourceUrl).length===1).map(v=>v.id);
+}
 const clock=x=>Number.isSafeInteger(x)&&x>=0;
 const stamp=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(x)&&Number.isFinite(Date.parse(x))?Date.parse(x):null;
 const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
@@ -385,10 +424,27 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
  }
  let images;
  try{images=createPublicImages({db,policy:imagePolicy,current,transaction,purge,itemRow,snapshot,excluded,audit})}catch(e){db.close();throw e}
- const {coverageInTransaction,writePreservingApprovedVenueImages,...imageOperations}=images;
+ const {coverageInTransaction,writePreservingApprovedVenueImages,displayForItemsInTransaction,...imageOperations}=images;
  return {
   ...partnerCatalog,
   ...imageOperations,
+  // Internal display-time matching, not an external lookup or persisted trip
+  // association. Read the existing approved images in the same transaction
+  // as their exact independent venue identity and current rights.
+  displayVenueMedia(requests){
+   if(!Array.isArray(requests))throw fail('INDEX_LOOKUP_INVALID');
+   if(!requests.length)return [];
+   return transaction(()=>{
+    const n=current();purge(n);
+    const directory=mediaVenueDirectory(db.prepare("SELECT body FROM public_index_items WHERE kind='venue' ORDER BY id").all());
+    const candidates=requests.map(request=>mediaCandidates(request,directory,placeIdentity.byObservation));
+    const approved=displayForItemsInTransaction(candidates.flat(),n);
+    return candidates.map(ids=>{
+     const itemId=ids.find(id=>approved.has(id));
+     return itemId?{itemId,displayImages:approved.get(itemId)}:null;
+    });
+   });
+  },
   // Trusted server/operator principals only; no HTTP exposure in this slice.
   stageDraft(principal,raw){return stage(principal,raw,'manual')},
   // Bulk intake creates independent review drafts, never published records.
