@@ -6,7 +6,7 @@ import {Stepper} from './screens/PreferenceEditor';
 const {color:c}=require('./tokens.cjs');
 const {fullDate,monthYear}=require('./format.cjs');
 const {nextRange}=require('./written-trip.cjs');
-const {range}=require('./general-entry.cjs');
+const {range,durationNotice}=require('./general-entry.cjs');
 const {localToday}=require('./picker-model.cjs');
 const {infer,manual,search,interests}=require('./request-choices.cjs');
 function Grid({items,selected,pick,cols=items.length}){
@@ -117,6 +117,7 @@ function Booked({form:f,put,Field,Fixed}){
  </>;
 }
 export default function RequestChoices({form:f,onChange:change,Field,Fixed,More}){
+ const notice=durationNotice(f);
  const put=(k,patch)=>change(manual(f,k,patch));
  const common={form:f,change},controls={form:f,put,Field};
  return <View style={s.body}>
@@ -129,6 +130,7 @@ export default function RequestChoices({form:f,onChange:change,Field,Fixed,More}
   </>}
   <Group {...common} name="الوجهة" value={[f.origin,f.destination].filter(Boolean).join(' — ')}><City {...controls}/></Group>
   <Group {...common} name="تاريخ السفر" value={f.writtenWhen||f.month||[fullDate(f.startDate),fullDate(f.lastDate)].filter(Boolean).join(' — ')||f.when}><Dates {...controls}/></Group>
+  {!!notice&&<Txt weight="semibold">{notice}</Txt>}
   {!(f.startDate&&f.lastDate)&&<Group {...common} name="كم المدة؟" value={f.durationDays&&f.durationDays+' أيام'}>
    <Grid items={Object.keys(days)} selected={Object.keys(days).filter(k=>days[k]===f.durationDays)} pick={key=>put('durationDays',{durationDays:days[key]})}/>
    {!!f.durationDays&&<Stepper label="مدة الرحلة بالأيام" min={1} max={14} value={f.durationDays} onChange={durationDays=>put('durationDays',{durationDays})}/>}

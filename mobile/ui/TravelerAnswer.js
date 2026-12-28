@@ -11,6 +11,7 @@ const basis={published:'منشور',estimate:'تقديري',traveler:'من ال�
 const kinds={activity:'نشاط',transport:'انتقال',meal:'وجبة',rest:'راحة',other:'فقرة'};
 const join=(...parts)=>parts.filter(Boolean).join(' · ');
 const endpoint=p=>join(p?.city,p?.country);
+const timing=e=>!e.start&&!e.end&&e.durationMinutes==null?'التوقيت غير محدد':join(span(e.start,e.end),duration(e.durationMinutes));
 const duration=n=>n===null?'المدة غير محددة':n+' دقيقة';
 const span=(a,b)=>[localText(a)||'غير محدد',localText(b)||'غير محدد'].join(' — ');
 function Readable({children}){
@@ -75,12 +76,12 @@ function Stay({stay,controls}){
 }
 function Entry({entry:e,day,editing,controls}){
  if(e.kind==='transport')return <View style={s.leg}>
-  <Line>{join(modeLabel(e.mode),e.title,duration(e.durationMinutes),span(e.start,e.end))}</Line>
+  <Line>{join(modeLabel(e.mode),e.title,timing(e))}</Line>
   {(e.from||e.to)&&<Line>{span(e.from?.name,e.to?.name)}</Line>}
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
  </View>;
  return <View style={s.card}>
-  <Txt weight="semibold">{join(kinds[e.kind],span(e.start,e.end),duration(e.durationMinutes))}</Txt>
+  <Txt weight="semibold">{join(kinds[e.kind],timing(e))}</Txt>
   <Title>{e.title}</Title>
   {e.kind==='activity'&&<LocalPhoto label={e.place?.name} art={placeArt({city:e.place?.city||day.city,zone:day.zone,place:e.place?.name,address:e.place?.address})}/>}
   <Place item={e.place} title={e.title}/><Place label="من" item={e.from}/><Place label="إلى" item={e.to}/>
@@ -181,7 +182,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   }catch{fail(true);notify({id:activityId||optionId,text:'تعذر التحقق من الحفظ. افتح الرحلة مجددًا.'})}
   finally{show(null)}
  }
- const controls={reviewActivity,activityChoices:trip?model?.activityChoices:null,view:model?.view,pending,notice,busy,saved:!!trip,preview,approve,cancel:()=>show(null)};
+ const controls={reviewActivity,warnings:model?.review.unresolved,activityChoices:trip?model?.activityChoices:null,view:model?.view,pending,notice,busy,saved:!!trip,preview,approve,cancel:()=>show(null)};
  useEffect(()=>{
   let live=true;
   answerReader(source).read(trip).then(value=>{if(live)setModel(value)}).catch(()=>{if(live)fail(true)});

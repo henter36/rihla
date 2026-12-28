@@ -47,4 +47,14 @@ function activityApi(post,read,equal){
  }
  return {preview,approve};
 }
-module.exports={activityApi,activityPlan};
+function newWarnings(previous,next){
+ const added=next.filter(item=>!previous.some(old=>old.code===item.code&&old.id===item.id));
+ return added.filter(item=>item.code!=='ENTRY_TIMING_UNRESOLVED'||
+  !added.some(other=>other.id===item.id&&other.code==='ACTIVITY_REPLACEMENT_TIME_REVIEW'));
+}
+function costChanged(before,after){
+ if(!before||!after)return before!==after;
+ const values=s=>[s.scope,s.totals,[...new Set(s.missing.map(m=>m.reason))].sort(),s.notIncluded];
+ return JSON.stringify(values(before))!==JSON.stringify(values(after));
+}
+module.exports={activityApi,activityPlan,newWarnings,costChanged};
