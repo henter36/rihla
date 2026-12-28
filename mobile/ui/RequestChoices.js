@@ -8,7 +8,7 @@ const {fullDate,monthYear}=require('./format.cjs');
 const {nextRange}=require('./written-trip.cjs');
 const {range,durationNotice}=require('./general-entry.cjs');
 const {localToday}=require('./picker-model.cjs');
-const {confirmRoute,infer,manual,search,interests}=require('./request-choices.cjs');
+const {confirmDestination,confirmRoute,infer,manual,search,interests}=require('./request-choices.cjs');
 function Grid({items,selected,pick,cols=items.length}){
  const rows=[];
  for(let i=0;i<items.length;i+=cols)rows.push(items.slice(i,i+cols));
@@ -125,6 +125,7 @@ function partyLabel(f){
 }
 function routeLabel(form){
  const {origin,destination}=form.routeHint??form;
+ if(form.destinationHint)return (origin?'من '+origin+' إلى ':'')+form.destinationHint+' · بانتظار التأكيد';
  if(!origin)return destination;
  const label=destination?'من '+origin+' إلى '+destination:'من '+origin;
  return form.routeHint?label+' · بانتظار التأكيد':label;
@@ -142,6 +143,7 @@ export default function RequestChoices({form:f,onChange:change,Field,Fixed,More}
    <Txt weight="bold">هذا ما فهمناه</Txt>
   </>}
   <Group {...common} name="الوجهة" value={routeLabel(f)}><City {...controls}/></Group>
+  {f.writing&&f.destinationHint&&<Button title="تأكيد الوجهة" onPress={()=>change(confirmDestination(f))}/>}
   {f.writing&&f.routeHint&&<Button title="تأكيد المسار" onPress={()=>change(confirmRoute(f))}/>}
   <Group {...common} name="تاريخ السفر" value={f.writtenWhen||f.month||[fullDate(f.startDate),fullDate(f.lastDate)].filter(Boolean).join(' — ')||f.when}><Dates {...controls}/></Group>
   {!!notice&&<Txt weight="semibold">{notice}</Txt>}
