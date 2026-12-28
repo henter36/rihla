@@ -67,6 +67,9 @@ test('an unqualified date range never supplies a year or a family count',()=>{
 test('departure offsets, companions and unconfirmed ranges stay separate',()=>{
  const after=fields.infer({},'نسافر دبي بعد أسبوع بدون أطفال');
  assert.equal(after.durationDays,null);
+ assert.equal(fields.infer({},'نسافر دبي لمدة أسبوع').durationDays,7);
+ assert.equal(fields.infer({},'بعد ٥ أيام').durationDays,null);
+ assert.equal(fields.infer({},'بعد أسبوع لمدة ٣أيام').durationDays,3);
  assert.equal(after.party,null);
  assert.equal(fields.infer({},'مع أصدقائي').party,'أصدقاء');
  assert.equal(fields.infer({},'بعد أسبوع لمدة خمسة أيام').durationDays,5);
