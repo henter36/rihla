@@ -25,6 +25,9 @@ function localText(value){
 }
 const {sameJson}=require('./program-refresh.cjs');
 const causes={
+ ACTIVITY_REMOVAL_CONNECTION_REVIEW:'بعد حذف الزيارة، راجع الانتقالات المتبقية',
+ ACTIVITY_REPLACEMENT_CONNECTION_REVIEW:'راجع التنقل من وإلى النشاط البديل',
+ ACTIVITY_REPLACEMENT_TIME_REVIEW:'راجع توقيت النشاط البديل',
  SELECTED_TRAVEL_ENTRY_REVIEW:'راجع توقيت هذه الفقرة مع رحلة السفر المختارة',
  SELECTED_TRAVEL_CONNECTION_REVIEW:'راجع توقيت الانتقال مع رحلة السفر المختارة',SELECTED_LODGING_CONNECTION_REVIEW:'راجع الانتقالات من وإلى المبيت المختار',
  SELECTED_TRAVEL_WINDOW_REVIEW:'راجع وقت الرحلة مع فترة سفرك',SELECTED_TRAVEL_RETURN_DATE_REVIEW:'تحقق من تاريخ الوصول عند العودة',
@@ -49,13 +52,13 @@ const causes={
  TRAVEL_LINK_UNRESOLVED:'محطات السفر غير محسومة',TRAVEL_ORDER_CONFLICT:'تعارض في ترتيب السفر',
  TRAVEL_TIME_CONFLICT:'تعارض في أوقات السفر',TRAVEL_TIMING_UNRESOLVED:'أوقات السفر غير محسومة'
 };
-function explain(view,{code,id}){
+function explain(view,{code,id},replacement){
  if(code==='DAY_COVERAGE_UNRESOLVED'){
   const dates=typeof id==='string'?id.split('/').map(value=>fullDate(value)).filter(Boolean):[];
   return [causes[code],...new Set(dates)].join(' · ');
  }
  const day=view.days.find(d=>d.id===id||d.schedule.some(e=>e.id===id));
- const item=day?.schedule.find(e=>e.id===id);
+ const item=replacement&&replacement.id===id?replacement:day?.schedule.find(e=>e.id===id);
  const stay=view.lodging.find(s=>s.id===id);
  return [causes[code]??'تفصيل يحتاج مراجعة',localText(day?.date),item?.title,stay?.city].filter(Boolean).join(' · ');
 }
@@ -95,6 +98,6 @@ function answerReader({get,post,generalPreview}){
   if(entry?.start!==choice.start||saved.review.conflicts.length)throw new Error('Unverified change');
   return saved;
  }
- return {read,save,edit,options:require('./answer-options.cjs').optionApi(post,read,sameJson)};
+ return {read,save,edit,activities:require('./answer-activities.cjs').activityApi(post,read,sameJson),options:require('./answer-options.cjs').optionApi(post,read,sameJson)};
 }
 module.exports={modeLabel,localStamp,localText,answerReader,explain,safeLink,canSave};

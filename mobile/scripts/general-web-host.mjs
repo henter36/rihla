@@ -60,12 +60,15 @@ function send(res,status,data){
  res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
  res.end(JSON.stringify(data));
 }
-function lossStage(path){
+function lossStage(path,body){
  if(path.endsWith('/approve-draft'))return 'promote';
  if(path==='/general/finalize')return 'finalize';
  if(path==='/general/run')return 'run';
  if(path.endsWith('/reference-visit-edit/approve'))return 'edit';
- if(path==='/general/trips/edit-approve')return 'option';
+ if(path==='/general/trips/edit-approve'){
+  const kind=body.command?.kind;
+  return ['remove_activity','replace_activity'].includes(kind)?kind:'option';
+ }
  if(path.startsWith('/itineraries/')&&path.endsWith('/approve'))return 'save';
  return null;
 }
@@ -105,7 +108,7 @@ async function serve(directory,open,dropStages){
    const body=await payload(req);
    if(sessions.resolve(token)?.id!==ownerId)throw denied(401);
    const answer=await api.post(req.url,body);
-   const stage=lossStage(req.url);
+   const stage=lossStage(req.url,body);
    if(losses.delete(stage)){
     dropped.push(stage);
     res.writeHead(200,{'Content-Type':'application/json','Content-Length':'256'});
