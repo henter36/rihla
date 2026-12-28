@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ed3422cd0b438a1caf0eaa886ad4d5d17bf243e8
+          ref: 0859f9cfdd8c0f761850ad37992aaec29e0577fd
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
