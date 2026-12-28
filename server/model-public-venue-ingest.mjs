@@ -130,9 +130,16 @@ export function ingestTravelerAnswerPublicPlaces({snapshot,raw,publicPlaceObserv
  if(!libraryIndex)return {...empty};
  let candidates,venues;
  try{
-  candidates=nativeCandidates(readTravelerAnswer(snapshot,raw));
+  // The native contract represents an owned appointment as an ordinary
+  // activity. Its venue must not seed the shared index, even if a public
+  // source verifies it or the model uses a different activity title.
+  const protectedPlaces=new Set((snapshot?.context?.ownedAppointments??[]).map(a=>a?.place).filter(label).map(norm));
+  const privateName=name=>label(name)&&protectedPlaces.has(norm(name));
+  candidates=nativeCandidates(readTravelerAnswer(snapshot,raw)).filter(candidate=>!privateName(candidate.name));
   const prepared=Array.isArray(publicPlaceObservations)?publicPlaceObservations:[];
-  venues=eligibleVenues(candidates,[...prepared,...readPublicVenueObservations(publicSourcePages)]);
+  const observations=[...prepared,...readPublicVenueObservations(publicSourcePages)]
+   .filter(row=>publicEvidence(row)&&![row.name,...row.aliases].some(privateName));
+  venues=eligibleVenues(candidates,observations);
  }catch{return {...empty}}
  return writeVenues(libraryIndex,candidates,venues);
 }

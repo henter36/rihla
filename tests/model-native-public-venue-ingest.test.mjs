@@ -16,11 +16,11 @@ const snapshot={taskIdentity:{task,strategy,version,fingerprint},context:{secret
 const context={destination:'Madrid',destinationCountry:'Spain',startDate:'2027-05-04',endDate:'2027-05-05',planning:{zone:'Europe/Madrid'},ownedAppointments:[]};
 const fixture=()=>JSON.parse(syntheticTravelerAnswer({model:'synthetic-only',input:JSON.stringify(context),text:{format}}).output[0].content[0].text);
 const wrap=answer=>({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(answer)}]}]});
-function source(name,key,type='Museum',city='Madrid'){
+function source(name,key,type='Museum',city='Madrid',alternateName){
  const url='https://city.example.org/places/'+key;
  const evidence={claim:'PRIVATE CLAIM',basis:'published',url,excerpt:'PRIVATE EXCERPT',observedAt:checkedAt};
  const page={url,format:'html',retrievedAt:checkedAt,html:'<script type="application/ld+json">'+JSON.stringify({
-  '@context':'https://schema.org','@type':type,'@id':url+'#venue',url,name,address:{'@type':'PostalAddress',addressLocality:city,addressCountry:'Spain',streetAddress:'1 Public Street'}})+'</script>'};
+  '@context':'https://schema.org','@type':type,'@id':url+'#venue',url,name,alternateName,address:{'@type':'PostalAddress',addressLocality:city,addressCountry:'Spain',streetAddress:'1 Public Street'}})+'</script>'};
  return {evidence,page:{policyId:'publisher',page},place:{name,city,country:'Spain',address:'1 Public Street',evidence:[evidence]}};
 }
 function setup(t){
@@ -71,4 +71,24 @@ test('native ingestion does not require dates, a complete itinerary or traveler 
  assert.equal(run(h,raw,[{...row.page,policyId:'unapproved'}]).inserted,0);
  assert.equal(run(h,raw,[row.page],{libraryIndex:{ingestTrustedPublicVenueObservations(){throw new Error('unavailable')}}}).status,'partial_or_unavailable');
  assert.equal(run(h,raw,[row.page]).inserted,1);
+});
+
+test('owned appointment venues never enter the shared index through native activities, ideas, meals, hotels or source aliases',t=>{
+ const h=setup(t),answer=fixture(),day=answer.days[0],entry=day.schedule[0];
+ const privateVenue=source('Private Place','private'),alias=source('Different venue label','alias','Museum','Madrid','Private Place');
+ const hotel=source('Private Place','private-hotel','Hotel'),publicVenue=source('Public Gallery','gallery','ArtGallery');
+ Object.assign(entry,{title:'A different title',place:privateVenue.place});
+ day.optionalIdeas.push({...structuredClone(entry),title:'Another title',start:null,end:null});
+ day.schedule.push({...structuredClone(entry),kind:'meal',title:'Lunch title'},
+  {...structuredClone(entry),place:alias.place}, {...structuredClone(entry),place:publicVenue.place});
+ Object.assign(answer.lodging[0].options[0],{name:hotel.place.name,address:hotel.place.address,evidence:[hotel.evidence]});
+ const privateSnapshot={...snapshot,context:{...context,ownedAppointments:[{title:'Private meeting',place:'  Ｐｒｉｖａｔｅ   Place  '}]}};
+ const raw=wrap(answer),before=structuredClone(raw),pages=[privateVenue,alias,hotel,publicVenue].map(row=>row.page);
+ const counts=run(h,raw,pages,{snapshot:privateSnapshot});
+ assert.equal(counts.inserted,1);
+ assert.deepEqual(h.db.modelPlaceKnowledge({destination:'Madrid'}).observations.map(row=>row.name),['Public Gallery']);
+ assert.deepEqual(raw,before);
+ h.reopen();
+ assert.equal(run(h,raw,pages,{snapshot:privateSnapshot}).inserted,0);
+ assert.deepEqual(h.db.modelPlaceKnowledge({destination:'Madrid'}).observations.map(row=>row.name),['Public Gallery']);
 });
