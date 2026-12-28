@@ -10,7 +10,6 @@ import {enterTravelerWeb,startGeneralOperator} from './general-browser.mjs';
 import {exportGeneralOperatorWeb,restrictDesktopEnvironment} from '../../scripts/research-general-operator-web.mjs';
 import {canSave} from '../ui/traveler-answer.cjs';
 
-const lookup='استرجع الطلب السابق دون بحث جديد';
 const open='افتح البرنامج';
 const schedule=trip=>trip.view.days.map(day=>day.schedule);
 const clean=s=>s.replace(/[\s\u200e\u200f\u2066-\u2069]/g,'');
@@ -34,7 +33,7 @@ function verifyChange(before,after,choice){
  entry.end=String(Math.floor(end/60)).padStart(2,'0')+':'+String(end%60).padStart(2,'0');
  assert.deepEqual(schedule(after),expected);
 }
-async function session(ctx,settings,stages,exercise){
+async function session(ctx,settings,stages,exercise,dropRead=false){
  const {browser,site,viewport,lost,report,evidence}=ctx;
  const dropStages=lost?stages:[];
  const web=await startGeneralOperator(site,settings,{dropStages});
@@ -46,6 +45,12 @@ async function session(ctx,settings,stages,exercise){
   await page.route('**/*',route=>{
    const request=route.request(),url=new URL(request.url());
    if(url.origin!==web.base)return route.abort();
+   if(dropRead&&request.method()==='GET'&&url.pathname==='/itineraries/'+settings.requestId&&!report.readLost){
+    const response=await route.fetch({maxRedirects:0});
+    report.readLost=response.ok();
+    await response.dispose();
+    return route.abort();
+   }
    if(request.method()==='POST'&&url.pathname!=='/general/sessions'){
     const stage=url.pathname.endsWith('/reference-visit-edit/approve')?'edit':'save';
     if(!/^\/(itineraries\/[^/]+|trips\/[^/]+\/reference-visit-edit)\/approve$/.test(url.pathname)||!stages.includes(stage)||writes.includes(stage)){
@@ -61,9 +66,10 @@ async function session(ctx,settings,stages,exercise){
   const shot=async label=>{
    if(evidence)await page.screenshot({fullPage:true,path:join(evidence,label+'.png')});
   };
+  const started=performance.now();
   await enterTravelerWeb(page,web);
   const program=page.getByTestId('traveler-program');
-  await exercise({page,button,click,shot,program});
+  await exercise({started,page,button,click,shot,program});
   assert.deepEqual(writes,stages);
   assert.deepEqual(web.dropped(),dropStages);
   assert.equal(report.rejected,0);
@@ -79,7 +85,10 @@ async function inspect(ui,view,prefix){
  for(const [index,day] of view.days.entries()){
   await click('عرض اليوم '+(index+1));
   const text=clean(await program.innerText());
-  for(const entry of day.schedule)if(entry.title)assert.ok(text.includes(clean(entry.title)));
+  for(const entry of day.schedule){
+   if(entry.title)assert.ok(text.includes(clean(entry.title)));
+   if(entry.start&&entry.end)assert.ok(text.includes(entry.start+'—'+entry.end));
+  }
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await shot(prefix+'-day-'+(index+1));
   await click('ملخص الأيام');
@@ -92,13 +101,18 @@ async function replay(ctx,settings){
  const current=()=>api.trips.list()[0];
  report.previouslySaved=!!current();
  if(!report.previouslySaved){
+  if(ctx.lost){
+   await session(ctx,settings,[],async ui=>{
+    await ui.page.getByText(/تعذر التحقق من النسخة/).waitFor();
+    assert.ok(report.readLost&&!current());
+    await ui.shot('lost-read');
+   },true);
+   settings.reopen();
+  }
   const allowed=canSave(draft);
   await session(ctx,settings,allowed?['save']:[],async ui=>{
-   await ui.button(lookup).waitFor();
-   const start=performance.now();
-   await ui.click(lookup);
    await ui.program.waitFor();
-   report.tableMs=Math.round(performance.now()-start);
+   report.tableMs=Math.round(performance.now()-ui.started);
    await inspect(ui,draft.view,'draft');
    if(!allowed){
     assert.equal(await ui.button('احفظ في رحلاتي').count(),0);
