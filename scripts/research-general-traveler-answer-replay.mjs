@@ -16,7 +16,7 @@ const invalid=()=>fail('GENERAL_NATIVE_REPLAY_INVALID');
 const mismatch=()=>fail('GENERAL_NATIVE_REPLAY_SOURCE_CHANGED');
 const digest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const refused=new Set(['REFERENCE_EDIT_INVALID','REFERENCE_EDIT_PROTECTED','REFERENCE_EDIT_WINDOW_CONFLICT']);
-const codes=items=>[...new Set(items.map(item=>item.code))].sort();
+const codes=items=>[...new Set(items.map(item=>item.code))].sort((a,b)=>a.localeCompare(b));
 const dbName=testOnly=>testOnly?'general-operator-test.sqlite':'general-operator.sqlite';
 const scope=testOnly=>testOnly?'single_operator_test_request':'single_live_general_request';
 

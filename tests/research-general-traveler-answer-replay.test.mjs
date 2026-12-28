@@ -19,7 +19,7 @@ const rates={inputUsdPerMillion:1,cachedUsdPerMillion:0.1,outputUsdPerMillion:2,
 const input={origin:'PRIVATE ORIGIN',destination:'PRIVATE DESTINATION',startDate:'2027-06-01',endDate:'2027-06-03',
  travelers:{adults:2,children:0},planning:{zone:'Europe/Madrid'},travelerScenario:{returnCity:'PRIVATE ORIGIN'},
  fixedAppointments:[{date:'2027-06-01',title:'PRIVATE FIXED',place:'PRIVATE MUSEUM',start:600,duration:60}]};
-const contents=dir=>Object.fromEntries(readdirSync(dir).filter(n=>!n.endsWith('-shm')).sort().map(name=>[name,readFileSync(join(dir,name))]));
+const contents=dir=>Object.fromEntries(readdirSync(dir).filter(n=>!n.endsWith('-shm')).sort((a,b)=>a.localeCompare(b)).map(name=>[name,readFileSync(join(dir,name))]));
 async function setup(t,{saved=false,form=input}={}){
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'native-replay-test-')));
  t.after(()=>rmSync(directory,{recursive:true,force:true}));
@@ -53,7 +53,7 @@ async function setup(t,{saved=false,form=input}={}){
 const replay=f=>replayNativeTravelerArchive(f.directory,owner,f.requestId,f.sha256,{testOnly:true});
 test('native archive replay saves a draft and exercises alternatives, fixed visit, time edit, restart and exact replay off the source',async t=>{
  const f=await setup(t),before=contents(f.directory);
- const fetch=t.mock.method(globalThis,'fetch',()=>{throw Error('network forbidden')});
+ const fetch=t.mock.method(globalThis,'fetch',()=>{throw new Error('network forbidden')});
  const proof=await replay(f);
  assert.equal(proof.status,'passed');assert.equal(proof.source,'synthetic_archive');
  assert.equal(proof.savedPreviously,false);assert.equal(proof.initialRevision,2);
@@ -116,7 +116,7 @@ test('owner CLI path consumes a live-shaped archive without a grant or provider,
  }finally{ledger.close()}
  const [row]=readGeneralOperatorStore(directory,owner,{requestIds:[requestId]}).claims;
  writeFileSync(join(directory,'general-operator-approval.json'),'not a usable grant',{mode:0o600});
- const before=contents(directory),fetch=t.mock.method(globalThis,'fetch',()=>{throw Error('network forbidden')});
+ const before=contents(directory),fetch=t.mock.method(globalThis,'fetch',()=>{throw new Error('network forbidden')});
  const proof=await replayNativeTravelerArchive(directory,owner,requestId,row.original.sha256);
  assert.equal(proof.source,'provider_archive'); // denotes storage scope, not an actual provider call in this fixture
  assert.equal(proof.exactReplays,3);assert.equal(proof.sourceUnchanged,true);
