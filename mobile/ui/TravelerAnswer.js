@@ -164,6 +164,8 @@ function Program({model,editing,controls}){
 }
 export default function TravelerAnswer({source,trip,onSaved,onBack}){
  const [model,setModel]=useState(null),[error,setError]=useState(false),[busy,setBusy]=useState(false);
+ const [readFailed,setReadFailed]=useState(false);
+ const [attempt,setAttempt]=useState(0);
  const lock=useRef(false);
  const [pending,setPending]=useState(null),[notice,setNotice]=useState(null);
  async function preview(kind,target,id){
@@ -201,9 +203,10 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
  const controls={reviewActivity,warnings:model?.review.unresolved,activityChoices:trip?model?.activityChoices:null,view:model?.view,pending,notice,busy,saved:!!trip,preview,approve,cancel:()=>setPending(null)};
  useEffect(()=>{
   let live=true;
-  answerReader(source).read(trip).then(value=>{if(live)setModel(value)}).catch(()=>{if(live)setError(true)});
+  setModel(null);setReadFailed(false);
+  answerReader(source).read(trip).then(value=>{if(live)setModel(value)}).catch(()=>{if(live)setReadFailed(true)});
   return ()=>{live=false};
- },[source,trip]);
+ },[source,trip,attempt]);
  async function change(choice){
   if(lock.current||pending)return;
   lock.current=true;setBusy(true);setNotice(null);
@@ -221,6 +224,10 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   }catch{setError(true)}
  }
  return <View style={{flex:1}}><ScrollView contentContainerStyle={s.body}>
+  {readFailed&&!error&&<>
+   <Txt style={s.error}>تعذر فتح البرنامج. يمكنك استرجاع النسخة نفسها دون إعداد برنامج جديد.</Txt>
+   <Button title="استرجع البرنامج" onPress={()=>{setReadFailed(false);setAttempt(attempt+1)}}/>
+  </>}
   {error&&<Txt style={s.error}>تعذر التحقق من النسخة. راجع رحلاتي قبل المحاولة مجددًا.</Txt>}
   {model?.status==='projected'?<View testID="traveler-program" style={s.stack}>
    <Title>{trip?'مسودة محفوظة':'مسودة البرنامج'}</Title><Program controls={controls} model={model} editing={trip&&!pending&&model.choices?{choices:model.choices,busy,change}:null}/>

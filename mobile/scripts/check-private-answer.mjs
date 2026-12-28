@@ -34,9 +34,10 @@ function verifyChange(before,after,choice){
  entry.end=String(Math.floor(end/60)).padStart(2,'0')+':'+String(end%60).padStart(2,'0');
  assert.deepEqual(schedule(after),expected);
 }
-async function session(ctx,settings,stages,exercise,dropRead=false){
+async function session(ctx,settings,stages,exercise,readPath=null){
  const {browser,site,viewport,lost,report,evidence}=ctx;
  const dropStages=lost?stages:[];
+ let reads=0;
  const web=await startGeneralOperator(site,settings,{dropStages});
  let page;
  try{
@@ -46,9 +47,11 @@ async function session(ctx,settings,stages,exercise,dropRead=false){
   await page.route('**/*',async route=>{
    const request=route.request(),url=new URL(request.url());
    if(url.origin!==web.base)return route.abort();
-   if(dropRead&&request.method()==='GET'&&url.pathname==='/itineraries/'+settings.requestId&&!report.readLost){
+   const reading=lost&&request.method()==='GET'&&url.pathname===readPath;
+   if(reading)reads++;
+   if(reading&&reads===1){
     const response=await route.fetch({maxRedirects:0});
-    report.readLost=response.ok();
+    assert.ok(response.ok());
     await response.dispose();
     return route.abort();
    }
@@ -70,7 +73,21 @@ async function session(ctx,settings,stages,exercise,dropRead=false){
   const started=performance.now();
   await enterTravelerWeb(page,web);
   const program=page.getByTestId('traveler-program');
-  await exercise({started,page,button,click,shot,program});
+  const recover=async label=>{
+   if(!lost||!readPath)return;
+   await button('استرجع البرنامج').waitFor();
+   assert.equal(await button('احفظ في رحلاتي').count(),0);
+   assert.equal(writes.length,0);
+   await shot('lost-'+label);
+   const start=performance.now();
+   await click('استرجع البرنامج');
+   await program.waitFor();
+   assert.equal(reads,2);
+   assert.equal(writes.length,0);
+   report.recoveryMs[label]=Math.round(performance.now()-start);
+   report.readLost=true;
+  };
+  await exercise({started,page,button,click,shot,program,recover});
   assert.deepEqual(writes,stages);
   assert.deepEqual(web.dropped(),dropStages);
   assert.equal(report.rejected,0);
@@ -103,16 +120,10 @@ async function replay(ctx,settings){
  const current=()=>api.trips.list()[0];
  report.previouslySaved=!!current();
  if(!report.previouslySaved){
-  if(ctx.lost){
-   await session(ctx,settings,[],async ui=>{
-    await ui.page.getByText(/تعذر التحقق من النسخة/).waitFor();
-    assert.ok(report.readLost&&!current());
-    await ui.shot('lost-read');
-   },true);
-   settings.reopen();
-  }
   const allowed=canSave(draft);
   await session(ctx,settings,allowed?['save']:[],async ui=>{
+   await ui.recover('read');
+   assert.ok(!current());
    await ui.program.waitFor();
    report.tableMs=Math.round(performance.now()-ui.started);
    report.cards.draft=await inspect(ui,draft.view,'draft');
@@ -126,7 +137,7 @@ async function replay(ctx,settings){
    assert.deepEqual(current().view,draft.view);
    await ui.shot('saved');
    report.saved=true;
-  });
+  },'/itineraries/'+requestId);
   if(report.blocked)return report;
   settings.reopen();
  }
@@ -138,6 +149,7 @@ async function replay(ctx,settings){
   await ui.button(open).waitFor();
   const start=performance.now();
   await ui.click(open);
+  await ui.recover('open');
   await ui.program.waitFor();
   report.openMs=Math.round(performance.now()-start);
   report.cards.opened=await inspect(ui,before.view,'opened');
@@ -148,7 +160,7 @@ async function replay(ctx,settings){
   verifyChange(before,current(),target.choice);
   await ui.shot('edited');
   report.edited=true;
- });
+ },'/trips/'+encodeURIComponent(before.id)+'/model');
  const final=current();
  report.remainingConflicts=final.review.conflicts.length;
  settings.reopen();
@@ -163,7 +175,7 @@ async function replay(ctx,settings){
 export async function checkArchive(options){
  const {withNativeTravelerArchiveCopy}=await import('../../scripts/research-general-traveler-answer-replay.mjs');
  const {store,owner,requestId,digest,testOnly=false}=options;
- const report={cards:{},interactions:0,rejected:0,saved:false,edited:false,reopened:false,losses:[]};
+ const report={cards:{},recoveryMs:{},interactions:0,rejected:0,saved:false,edited:false,reopened:false,losses:[]};
  const result=await withNativeTravelerArchiveCopy(store,owner,requestId,digest,settings=>replay({...options,report},settings),{testOnly});
  return {...result,integrityStatus:result.status,status:journeyStatus(result.proof)};
 }
