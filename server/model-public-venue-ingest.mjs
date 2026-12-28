@@ -5,6 +5,8 @@ import {readVersionedPlanTaskValue} from './reference-plan-task-result.mjs';
 import {referencePlanTaskDefinition} from './reference-plan-task-definition.mjs';
 import {partialReferenceTaskDefinition} from './reference-partial-task-definition.mjs';
 import {referenceWholeTaskDefinition} from './reference-whole-task-definition.mjs';
+import {readTravelerAnswer} from './reference-traveler-answer-read.mjs';
+import {readPublicVenueObservations} from './public-source-observation-reader.mjs';
 
 const definitions=new Map([[1,referencePlanTaskDefinition],[2,partialReferenceTaskDefinition],[3,referenceWholeTaskDefinition]]);
 const label=x=>typeof x==='string'&&x.trim().length>0;
@@ -31,6 +33,26 @@ function wholeCandidates(value){
   return group.options.map(option=>placeCandidate(option,stop?.city,stop?.country??null));
  });
  return [...days,...lodging].filter(Boolean);
+}
+function nativeCandidate(place,city,country,evidence){
+ if(!label(place?.name)||!label(city))return null;
+ const urls=new Set([...place.evidence,...evidence].filter(item=>item.basis==='published'&&label(item.url)).map(item=>item.url));
+ if(!urls.size)return null;
+ return {name:place.name,address:place.address,city,country,urls};
+}
+function nativeCountry(stops,city){
+ const countries=stops.filter(stop=>same(stop.city,city)&&label(stop.country)).map(stop=>stop.country);
+ return countries.length&&countries.every(country=>same(country,countries[0]))?countries[0]:null;
+}
+function nativeEntryCandidate(entry,day,stops){
+ if(!entry.place||!['activity','meal'].includes(entry.kind))return null;
+ const city=entry.place.city??day.city,country=entry.place.country??nativeCountry(stops,city);
+ return nativeCandidate(entry.place,city,country,entry.evidence);
+}
+function nativeCandidates(answer){
+ const days=answer.days.flatMap(day=>[...day.schedule,...day.optionalIdeas].map(entry=>nativeEntryCandidate(entry,day,answer.stops)));
+ const hotels=answer.lodging.flatMap(stay=>stay.options.map(option=>nativeCandidate(option,stay.city,nativeCountry(answer.stops,stay.city),[])));
+ return [...days,...hotels].filter(Boolean);
 }
 function publicEvidence(row){
  return row?.kind==='public_venue'&&[row.policyId,row.sourceKey,row.sourceUrl,row.name,row.city,row.country,row.checkedAt].every(value=>label(value))&&
@@ -74,19 +96,8 @@ function eligibleVenues(candidates,observations){
 // The caller supplies observations already obtained by a trusted public
 // source adapter (not model-produced citations or traveler/HTTP input).
 // A storage failure must not fail or regenerate the itinerary.
-export function ingestReferencePublicPlaces({response,publicPlaceObservations,libraryIndex}={}){
- const empty={status:'not_ingested',candidates:0,eligible:0,inserted:0,unchanged:0,reviewRequired:0,rejected:0};
- if(!libraryIndex||!Array.isArray(publicPlaceObservations))return empty;
- let candidates,venues;
- try{
-  const definition=definitions.get(response?.identity?.version)?.();
-  if(!definition)return empty;
-  const result=readVersionedPlanTaskValue(response,definition);
-  if(result.result!=='plan'||result.question!==null||!result.days.length)return empty;
-  if(definition.version===3&&result.journey===null)return empty;
-  candidates=wholeCandidates(result);
-  venues=eligibleVenues(candidates,publicPlaceObservations);
- }catch{return empty}
+const empty={status:'not_ingested',candidates:0,eligible:0,inserted:0,unchanged:0,reviewRequired:0,rejected:0};
+function writeVenues(libraryIndex,candidates,venues){
  const counts={...empty,status:'index_ingested',candidates:candidates.length,eligible:venues.length};
  try{
   // Existing index batch size is not a limit on the number of model results.
@@ -96,4 +107,39 @@ export function ingestReferencePublicPlaces({response,publicPlaceObservations,li
   }
  }catch{counts.status='partial_or_unavailable'}
  return counts;
+}
+export function ingestReferencePublicPlaces({response,publicPlaceObservations,libraryIndex}={}){
+ if(!libraryIndex||!Array.isArray(publicPlaceObservations))return {...empty};
+ let candidates,venues;
+ try{
+  const definition=definitions.get(response?.identity?.version)?.();
+  if(!definition)return {...empty};
+  const result=readVersionedPlanTaskValue(response,definition);
+  if(result.result!=='plan'||result.question!==null||!result.days.length)return {...empty};
+  if(definition.version===3&&result.journey===null)return {...empty};
+  candidates=wholeCandidates(result);
+  venues=eligibleVenues(candidates,publicPlaceObservations);
+ }catch{return {...empty}}
+ return writeVenues(libraryIndex,candidates,venues);
+}
+
+// Trusted internal caller only; accepts archived native raw output and source
+// observations/pages already obtained by the server. Never reads new URLs or
+// ties shared knowledge to a traveler, itinerary, room, price or appointment.
+export function ingestTravelerAnswerPublicPlaces({snapshot,raw,publicPlaceObservations,publicSourcePages,libraryIndex}={}){
+ if(!libraryIndex)return {...empty};
+ let candidates,venues;
+ try{
+  // The native contract represents an owned appointment as an ordinary
+  // activity. Its venue must not seed the shared index, even if a public
+  // source verifies it or the model uses a different activity title.
+  const protectedPlaces=new Set((snapshot?.context?.ownedAppointments??[]).map(a=>a?.place).filter(name=>label(name)).map(name=>norm(name)));
+  const privateName=name=>label(name)&&protectedPlaces.has(norm(name));
+  candidates=nativeCandidates(readTravelerAnswer(snapshot,raw)).filter(candidate=>!privateName(candidate.name));
+  const prepared=Array.isArray(publicPlaceObservations)?publicPlaceObservations:[];
+  const observations=[...prepared,...readPublicVenueObservations(publicSourcePages)]
+   .filter(row=>publicEvidence(row)&&![row.name,...row.aliases].some(name=>privateName(name)));
+  venues=eligibleVenues(candidates,observations);
+ }catch{return {...empty}}
+ return writeVenues(libraryIndex,candidates,venues);
 }
