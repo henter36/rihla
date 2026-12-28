@@ -9,6 +9,7 @@ import {sameGeneralPlace,matchingGeneralHotel} from '../server/reference-general
 import {isTravelerAnswerSnapshot} from '../server/reference-traveler-answer-snapshot.mjs';
 import {readTravelerAnswer} from '../server/reference-traveler-answer-read.mjs';
 import {projectTravelerAnswer} from '../server/reference-traveler-answer-projection.mjs';
+import {nativeAnswerContentDiagnostics} from './research-native-answer-diagnostics.mjs';
 
 const DAY=86400000;
 const sampleOffsets=[15,-15,30,-30];
@@ -124,9 +125,13 @@ function planDetails(snapshot,review){
 function summarizeTravelerAnswer(snapshot,response){
  try{
   const answer=readTravelerAnswer(snapshot,response),projected=projectTravelerAnswer(answer,snapshot.context);
-  return {status:projected.review.conflicts.length?'review_needed':'conditional',canSave:false,canSaveDraft:true,canApprove:false,
+  const report={status:projected.review.conflicts.length?'review_needed':'conditional',canSave:false,canSaveDraft:true,canApprove:false,
    issues:projected.review.conflicts.map(item=>item.code),pending:projected.review.unresolved.map(item=>item.code),
-   dayCount:answer.days.length,task:'traveler_answer'};
+   dayCount:answer.days.length,task:'traveler_answer',content:null};
+  // Optional reporting must never change existing acceptance or validity.
+  try{report.content=nativeAnswerContentDiagnostics(answer,projected.view)}
+  catch{report.contentDiagnosticUnavailable=true}
+  return report;
  }catch{
   return {status:'review_needed',canSave:false,canSaveDraft:false,canApprove:false,issues:['GENERAL_MODEL_RESPONSE_INVALID'],pending:[],dayCount:0,task:'traveler_answer'};
  }

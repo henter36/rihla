@@ -63,6 +63,12 @@ const replay=f=>replayNativeTravelerArchive(f.directory,owner,f.requestId,f.sha2
 test('native archive replay saves a draft and exercises alternatives, fixed visit, time edit, restart and exact replay off the source',async t=>{
  const f=await setup(t),before=contents(f.directory);
  const fetch=t.mock.method(globalThis,'fetch',()=>{throw new Error('network forbidden')});
+ const [claim]=readGeneralOperatorStore(f.directory,owner,{testOnly:true,requestIds:[f.requestId]}).claims;
+ assert.equal(claim.review.content.originalFieldsPreserved,true);
+ assert.equal(claim.review.content.travel.outbound.flightOptions,2);
+ assert.equal(claim.review.content.lodging.options,2);
+ assert.equal(claim.review.content.evidence.claims,0);
+ assert.doesNotMatch(JSON.stringify(claim.review.content),/PRIVATE|private-test-owner|2027-06/);
  const proof=await replay(f);
  assert.equal(proof.status,'passed');assert.equal(proof.source,'synthetic_archive');
  assert.equal(proof.savedPreviously,false);assert.equal(proof.initialRevision,2);
