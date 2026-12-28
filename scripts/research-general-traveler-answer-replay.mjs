@@ -276,6 +276,11 @@ async function replayClaim(directory,owner,row,ordinal,testOnly){
   return {ordinal,status:'failed',reason};
  }
 }
+function batchStatus(counts){
+ if(counts.failed)return 'failed';
+ if(counts.passed===0)return 'no_eligible';
+ return counts.skipped?'partial':'passed';
+}
 // Stop the original host before running. Recover each owned receipt in its
 // own disposable copy; never use a failed/missing receipt to generate again.
 export async function replayAllNativeTravelerArchives(directory,owner,{testOnly=false}={}){
@@ -287,8 +292,7 @@ export async function replayAllNativeTravelerArchives(directory,owner,{testOnly=
  if(jsonHash(before)!==jsonHash(await evidence(directory,file))||jsonHash(rows)!==jsonHash(read()))throw mismatch();
  const counts={total:rows.length,passed:0,skipped:0,failed:0};
  for(const result of results)counts[result.status]++;
- const status=counts.failed?'failed':counts.passed===0?'no_eligible':counts.skipped?'partial':'passed';
- return {status,source:testOnly?'synthetic_archive':'provider_archive',networkRequests:0,sourceLedgerUnchanged:true,counts,results};
+ return {status:batchStatus(counts),source:testOnly?'synthetic_archive':'provider_archive',networkRequests:0,sourceLedgerUnchanged:true,counts,results};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
