@@ -37,3 +37,14 @@ test('lost activity approvals verify all slots and the consumed idea without a s
  savedDay.schedule[1]={...fixed,start:'16:00'};
  await assert.rejects(api.approve(pending));
 });
+
+test('preview retains new issues on other visits and changed costs only',()=>{
+ const old={id:'a',code:'ENTRY_TIMING_UNRESOLVED'};
+ const next={...old,id:'b'},specific={id:'b',code:'ACTIVITY_REPLACEMENT_TIME_REVIEW'};
+ const other={...old,id:'c'};
+ assert.deepEqual(actions.newWarnings([old],[old,next,specific,other]),[specific,other]);
+ const cost={totals:[{currency:'EUR',amount:10}],missing:[{id:'a',reason:'PRICE_UNKNOWN'}],notIncluded:[]};
+ assert.equal(actions.costChanged(cost,{...cost,missing:[{id:'b',reason:'PRICE_UNKNOWN'}]}),false);
+ assert.ok(actions.costChanged(cost,{...cost,totals:[]}));
+ assert.ok(actions.costChanged(cost,{...cost,missing:[]}));
+});

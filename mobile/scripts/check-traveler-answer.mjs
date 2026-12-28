@@ -17,7 +17,7 @@ const supportsOptions=!process.argv.includes('--legacy-server');
 const exerciseOptions=supportsOptions&&!official;
 const activities=exerciseOptions&&process.argv.includes('--activities');
 const edits=(exerciseOptions?3:1)+(activities?2:0);
-const wishes='رحلة عائلية هادئة مع متاحف';
+const wishes=activities?'أسبوع في مدريد من 4 إلى 8 مايو':'رحلة عائلية هادئة مع متاحف';
 const evidence=[{claim:'Private evidence claim',basis:'published',url:'https://example.test/price',excerpt:'Private evidence excerpt',observedAt:'2026-12-25'}];
 const origin={city:'الرياض',country:'السعودية',zone:'Asia/Riyadh'};
 const madrid={city:'مدريد',country:'إسبانيا',zone:'Europe/Madrid'};
@@ -117,7 +117,7 @@ async function submit(page,click){
   await page.getByRole('button',{name:/من معك.*غير محدد/}).waitFor();
   await fill('رغباتك وقيود الرحلة','مع أصدقائي');
   await page.getByRole('button',{name:/من معك.*أصدقاء/}).waitFor();
-  await fill('رغباتك وقيود الرحلة','مدريد مع العائلة من 4 إلى 8 مايو، بدون متاحف ولا هدوء');
+  await fill('رغباتك وقيود الرحلة','أسبوع في مدريد مع العائلة من 4 إلى 8 مايو، بدون متاحف ولا هدوء');
   await page.getByText(/4–8 مايو · السنة غير محددة/).first().waitFor();
   await page.getByRole('button',{name:/من معك.*عائلة/}).waitFor();
   await page.getByRole('button',{name:/وش تحب.*غير محدد/}).waitFor();
@@ -125,6 +125,7 @@ async function submit(page,click){
   await page.getByRole('button',{name:'2027-05-04',exact:true}).waitFor();
   await click(page.getByRole('button',{name:/^تأكيد 4 مايو 2027/}));
   await page.getByRole('button',{name:/تاريخ السفر.*8 مايو 2027/}).waitFor();
+  await page.getByText(/المدة حسب التواريخ المحددة.*5 أيام.*7 أيام/).waitFor();
  }
  await fill('رغباتك وقيود الرحلة',wishes);
  await click('أختار');
@@ -201,9 +202,14 @@ async function exercise(browser,loss,viewport){
   }
  }
  async function activityFlow(){
+  await click('تعديل River');
   await click('احذف River');
+  const review=page.getByTestId('activity-review');
+  await review.waitFor();
+  assert.doesNotMatch(await review.innerText(),/لم يرد برنامج لهذه الفترة|أوقات السفر غير محسومة/);
   await click('إلغاء التعديل');
   await button('احذف River').waitFor();
+  await click('تعديل Gallery');
   await click('استبدل Gallery');
   await click('عاين Clash');
   await page.getByText(/يتعذر هذا التعديل/).waitFor();
@@ -213,11 +219,12 @@ async function exercise(browser,loss,viewport){
   assert.equal(await page.getByText(/راجع توقيت النشاط البديل.*Gallery/).count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await click('اعتمد الاستبدال');
-  await button('احذف Unconfirmed event').waitFor();
+  await button('تعديل Unconfirmed event').waitFor();
+  await click('تعديل River');
   await click('احذف River');
   await click('تأكيد حذف الزيارة');
   await button('تأكيد حذف الزيارة').waitFor({state:'detached'});
-  assert.equal(await button('احذف River').count(),0);
+  assert.equal(await button('تعديل River').count(),0);
   await page.getByText(/بعد حذف الزيارة/).first().waitFor();
  }
  async function check(returnUnknown=false){
@@ -231,7 +238,7 @@ async function exercise(browser,loss,viewport){
   }
   await click(official?'عرض اليوم 2':'عرض اليوم 1');
   assert.equal(await page.getByTestId('travel-option').count(),0);
-  assert.equal(await page.getByRole('button',{name:/^(احذف|استبدل) Fixed museum/}).count(),0);
+  assert.equal(await page.getByRole('button',{name:/^(تعديل|احذف|استبدل) Fixed museum/}).count(),0);
   const content=summary+' '+await program.innerText();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(official){
@@ -253,6 +260,7 @@ async function exercise(browser,loss,viewport){
   assert.equal(inputs.length,1);
   assert.equal(inputs[0].travelerScenario.preferences,wishes);
   assert.equal(inputs[0].destination,madrid.city);
+  if(activities){assert.equal(inputs[0].durationDays,undefined);assert.equal(inputs[0].endDate,'2027-05-08')}
   assert.equal(inputs[0].travelers.children,1);
   assert.equal(inputs[0].activityPreferences?.childAges,undefined);
   const footer=await button('احفظ في رحلاتي').boundingBox();
@@ -305,7 +313,7 @@ async function exercise(browser,loss,viewport){
    }
    await check(true);
    if(activities)await activityFlow();
-   else if(process.argv.includes('--prior-server'))assert.equal(await button('احذف Park visit').count(),0);
+   else if(process.argv.includes('--prior-server'))assert.equal(await button('تعديل Park visit').count(),0);
   }
   const expected=exerciseOptions?['edit','option']:['edit'];
   if(activities)expected.push('replace_activity','remove_activity');
@@ -323,8 +331,8 @@ async function exercise(browser,loss,viewport){
     assert.equal(day.schedule.at(-1).end,null);
     assert.deepEqual(day.optionalIdeas.map(e=>e.title),['Clash']);
     assert.equal(day.schedule[3].start,'11:30');
-    await button('احذف Unconfirmed event').waitFor();
-    assert.equal(await button('احذف River').count(),0);
+    await button('تعديل Unconfirmed event').waitFor();
+    assert.equal(await button('تعديل River').count(),0);
    }
    assert.equal(trip.view.return.selectedOption.carrier,'Carrier D');
    assert.equal(trip.view.return.recommended.carrier,'Carrier C');

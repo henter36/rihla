@@ -77,3 +77,18 @@ test('departure offsets, companions and unconfirmed ranges stay separate',()=>{
  assert.deepEqual(nextRange(may.tentative,'2026-12-28'),{start:'2027-05-04',end:'2027-05-08'});
  assert.equal(fields.forSubmission(may).startDate,undefined);
 });
+
+import {durationNotice,flexibleRequest} from '../mobile/ui/general-entry.cjs';
+test('confirmed dates supersede hidden duration without losing the original wording',()=>{
+ const text='أسبوع في مدريد من 4 إلى 8 مايو';
+ const written=fields.infer({},text);
+ const form={...written,startDate:'2027-05-04',lastDate:'2027-05-08'};
+ assert.match(durationNotice(form),/5 أيام.*7 أيام/);
+ const input=flexibleRequest(form,'request');
+ assert.equal(Object.hasOwn(input,'durationDays'),false);
+ assert.equal(input.travelerScenario.preferences,text);
+ assert.equal(input.endDate,form.lastDate);
+ assert.equal(durationNotice({...form,durationDays:5}),'');
+ assert.equal(flexibleRequest({...form,lastDate:''},'request').durationDays,7);
+ assert.equal(flexibleRequest(written,'request').durationDays,7);
+});

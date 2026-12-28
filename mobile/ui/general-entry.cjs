@@ -29,6 +29,12 @@ function range(form,change){
  if(form.startDate&&form.lastDate&&difference===null)next.customize=true;
  return next;
 }
+function durationNotice(form){
+ if(!form.durationDays||!form.startDate||!form.lastDate)return '';
+ const difference=daysBetween(form.startDate,form.lastDate);
+ if(difference===null||difference<0||difference+1===form.durationDays)return '';
+ return 'المدة حسب التواريخ المحددة · '+daysCount(difference+1)+' بدلًا من '+daysCount(form.durationDays)+'. لتغيير المدة عدّل تاريخ السفر.';
+}
 function flexibleRequest(form,requestId){
  const destination=form.destination.trim();
  const scenario=travelerScenario(form);
@@ -39,7 +45,7 @@ function flexibleRequest(form,requestId){
  const input={requestId};
  if(destination)input.destination=destination;
  if(form.partySelected)input.travelers={adults:form.adults,children:form.children};
- if(form.durationDays)input.durationDays=form.durationDays;
+ if(form.durationDays&&!(form.startDate&&form.lastDate))input.durationDays=form.durationDays;
  if(scenario)input.travelerScenario=scenario;
  if(form.origin?.trim())input.origin=form.origin.trim();
  if(input.origin&&form.originCountry?.trim())input.originCountry=form.originCountry.trim();
@@ -63,4 +69,4 @@ function periodView(proposal){
  if(!start||!end||!Number.isInteger(durationDays)||durationDays<1||typeof reason!=='string'||!reason.trim())return null;
  return {label:start+' — '+end+' · '+daysCount(durationDays),reason};
 }
-module.exports={entry,range,flexibleRequest,needsPeriod,periodView};
+module.exports={durationNotice,entry,range,flexibleRequest,needsPeriod,periodView};
