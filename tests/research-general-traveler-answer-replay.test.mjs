@@ -4,6 +4,8 @@ import {mkdtempSync,readFileSync,readdirSync,realpathSync,rmSync,writeFileSync,e
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {openGeneralOperatorAccess} from '../server/reference-general-operator-access.mjs';
 import {readGeneralOperatorStore} from '../scripts/research-general-operator-readback.mjs';
 import {openGeneralOperatorLedger} from '../server/reference-general-operator-ledger.mjs';
@@ -11,7 +13,7 @@ import {buildGeneralCalibrationPreview} from '../server/reference-general-calibr
 import {travelerAnswerSnapshot} from '../server/reference-traveler-answer-snapshot.mjs';
 import {prepareTravelerAnswerRequest} from '../server/reference-general-operator-budget.mjs';
 import {syntheticTravelerAnswer,syntheticTravelerAnswerTransport} from '../scripts/research-general-traveler-answer-fixture.mjs';
-import {replayNativeTravelerArchive,withNativeTravelerArchiveCopy} from '../scripts/research-general-traveler-answer-replay.mjs';
+import {replayNativeTravelerArchive,replayAllNativeTravelerArchives,withNativeTravelerArchiveCopy} from '../scripts/research-general-traveler-answer-replay.mjs';
 import {jsonHash} from '../server/reference-general-rehearsal-record.mjs';
 
 const owner='private-test-owner',model='synthetic-only';
@@ -20,7 +22,7 @@ const input={origin:'PRIVATE ORIGIN',destination:'PRIVATE DESTINATION',startDate
  travelers:{adults:2,children:0},planning:{zone:'Europe/Madrid'},travelerScenario:{returnCity:'PRIVATE ORIGIN'},
  fixedAppointments:[{date:'2027-06-01',title:'PRIVATE FIXED',place:'PRIVATE MUSEUM',start:600,duration:60}]};
 const contents=dir=>Object.fromEntries(readdirSync(dir).filter(n=>!n.endsWith('-shm')).sort((a,b)=>a.localeCompare(b)).map(name=>[name,readFileSync(join(dir,name))]));
-async function setup(t,{saved=false,form=input,other=false}={}){
+async function setup(t,{saved=false,form=input,other=false,badFirst=false,foreign=false}={}){
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'native-replay-test-')));
  t.after(()=>rmSync(directory,{recursive:true,force:true}));
  const now=Date.now(),grant={grantId:randomUUID(),scope:'operator_test',storageDirectory:directory,ownerId:owner,decisionRef:'synthetic-only',
@@ -29,7 +31,15 @@ async function setup(t,{saved=false,form=input,other=false}={}){
  let calls=0;
  const access=openGeneralOperatorAccess(directory,{testOnly:true,model,grant,travelerAnswer:true,
   env:{RIHLA_OPENAI_RATES_JSON:JSON.stringify({[model]:rates})},
-  testTransport:async(body,callbacks)=>{calls++;return syntheticTravelerAnswerTransport(body,callbacks)}});
+  testTransport:async(body,callbacks)=>{
+   calls++;
+   if(badFirst&&calls===1){
+    const raw={...syntheticTravelerAnswer(body),status:'incomplete'};
+    callbacks.onRawResponse(Buffer.from(JSON.stringify(raw)),{httpStatus:200,providerRequestId:null});
+    return raw;
+   }
+   return syntheticTravelerAnswerTransport(body,callbacks);
+  }});
  let requestId,trip=null,otherTrip=null;
  try{
   const api=access.forOwner(owner),session=api.createSession();
@@ -56,6 +66,17 @@ async function setup(t,{saved=false,form=input,other=false}={}){
    otherTrip=api.trips.get(written.trip.id);
   }
  }finally{access.close()}
+ if(foreign){
+  const secondAccess=openGeneralOperatorAccess(directory,{testOnly:true,reopen:true,model,grant:{...grant,grantId:randomUUID(),ownerId:'foreign-owner'},travelerAnswer:true,
+   env:{RIHLA_OPENAI_RATES_JSON:JSON.stringify({[model]:rates})},
+   testTransport:async(body,callbacks)=>{calls++;return syntheticTravelerAnswerTransport(body,callbacks)}});
+  try{
+   const api=secondAccess.forOwner('foreign-owner'),session=api.createSession(),value={...form,destination:'FOREIGN PRIVATE DESTINATION',requestId:session.requestId};
+   const preview=api.preview(value);
+   api.finalize(value,preview.binding);
+   assert.equal((await api.run(session.requestId,preview.binding)).status,'completed');
+  }finally{secondAccess.close()}
+ }
  const [claim]=readGeneralOperatorStore(directory,owner,{testOnly:true,requestIds:[requestId]}).claims;
  return {directory,requestId,sha256:claim.original.sha256,trip,otherTrip,calls:()=>calls};
 }
@@ -102,6 +123,39 @@ test('destination only, no flight/lodging alternatives and no dated visit are re
  assert.equal(proof.sourceUnchanged,true);assert.equal(f.calls(),1);
 });
 
+test('batch replays only the selected owner receipts, with independent copies and no private content in the report',async t=>{
+ const f=await setup(t,{other:true,foreign:true}),before=contents(f.directory);
+ const fetch=t.mock.method(globalThis,'fetch',()=>{throw new Error('network forbidden')});
+ const proof=await replayAllNativeTravelerArchives(f.directory,owner,{testOnly:true});
+ assert.equal(proof.status,'passed');
+ assert.deepEqual(proof.counts,{total:2,passed:2,skipped:0,failed:0});
+ assert.deepEqual(proof.results.map(row=>row.ordinal),[1,2]);
+ assert.equal(proof.results.filter(row=>row.proof.savedPreviously).length,1);
+ assert.ok(proof.results.every(row=>row.proof.sourceUnchanged&&row.proof.archiveUnchanged&&row.proof.claimLedgerUnchanged&&row.proof.reopened));
+ assert.equal(proof.sourceLedgerUnchanged,true);assert.equal(proof.networkRequests,0);
+ assert.doesNotMatch(JSON.stringify(proof),/PRIVATE|private-test-owner|foreign-owner|2027-06|[a-f0-9]{64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/);
+ const empty=await replayAllNativeTravelerArchives(f.directory,'unknown-owner',{testOnly:true});
+ assert.equal(empty.status,'no_eligible');assert.deepEqual(empty.counts,{total:0,passed:0,skipped:0,failed:0});
+ assert.equal(fetch.mock.callCount(),0);assert.equal(f.calls(),3);assert.deepEqual(contents(f.directory),before);
+});
+test('batch reports an unsaveable response separately and continues to a saveable original',async t=>{
+ const f=await setup(t,{other:true,badFirst:true}),before=contents(f.directory);
+ const proof=await replayAllNativeTravelerArchives(f.directory,owner,{testOnly:true});
+ assert.equal(proof.status,'partial');assert.deepEqual(proof.counts,{total:2,passed:1,skipped:1,failed:0});
+ assert.ok(proof.results.some(row=>row.status==='skipped'&&row.reason==='draft_unavailable'));
+ assert.ok(proof.results.some(row=>row.status==='passed'&&row.proof.reopened));
+ assert.deepEqual(contents(f.directory),before);assert.equal(f.calls(),2);
+});
+test('batch reports a missing archived byte file as a failure without stopping another receipt',async t=>{
+ const f=await setup(t,{other:true}),[row]=readGeneralOperatorStore(f.directory,owner,{testOnly:true,requestIds:[f.requestId]}).claims;
+ rmSync(join(f.directory,'general-operator-response-single_operator_test_request-'+row.receiptId+'.json'));
+ const before=contents(f.directory),proof=await replayAllNativeTravelerArchives(f.directory,owner,{testOnly:true});
+ assert.equal(proof.status,'failed');assert.deepEqual(proof.counts,{total:2,passed:1,skipped:0,failed:1});
+ assert.ok(proof.results.some(result=>result.status==='failed'&&result.reason==='archive_unavailable'));
+ assert.ok(proof.results.some(result=>result.status==='passed'&&result.proof.reopened));
+ assert.deepEqual(contents(f.directory),before);assert.equal(f.calls(),2);
+});
+
 // Exercise the exact production-shaped *local archive format* without ever
 // calling the live access transport. Only a synthetic receipt in a temp DB.
 test('owner CLI path consumes a live-shaped archive without a grant or provider, retaining even an invalid approval file',async t=>{
@@ -138,6 +192,13 @@ test('owner CLI path consumes a live-shaped archive without a grant or provider,
  assert.deepEqual(contents(directory),before);assert.equal(fetch.mock.callCount(),0);
  assert.equal(existsSync(join(directory,'general-operator-usage.sqlite')),false);
  assert.equal(existsSync(join(directory,'general-operator-operations.sqlite')),false);
+ const script=fileURLToPath(new URL('../scripts/research-general-traveler-answer-replay.mjs',import.meta.url));
+ const run=selectedOwner=>spawnSync(process.execPath,[script,'--all',directory],{encoding:'utf8',env:{RIHLA_GENERAL_OWNER_ID:selectedOwner}});
+ const batch=run(owner),empty=run('unknown-owner');
+ assert.equal(batch.status,0,batch.stderr);
+ assert.deepEqual(JSON.parse(batch.stdout).counts,{total:1,passed:1,skipped:0,failed:0});
+ assert.equal(empty.status,1,empty.stderr);assert.equal(JSON.parse(empty.stdout).status,'no_eligible');
+ assert.deepEqual(contents(directory),before);
 });
 
 const withCopy=(f,fn)=>withNativeTravelerArchiveCopy(f.directory,owner,f.requestId,f.sha256,fn,{testOnly:true});

@@ -39,7 +39,7 @@ async function hashFile(path){
 async function evidence(directory,file,archive){
  // The SQLite shared-memory lock file can change even with read-only
  // access; compare the database, journal/WAL and exact archive bytes instead.
- const paths=[file,file+'-wal',file+'-journal',archive];
+ const paths=[file,file+'-wal',file+'-journal',...(archive?[archive]:[])];
  const pairs=await Promise.all(paths.map(async name=>{
   const path=join(directory,name);
   return [name,existsSync(path)?await hashFile(path):null];
@@ -256,12 +256,54 @@ export async function replayNativeTravelerArchive(directory,owner,requestId,sha2
  const {proof,...integrity}=await withVerifiedCopy(directory,owner,requestId,sha256,runCopy,options);
  return {...integrity,networkRequests:0,...proof};
 }
+function unavailable(row){
+ if(row.status==='readback_error')return 'readback_error';
+ if(row.status!=='completed')return 'not_completed';
+ if(!digest(row.original?.sha256)||!uuid(row.receiptId))return 'archive_unavailable';
+ if(row.review?.task!=='traveler_answer')return 'unsupported_contract';
+ if(row.review.canSaveDraft!==true)return 'draft_unavailable';
+ return null;
+}
+async function replayClaim(directory,owner,row,ordinal,testOnly){
+ const reason=unavailable(row);
+ if(reason)return {ordinal,status:['readback_error','archive_unavailable'].includes(reason)?'failed':'skipped',reason};
+ try{
+  const proof=await replayNativeTravelerArchive(directory,owner,row.requestId,row.original.sha256,{testOnly});
+  return {ordinal,status:'passed',proof};
+ }catch(error){
+  // Do not emit a path, exception message, receipt ID or model content.
+  const reason=error?.code==='GENERAL_NATIVE_REPLAY_SOURCE_CHANGED'?'source_changed':'replay_failed';
+  return {ordinal,status:'failed',reason};
+ }
+}
+// Stop the original host before running. Recover each owned receipt in its
+// own disposable copy; never use a failed/missing receipt to generate again.
+export async function replayAllNativeTravelerArchives(directory,owner,{testOnly=false}={}){
+ if(typeof testOnly!=='boolean')throw invalid();
+ const read=()=>readGeneralOperatorStore(directory,owner,{testOnly}).claims;
+ const rows=read(),file=dbName(testOnly),before=await evidence(directory,file);
+ const results=[];
+ for(const [index,row] of rows.entries())results.push(await replayClaim(directory,owner,row,index+1,testOnly));
+ if(jsonHash(before)!==jsonHash(await evidence(directory,file))||jsonHash(rows)!==jsonHash(read()))throw mismatch();
+ const counts={total:rows.length,passed:0,skipped:0,failed:0};
+ for(const result of results)counts[result.status]++;
+ const status=counts.failed?'failed':counts.passed===0?'no_eligible':counts.skipped?'partial':'passed';
+ return {status,source:testOnly?'synthetic_archive':'provider_archive',networkRequests:0,sourceLedgerUnchanged:true,counts,results};
+}
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
   process.umask(0o077);
   const args=process.argv.slice(2);
-  if(args.length!==3)throw invalid();
-  console.log(JSON.stringify(await replayNativeTravelerArchive(args[0],process.env.RIHLA_GENERAL_OWNER_ID,args[1],args[2]),null,2));
+  const owner=process.env.RIHLA_GENERAL_OWNER_ID;
+  let report;
+  if(args.length===2&&args[0]==='--all'){
+   report=await replayAllNativeTravelerArchives(args[1],owner);
+   if(report.status!=='passed')process.exitCode=1;
+  }else{
+   if(args.length!==3)throw invalid();
+   report=await replayNativeTravelerArchive(args[0],owner,args[1],args[2]);
+  }
+  console.log(JSON.stringify(report,null,2));
  }catch(error){
   console.error(['GENERAL_NATIVE_REPLAY_INVALID','GENERAL_NATIVE_REPLAY_SOURCE_CHANGED'].includes(error.code)?error.code:'GENERAL_NATIVE_REPLAY_FAILED');
   process.exitCode=1;
