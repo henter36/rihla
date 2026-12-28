@@ -8,6 +8,7 @@ function duration(text){
  for(const [index,word] of words.entries()){
   if(offsets.has(words[index-1]?.replace(/^و/u,'')))continue;
   const count=word.replace(/^ل(?=اسبوع|\d)/u,'');
+  if(count==='اسبوعين'||count==='اسبوعان')return 14;
   if(count==='اسبوع'||count==='اسبوعا')return 7;
   const joined=/^(\d{1,2})(?:ايام|يوما|يوم)$/u.exec(count);
   if(!joined&&!['ايام','يوما','يوم'].includes(words[index+1]))continue;
@@ -32,9 +33,27 @@ function when(text){
  const iso=day=>new Date(Date.UTC(Number(year),month-1,day)).toISOString().slice(0,10);
  return {startDate:iso(from),lastDate:iso(to),days:to-from+1,when:'تاريخ محدد'};
 }
-function party(text){
- text=text.replace(/(?:^|\s)و?(?:بلا|بدون|دون|غير|لا)\s+(?:ال)?(?:اطفال|اولاد|عائلة|اصدقاء|اصدقائي|زوجتي|زوجي)(?=\s|$)/gu,' ');
- if(/عائل|عيل|اسرت|اطفال|اولاد/.test(text))return 'عائلة';
+const dual=new Set('طفلين طفلان طفلتين طفلتان ولدين ولدان بنتين بنتان ابنين ابنان ابنتين ابنتان'.split(' '));
+const single=new Set('طفل طفلة طفلي طفلتي ابني ابنتي ولدي بنتي'.split(' '));
+const children=new Set([...dual,...single,...'اطفال اطفالي اطفالنا اولاد اولادي اولادنا ابنائي بناتي'.split(' ')]);
+function childWords(text){
+ return text.split(/\s+/).map(word=>children.has(word)?word:word.replace(/^(?:وال|ال|و)/u,'')).filter(word=>children.has(word));
+}
+function companions(text){
+ return text.replace(/(?:^|\s)و?(?:بلا|بدون|دون|غير|لا)\s+(?:ال)?(?:اطفال|اولاد|عائلة|اصدقاء|اصدقائي|زوجتي|زوجي)(?=\s|$)/gu,' ');
+}
+// This is a suggestion only. Never send the proposed ages or counts before confirmation.
+function familyHint(text,mentions){
+ if(mentions.length!==1)return null;
+ const count=dual.has(mentions[0])?2:Number(single.has(mentions[0]));
+ const match=/(?:^|\s)(?:اعمارهم|اعمارهما|عمرهما|عمره|عمرها)\s+(\d{1,2})(?:\s*و\s*(\d{1,2}))?(?:\s+(?:سنة|سنوات|سنين))?\s*$/u.exec(text);
+ if(!match)return null;
+ const ages=match.slice(1).filter(Boolean).map(Number);
+ if(ages.length!==count||ages.some(age=>age>17))return null;
+ return {adults:/زوجتي|زوجي|زوجان/.test(text)?2:1,children:count,ages};
+}
+function party(text,mentions){
+ if(mentions.length||/عائل|عيل|اسرت|اطفال|اولاد/.test(text))return 'عائلة';
  if(/زوجتي|زوجي|زوجان/.test(text))return 'زوجان';
  if(/اصدقاء|اصدقائي|اصحاب/.test(text))return 'أصدقاء';
  return /وحدي|لحالي/.test(text)?'وحدي':null;
@@ -46,7 +65,10 @@ function suggestions(text,manual){
  if(!manual.when)Object.assign(result,{tentative:null,writtenWhen:null,startDate:undefined,lastDate:undefined,days:null,when:null},when(clean));
  if(!manual.durationDays)result.durationDays=duration(clean);
  if(!manual.party){
-  result.party=party(clean);
+  const group=companions(clean);
+  const mentions=childWords(group);
+  result.party=party(group,mentions);
+  result.familyHint=result.party==='عائلة'?familyHint(group,mentions):null;
   result.partySelected=['وحدي','زوجان'].includes(result.party);
   result.adults=result.party==='زوجان'?2:1;
  }
