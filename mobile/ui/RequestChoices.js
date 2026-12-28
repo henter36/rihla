@@ -80,8 +80,9 @@ function Party({form:f,put}){
  const family=f.party==='عائلة';
  const counted=f.partySelected&&(family||f.party==='أصدقاء');
  return <>
-  <Grid items={['وحدي','زوجان','عائلة','أصدقاء']} selected={[f.party]} pick={party=>set({party,adults:party==='وحدي'?1:2,children:0,ages:[]})}/>
-  {f.party&&!f.partySelected&&<Button title="حدّد عدد المسافرين" variant="outline" onPress={()=>set({adults:1,children:0})}/>}
+  <Grid items={['وحدي','زوجان','عائلة','أصدقاء']} selected={f.partySelected?[f.party]:[]} pick={party=>set({party,adults:party==='وحدي'?1:2,children:0,ages:[]})}/>
+  {family&&!f.partySelected&&f.familyHint&&<Button title="تأكيد العدد والأعمار" onPress={()=>set({...f.familyHint,familyHint:null})}/>}
+  {!f.writing&&f.party&&!f.partySelected&&<Txt>{partyLabel(f)}</Txt>}
   {counted&&<Stepper label="البالغون" min={1} max={20} value={f.adults} onChange={adults=>set({adults})}/>}
   {family&&counted&&<Stepper label="الأطفال" min={0} max={20} value={f.children} onChange={children=>set({children,ages:f.ages?.slice(0,children)})}/>}
   {Array.from({length:f.children},(_,i)=>{
@@ -116,6 +117,12 @@ function Booked({form:f,put,Field,Fixed}){
   {(open.includes('فندق')||!!f.hotelNote)&&<Field label="تفاصيل الفندق المحجوز" value={f.hotelNote??''} onChange={hotelNote=>put('hotelNote',{hotelNote})}/>}
  </>;
 }
+function partyLabel(f){
+ if(f.partySelected)return f.party+' · '+(f.adults+f.children);
+ if(!f.familyHint)return f.party&&f.party+' · بانتظار التأكيد';
+ const {adults,children,ages}=f.familyHint;
+ return ['عائلة',adults===2?'بالغان':'بالغ واحد',children===2?'طفلان':'طفل واحد','العمر بالسنوات '+ages.join(' و'),'بانتظار التأكيد'].join(' · ');
+}
 export default function RequestChoices({form:f,onChange:change,Field,Fixed,More}){
  const notice=durationNotice(f);
  const put=(k,patch)=>change(manual(f,k,patch));
@@ -135,7 +142,7 @@ export default function RequestChoices({form:f,onChange:change,Field,Fixed,More}
    <Grid items={Object.keys(days)} selected={Object.keys(days).filter(k=>days[k]===f.durationDays)} pick={key=>put('durationDays',{durationDays:days[key]})}/>
    {!!f.durationDays&&<Stepper label="مدة الرحلة بالأيام" min={1} max={14} value={f.durationDays} onChange={durationDays=>put('durationDays',{durationDays})}/>}
   </Group>}
-  <Group {...common} name="من معك؟" value={f.partySelected?f.party+' · '+(f.adults+f.children):f.party}><Party {...controls}/></Group>
+  <Group {...common} name="من معك؟" value={partyLabel(f)}><Party {...controls}/></Group>
   <Group {...common} name="وش تحب؟" value={[...f.interests.map(k=>interests[k]),f.wholePace==='calm'&&'هدوء'].filter(Boolean).join('، ')}><Likes {...controls}/></Group>
   <Group {...common} name="عندك شيء محجوز؟" value={f.booked?.join('، ')}><Booked {...controls} Fixed={Fixed}/></Group>
   <More form={f} onChange={change}/>

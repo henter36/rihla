@@ -25,7 +25,7 @@ function forSubmission(form,zone){
  if(form.flightNote?.trim())extras.push('طيران محجوز · '+form.flightNote.trim());
  if(form.hotelNote?.trim())extras.push('فندق محجوز · '+form.hotelNote.trim());
  if(form.suggestCity&&!form.destination)extras.push('اقترح وجهة مناسبة');
- if(form.party==='أصدقاء')extras.push('رحلة أصدقاء');
+ if(form.partySelected&&form.party==='أصدقاء')extras.push('رحلة أصدقاء');
  if(form.children&&ages.length===form.children&&ages.every(age=>Number.isInteger(age)))next.childAges=ages;
  else if(form.children){
   delete next.childAges;
