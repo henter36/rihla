@@ -323,10 +323,13 @@ function reviewSelectedOptions(days,segments,lodging,selections,context,conflict
  for(const segment of segments){
   const option=segment?.selectedOption;
   if(!option)continue;
-  // The traveler's explicit window constrains the visible recommendation
-  // just as it constrains a replacement. Connection review remains edit-only.
-  reviewSelectedWindow(segment,context,conflicts,unresolved);
-  if(selections[segment.id]===undefined)continue;
+  // A model recommendation outside the traveler window needs correction,
+  // not a save dead end: the traveler can choose a valid option after saving.
+  // Enforce the known mismatch on an explicit choice, and never downgrade
+  // an independent protected-appointment or itinerary conflict.
+  const chosen=selections[segment.id]!==undefined;
+  reviewSelectedWindow(segment,context,chosen?conflicts:unresolved,unresolved);
+  if(!chosen)continue;
   if(option.id!==segment.recommended?.id)unresolved.push(finding('SELECTED_TRAVEL_CONNECTION_REVIEW',segment.id));
   for(const day of days)for(const entry of day.schedule)reviewOptionTiming(day,entry,option,segment,conflicts,unresolved);
  }
