@@ -30,8 +30,7 @@ export function checkCards(cards,items,fields){
  for(const [i,item] of items.entries()){
   const {text,booking,sourceLinks=0}=cards[i];
   assert.equal(cards[i].otherLinks??0,0,'Unexpected card link');
-  const inline=[item.description,item.note].reduce((sum,value)=>sum+copy(value??'').sources.length,0);
-  assert.ok(sourceLinks>=inline,'Missing inline source');
+  assert.equal(sourceLinks,0,'Unexpected source link in card');
   for(const value of [...fields(item),item.note])has(text,value);
   const price=item.pricePerNight??item.price;
   if(price)has(text,price.amount+' '+price.currency);
