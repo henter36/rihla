@@ -54,7 +54,7 @@ function Attribution({item}){
 function Details({item,price,required}){
  return <>
   <Line>{item.note}</Line>
-  {price?<Txt weight="bold">{join(price.amount+' '+price.currency,price.unit,basis[price.basis],localText(price.observedAt)||'تاريخ الرصد غير معروف')}</Txt>
+  {price?<Txt testID="listed-price" weight="bold">{join(price.amount+' '+price.currency,price.unit,basis[price.basis],localText(price.observedAt)||'تاريخ الرصد غير معروف')}</Txt>
    :required&&<Line>السعر غير محدد</Line>}
   <Attribution item={item}/>
  </>;
@@ -85,8 +85,7 @@ function Stay({stay,controls}){
   </View>)}
  </>;
 }
-function Entry({entry:e,day,editing,controls,scheduled}){
- const testID=scheduled?'schedule-entry':undefined;
+function Entry({entry:e,day,editing,controls,testID}){
  if(e.kind==='transport')return <View testID={testID} style={s.leg}>
   <Line>{join(modeLabel(e.mode),e.title,timing(e))}</Line>
   {(e.from||e.to)&&<Line>{span(e.from?.name,e.to?.name)}</Line>}
@@ -123,11 +122,11 @@ function Days({days,editing,index,select,controls}){
   <Title>{join(d.city,localText(d.date)||'التاريخ غير محدد')}</Title>
   <Line>{d.note}</Line><Place label="البداية" item={d.startPlace}/>
   {!d.schedule.length&&<Line>اليوم غير مكتمل</Line>}
-  {d.schedule.map(e=><Entry scheduled controls={controls} editing={editing} key={e.id} entry={e} day={d}/>)}
+  {d.schedule.map(e=><Entry testID="schedule-entry" controls={controls} editing={editing} key={e.id} entry={e} day={d}/>)}
   <Place label="النهاية" item={d.endPlace}/>
   <Line>المبيت · {d.overnightCity||'غير محدد'}</Line>
   {!!d.optionalIdeas.length&&<Title>أفكار اختيارية</Title>}
-  {d.optionalIdeas.map(e=><Entry key={e.id} entry={e} day={d}/>)}
+  {d.optionalIdeas.map(e=><Entry testID="optional-idea" key={e.id} entry={e} day={d}/>)}
  </>;
 }
 function Lines({values}){

@@ -38,5 +38,27 @@ test('a card with separate source evidence needs a rendered attribution',async()
  const day={schedule:[{title:'Walk',evidence:[{url:'https://example.test/info'}]}]};
  const render=sourceLinks=>program({'schedule-entry':[{...card('Walk'),sourceLinks}]});
  await assert.rejects(checkDay(render(0),day),/Attribution/);
- assert.equal(await checkDay(render(1),day),1);
+ assert.equal((await checkDay(render(1),day)).entrySources,1);
+});
+
+test('ideas are checked separately from scheduled entries and keep their order',async()=>{
+ const day={schedule:[{title:'Walk'}],optionalIdeas:[{title:'Museum'},{title:'Park'}]};
+ const render=ideas=>program({'schedule-entry':[card('Walk')],'optional-idea':ideas.map(card)});
+ assert.deepEqual(await checkDay(render(['Museum','Park']),day),{entrySources:0,ideaSources:0,optionalIdeas:2});
+ await assert.rejects(checkDay(render(['Park','Museum']),day));
+ await assert.rejects(checkDay(render(['Museum']),day));
+});
+test('a price must match the actual price line including unit, basis and observed date',async()=>{
+ const price={amount:100,currency:'EUR',unit:'للغرفة',basis:'estimate',observedAt:'2026-12-25'};
+ const day={schedule:[{title:'Walk',price}]};
+ const correct='100 EUR · للغرفة · تقديري · 25 ديسمبر 2026';
+ const render=priceText=>program({'schedule-entry':[{...card('Walk '+correct),priceText}]});
+ await checkDay(render(correct),day);
+ for(const wrong of ['1'+correct,correct.replace('للغرفة','للشخص'),correct.replace('25','26'),correct.replace('تقديري','منشور'),null]){
+  await assert.rejects(checkDay(render(wrong),day));
+ }
+});
+test('a hotel address cannot be supplied by a different card',async()=>{
+ const hotel={...view,lodging:[{options:[{name:'Inn',address:'Old Street',room:'Suite'}]}]};
+ await assert.rejects(checkSummary(program({'lodging-option':[card('Inn Suite')]}),hotel));
 });
