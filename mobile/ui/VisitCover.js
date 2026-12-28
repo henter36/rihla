@@ -22,7 +22,7 @@ function EmptyCover({city}){
   <Txt style={s.label}>صورة المكان غير متاحة</Txt>
  </View>;
 }
-export default function VisitCover({media}){
+export default function VisitCover({media,compact=false}){
  const [failed,setFailed]=useState(null);
  const {city}=media;
  const [,refresh]=useState(0);
@@ -34,7 +34,7 @@ export default function VisitCover({media}){
   return ()=>clearTimeout(timer);
  });
  if(Platform.OS!=='web'||!photo||failed===photo.uri){
-  const empty=<EmptyCover city={city}/>;
+  const empty=compact?null:<EmptyCover city={city}/>;
   return media.optionId?empty:<LocalPhoto art={placeArt(media)} label={media.place} fallback={empty}/>;
  }
  return <View>
