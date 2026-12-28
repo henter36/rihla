@@ -322,9 +322,15 @@ function reviewSelectedWindow(segment,context,conflicts,unresolved){
 function reviewSelectedOptions(days,segments,lodging,selections,context,conflicts,unresolved){
  for(const segment of segments){
   const option=segment?.selectedOption;
-  if(!option||selections[segment.id]===undefined)continue;
+  if(!option)continue;
+  // A model recommendation outside the traveler window needs correction,
+  // not a save dead end: the traveler can choose a valid option after saving.
+  // Enforce the known mismatch on an explicit choice, and never downgrade
+  // an independent protected-appointment or itinerary conflict.
+  const chosen=selections[segment.id]!==undefined;
+  reviewSelectedWindow(segment,context,chosen?conflicts:unresolved,unresolved);
+  if(!chosen)continue;
   if(option.id!==segment.recommended?.id)unresolved.push(finding('SELECTED_TRAVEL_CONNECTION_REVIEW',segment.id));
-  reviewSelectedWindow(segment,context,conflicts,unresolved);
   for(const day of days)for(const entry of day.schedule)reviewOptionTiming(day,entry,option,segment,conflicts,unresolved);
  }
  for(const stay of lodging){

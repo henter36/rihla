@@ -223,6 +223,56 @@ test('selected travel respects an explicit arrival window without mistaking offs
  assert.ok(!projectTravelerAnswer(answer,ctx,selection).review.conflicts.some(o=>o.code==='SELECTED_TRAVEL_WINDOW_REVIEW'));
 });
 
+test('initial travel recommendation outside the traveler windows stays reviewable; an explicit incompatible choice conflicts',()=>{
+ const answer=sample();
+ const ctx={...context,travelerScenario:{
+  arrival:{earliest:'2027-05-04T08:00+02:00',latest:'2027-05-04T10:00+02:00'},
+  departure:{earliest:'2027-05-08T10:00+02:00',latest:'2027-05-08T13:00+02:00'}}};
+ answer.outbound.recommended.arrival='2027-05-04T08:01Z';
+ answer.return.recommended.departure='2027-05-08T07:59Z';
+ const before=structuredClone(answer),result=projectTravelerAnswer(answer,ctx);
+ assert.deepEqual(result.review.unresolved.filter(o=>o.code==='SELECTED_TRAVEL_WINDOW_REVIEW').map(o=>o.id),['outbound','return']);
+ assert.ok(!result.review.conflicts.some(o=>o.code==='SELECTED_TRAVEL_WINDOW_REVIEW'));
+ const explicit=projectTravelerAnswer(answer,ctx,{outbound:'outbound-recommended',return:'return-recommended'});
+ assert.deepEqual(explicit.review.conflicts.filter(o=>o.code==='SELECTED_TRAVEL_WINDOW_REVIEW').map(o=>o.id),['outbound','return']);
+ assert.deepEqual(result.original,before);
+ assert.deepEqual(answer,before);
+ // Exact boundary instants pass even with a different written offset.
+ answer.outbound.recommended.arrival='2027-05-04T08:00Z';
+ answer.return.recommended.departure='2027-05-08T08:00Z';
+ // An unsuitable, unselected alternative is not a simultaneous itinerary.
+ answer.outbound.alternatives[0].arrival='2027-05-04T12:00+02:00';
+ const valid=projectTravelerAnswer(answer,ctx);
+ assert.ok(!valid.review.conflicts.some(o=>o.code==='SELECTED_TRAVEL_WINDOW_REVIEW'));
+ assert.ok(!valid.review.unresolved.some(o=>o.code==='SELECTED_TRAVEL_WINDOW_REVIEW'));
+ assert.ok(!valid.review.unresolved.some(o=>o.code==='SELECTED_TRAVEL_CONNECTION_REVIEW'));
+ answer.outbound.recommended.arrival=null;
+ const unknown=projectTravelerAnswer(answer,ctx);
+ assert.ok(unknown.review.unresolved.some(o=>o.code==='SELECTED_TRAVEL_WINDOW_REVIEW'&&o.id==='outbound'));
+ assert.ok(!unknown.review.conflicts.some(o=>o.code==='SELECTED_TRAVEL_WINDOW_REVIEW'));
+ assert.equal(unknown.original.outbound.recommended.arrival,null);
+});
+
+test('initial return recommendation respects known local arrival date without changing the trip end',()=>{
+ const answer=sample();
+ const ctx={...context,travelerScenario:{returnArrivalDate:'2027-05-09',returnArrivalZone:'Asia/Riyadh'}};
+ const wrong=projectTravelerAnswer(answer,ctx);
+ assert.ok(wrong.review.unresolved.some(o=>o.code==='SELECTED_TRAVEL_RETURN_DATE_REVIEW'&&o.id==='return'));
+ assert.ok(!wrong.review.conflicts.some(o=>o.code==='SELECTED_TRAVEL_RETURN_DATE_REVIEW'));
+ assert.ok(projectTravelerAnswer(answer,ctx,{return:'return-recommended'}).review.conflicts.some(o=>o.code==='SELECTED_TRAVEL_RETURN_DATE_REVIEW'));
+ answer.return.recommended.arrival='2027-05-08T22:00Z';
+ const valid=projectTravelerAnswer(answer,ctx);
+ assert.ok(!valid.review.conflicts.some(o=>o.code==='SELECTED_TRAVEL_RETURN_DATE_REVIEW'));
+ assert.ok(!valid.review.unresolved.some(o=>o.code==='SELECTED_TRAVEL_RETURN_DATE_REVIEW'));
+ assert.equal(valid.original.period.endDate,'2027-05-08');
+ assert.equal(valid.original.return.recommended.arrival,'2027-05-08T22:00Z');
+ answer.return.recommended.arrival=null;
+ const unknown=projectTravelerAnswer(answer,ctx);
+ assert.ok(unknown.review.unresolved.some(o=>o.code==='SELECTED_TRAVEL_RETURN_DATE_REVIEW'&&o.id==='return'));
+ assert.ok(!unknown.review.conflicts.some(o=>o.code==='SELECTED_TRAVEL_RETURN_DATE_REVIEW'));
+ assert.equal(unknown.view.return.selectedOption.arrival,null);
+});
+
 test('explicitly returning to the original recommendation still reviews current itinerary timing',()=>{
  const answer=sample();
  answer.return.recommended.departure='2027-05-05T09:45+02:00';
