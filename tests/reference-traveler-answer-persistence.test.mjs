@@ -123,6 +123,66 @@ test('actual operator HTTP and owned_trips: native save, protected edit, restart
   assert.deepEqual(openGeneralOperatorArchive(dir).read(receipt).bytes,Buffer.from(JSON.stringify(raw(),null,2)));
  }finally{db.close()}
 });
+test('an omitted fixed appointment still protects its window from new time edits without sealing old saved trips',async t=>{
+ const dir=directory(t),answer=nativeAnswer();let calls=0;
+ answer.days[0].schedule=[entry('حديقة','الحديقة','11:00','12:00')];
+ const response={...raw(),output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(answer)}]}]};
+ const bytes=Buffer.from(JSON.stringify(response,null,2));
+ const options={directory:dir,testOnly:true,model,env,grant:grant(dir),owners:[owner,other],travelerAnswer:true,
+  testTransport:async(_body,callbacks)=>{calls++;callbacks.onRawResponse(bytes,{httpStatus:200,providerRequestId:null});return response}};
+ let host=open(options);t.after(()=>host.close());
+ let base=await host.listen(),token=host.accounts[0].token;
+ const request=await lock(base,token);
+ await call(base,token,'/general/run',request);
+ const saved=await call(base,token,'/general/trips',{...request,intent:'draft'});
+ const tripId=saved.trip.id,path='/general/trips/'+tripId;
+ const stored=await call(base,token,path);
+ assert.ok(stored.review.unresolved.some(f=>f.code==='APPOINTMENT_UNRESOLVED'));
+ assert.equal(stored.canSaveDraft,true);
+ const bad={tripId,baseRevision:2,activityId:'day-1-entry-1',proposedStart:645};
+ assert.ok(!stored.choices.some(c=>c.id===bad.activityId&&c.proposedStart===645));
+ assert.ok(stored.choices.some(c=>c.id===bad.activityId&&c.proposedStart===675));
+ await call(base,token,'/general/trips/edit-preview',bad,409);
+ await call(base,token,'/general/trips/edit-approve',{command:bad,previewFingerprint:'0'.repeat(64)},409);
+ assert.deepEqual(await call(base,token,path),stored);
+ await host.close();
+ // Seed a previously accepted edit in its existing format. A later fix
+ // must not make the whole trip unreadable; its unresolved appointment
+ // is still visible, and moving away from the conflict remains possible.
+ const db=new DatabaseSync(join(dir,'general-operator-test.sqlite'));
+ try{
+  const {body}=db.prepare('SELECT body FROM owned_trips WHERE id=? AND owner_id=?').get(tripId,owner);
+  const record=JSON.parse(body),trip=record.trip;
+  const fingerprint=jsonHash({owner,tripId,receiptId:trip.receiptId,requestFingerprint:trip.requestFingerprint,
+   archiveSha256:trip.archiveSha256,prior:[],command:bad});
+  trip.edits=[{baseRevision:2,activityId:bad.activityId,proposedStart:bad.proposedStart,previewFingerprint:fingerprint}];
+  trip.revision=3;
+  assert.equal(db.prepare('UPDATE owned_trips SET revision=?,body=? WHERE id=? AND owner_id=?').run(3,JSON.stringify(record),tripId,owner).changes,1);
+ }finally{db.close()}
+ host=open({...options,reopen:true});base=await host.listen();token=host.accounts[0].token;
+ const historical=await call(base,token,path);
+ assert.equal(historical.revision,3);
+ assert.equal(historical.view.days[0].schedule[0].start,'10:45');
+ assert.ok(historical.review.unresolved.some(f=>f.code==='APPOINTMENT_UNRESOLVED'));
+ const correction={...bad,baseRevision:3,proposedStart:660};
+ const preview=await call(base,token,'/general/trips/edit-preview',correction);
+ const accepted=await call(base,token,'/general/trips/edit-approve',{command:correction,previewFingerprint:preview.previewFingerprint});
+ assert.equal(accepted.trip.revision,4);
+ await call(base,host.accounts[1].token,path,undefined,404);
+ await host.close();
+ host=open({...options,reopen:true});base=await host.listen();token=host.accounts[0].token;
+ const repaired=await call(base,token,path);
+ assert.equal(repaired.revision,4);
+ assert.equal(repaired.view.days[0].schedule[0].start,'11:00');
+ assert.deepEqual((await call(base,token,'/general/sessions/'+request.requestId+'/result')).response,response);
+ assert.equal(calls,1);
+ await host.close();
+ const check=new DatabaseSync(join(dir,'general-operator-test.sqlite'),{readOnly:true});
+ try{
+  const {receipt}=check.prepare('SELECT receipt FROM general_operator_requests WHERE request_id=?').get(request.requestId);
+  assert.deepEqual(openGeneralOperatorArchive(dir).read(JSON.parse(receipt)).bytes,bytes);
+ }finally{check.close()}
+});
 test('V4 unknown outcome survives switch to native and restart without a second transport',async t=>{
  const dir=directory(t),authorization=grant(dir);let calls=0;
  const options={directory:dir,testOnly:true,model,env,grant:authorization,owners:[owner,other],testTransport:async()=>{calls++;throw new Error('synthetic lost reply')}};

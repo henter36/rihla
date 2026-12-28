@@ -4,7 +4,7 @@ import {projectTravelerAnswer} from './reference-traveler-answer-projection.mjs'
 import {fail,jsonHash} from './reference-general-rehearsal-record.mjs';
 import {localInstant} from './research-transport.mjs';
 import {deriveTravelerOptionEdit,isOptionEdit} from './reference-traveler-option-edit.mjs';
-import {activityTarget,isProtectedActivity,deriveTravelerActivityEdit,isActivityEdit,reviewActivityPlacement} from './reference-traveler-activity-edit.mjs';
+import {activityTarget,isProtectedActivity,deriveTravelerActivityEdit,isActivityEdit,reviewActivityPlacement,reviewAppointmentPlacement} from './reference-traveler-activity-edit.mjs';
 const invalid=()=>fail('REFERENCE_EDIT_INVALID');
 const conflict=()=>fail('REFERENCE_EDIT_WINDOW_CONFLICT');
 const minute=v=>typeof v==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v)?Number(v.slice(0,2))*60+Number(v.slice(3)):null;
@@ -33,7 +33,7 @@ function newFindings(before,after){
  const existing=new Set(before.map(f=>jsonHash(f)));
  return after.some(f=>!existing.has(jsonHash(f)));
 }
-export function deriveTravelerAnswerEdit(projected,context,command){
+function deriveEdit(projected,context,command){
  if(isOptionEdit(command))return deriveTravelerOptionEdit(projected,context,command);
  if(isActivityEdit(command))return deriveTravelerActivityEdit(projected,context,command);
  const {day,entry,i,j}=activityTarget(projected,command.activityId);
@@ -57,6 +57,20 @@ export function deriveTravelerAnswerEdit(projected,context,command){
  if(newFindings(projected.review.conflicts,changed.review.conflicts)||
   newFindings(projected.review.unresolved,changed.review.unresolved.filter(f=>f.code.startsWith('APPOINTMENT_'))))throw conflict();
  return {changed,previousStart:start};
+}
+// A new time edit must also respect appointments omitted from the model's
+// schedule. A recorded edit replays its original validation after the
+// trusted store has checked its receipt and preview fingerprint.
+export function deriveTravelerAnswerEdit(projected,context,command){
+ const result=deriveEdit(projected,context,command);
+ if(!isOptionEdit(command)&&!isActivityEdit(command)){
+  const {day,entry}=activityTarget(result.changed,command.activityId);
+  reviewAppointmentPlacement(day,entry,context);
+ }
+ return result;
+}
+export function replayTravelerAnswerEdit(projected,context,command){
+ return deriveEdit(projected,context,command);
 }
 export function travelerAnswerEditChoices(projected,context){
  const choices=[];

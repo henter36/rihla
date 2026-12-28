@@ -134,7 +134,7 @@ function appointmentBounds(appointment){
   return Number.isFinite(a)&&Number.isFinite(b)&&b>a?{start:a,end:b}:null;
  }catch{return null}
 }
-function reviewAppointments(day,idea,context){
+export function reviewAppointmentPlacement(day,idea,context){
  const start=absoluteDayPoint(day,idea.start),end=absoluteDayPoint(day,idea.end);
  for(const appointment of context.ownedAppointments??[]){
   const span=appointmentBounds(appointment);
@@ -145,7 +145,7 @@ export function reviewActivityPlacement(projected,day,index,idea,context){
  validateDay(day,idea);
  knownOrder(day,index,idea);
  reviewTravelBounds(projected,day,idea,context);
- reviewAppointments(day,idea,context);
+ reviewAppointmentPlacement(day,idea,context);
 }
 function newFindings(before,after){
  const existing=new Set(before.map(f=>jsonHash(f)));
