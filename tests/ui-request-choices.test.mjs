@@ -9,7 +9,8 @@ import {ownerSession} from '../mobile/scripts/general-owner.mjs';
 test('written suggestions yield to edits, and the original prose survives submission',()=>{
  const t='  مدريد ٥ أيام مع العائلة ومتاحف  ';
  const first=fields.infer({choices:true},t);
- assert.equal(first.destination,'مدريد');
+ assert.equal(first.destination,'');
+ assert.equal(first.destinationHint,'مدريد');
  assert.equal(first.durationDays,5);
  const changed=fields.manual(first,'destination',{destination:'فيينا'});
  const final=fields.forSubmission(fields.infer(changed,t),'Europe/Vienna');
@@ -105,8 +106,10 @@ test('the original Istanbul request survives with and without explicit confirmat
  const text='أسافر اسطنبول أسبوعين مع زوجتي وطفلين أعمارهم 4 و7';
  const inferred=fields.infer({choices:true,children:0},text);
  const payload=form=>flexibleRequest(fields.forSubmission(form),'id');
- const expected={requestId:'id',destination:'إسطنبول',durationDays:14,travelerScenario:{preferences:text}};
+ const expected={requestId:'id',durationDays:14,travelerScenario:{preferences:text}};
  assert.deepEqual(payload(inferred),expected);
+ assert.equal(inferred.destinationHint,'إسطنبول');
+ assert.deepEqual(payload(fields.confirmDestination(inferred)),{...expected,destination:'إسطنبول'});
  assert.deepEqual(inferred.familyHint,{adults:2,children:2,ages:[4,7]});
  const confirmed=fields.manual(inferred,'party',{partySelected:true,...inferred.familyHint});
  assert.deepEqual(payload(confirmed),{...expected,travelers:{adults:2,children:2},activityPreferences:{childAges:[4,7]}});
@@ -166,7 +169,8 @@ test('a departure never becomes a destination and ambiguous routes remain prose'
  }
  const form=fields.infer({origin:'الرياض'},'باريس من ٤ إلى ٨ مايو');
  assert.equal(form.origin,'الرياض');
- assert.equal(form.destination,'باريس');
+ assert.equal(form.destinationHint,'باريس');
+ assert.equal(form.destination,'');
 });
 test('edits clear the pending route and cannot be overwritten by a stale confirmation',()=>{
  const pending=fields.infer({},'من جدة الى القاهرة');
@@ -177,4 +181,34 @@ test('edits clear the pending route and cannot be overwritten by a stale confirm
  assert.equal(fields.infer(manual,'من جدة إلى باريس').routeHint,null);
  const changed=fields.manual(pending,'destination',{destination:'فيينا'});
  assert.equal(fields.confirmRoute(changed).destination,'فيينا');
+});
+
+test('residences, departures and exclusions are never offered as destinations',()=>{
+ for(const preferences of ['ساكن في الرياض وأبغى جورجيا','نغادر الرياض إلى باكو','من مدينة جدة إلى باكو','من مطار جدة إلى تبليسي','لا أريد باريس، أبغى مكان هادئ']){
+  const form=fields.infer({choices:true},preferences);
+  assert.equal(form.destinationHint,null,preferences);
+  assert.equal(form.routeHint,null,preferences);
+  assert.deepEqual(flexibleRequest(fields.forSubmission(fields.confirmDestination(form)),'id'),
+   {requestId:'id',travelerScenario:{preferences}},preferences);
+ }
+ for(const text of ['نغادر الرياض إلى باكو','من مطار جدة إلى تبليسي','من مدينة جدة إلى باكو']){
+  assert.equal(fields.infer({origin:'دبي'},text).origin,'');
+ }
+});
+test('written destination confirmation is optional, current and independent of manual choices',()=>{
+ const pending=fields.infer({choices:true,origin:'جدة',manual:{origin:true}},'نسافر إلى القاهرة بدون أطفال');
+ assert.equal(pending.destinationHint,'القاهرة');
+ const changed=fields.infer(pending,'أبغى باريس');
+ assert.equal(changed.destinationHint,'باريس');
+ assert.equal(fields.infer(changed,'مكان هادئ').destinationHint,null);
+ const chosen=fields.confirmDestination(changed);
+ assert.equal(chosen.origin,'جدة');
+ assert.equal(chosen.destinationHint,null);
+ assert.equal(fields.infer(chosen,'مدريد').destination,'باريس');
+ const explore=fields.infer({choices:true,destination:'مدريد',initialDestination:'مدريد',manual:{destination:true}},'باريس');
+ assert.equal(explore.destinationHint,null);
+ assert.equal(fields.confirmDestination(explore).destination,'مدريد');
+ const cleared=fields.manual(changed,'destination',{destination:'',suggestCity:true});
+ assert.equal(fields.confirmDestination(cleared).destination,'');
+ assert.equal(fields.infer(changed,'من جدة إلى باريس').destinationHint,null);
 });
