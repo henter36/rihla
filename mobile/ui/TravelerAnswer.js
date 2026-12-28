@@ -14,10 +14,18 @@ const endpoint=p=>join(p?.city,p?.country);
 const timing=e=>!e.start&&!e.end&&e.durationMinutes==null?'التوقيت غير محدد':join(span(e.start,e.end),duration(e.durationMinutes));
 const duration=n=>n===null?'المدة غير محددة':n+' دقيقة';
 const span=(a,b)=>[localText(a)||'غير محدد',localText(b)||'غير محدد'].join(' — ');
+// Inline attribution remains in the surrounding narrative. Cards keep only
+// the readable wording and their separate booking action.
+const InCard=React.createContext(false);
+function Card({children,...props}){
+ return <InCard.Provider value={true}><View {...props}>{children}</View></InCard.Provider>;
+}
 function Readable({children}){
+ const inCard=React.useContext(InCard);
  if(typeof children!=='string')return React.Children.map(children,item=>typeof item==='string'?<Readable>{item}</Readable>:item);
  const {text,sources}=require('./answer-copy.cjs').copy(children);
- return <>{text}{sources.map((href,i)=><Txt key={href} accessibilityRole="link" style={s.url}
+ if(inCard)return text;
+ return <>{text}{sources.map((href,i)=><Txt key={href} testID="inline-source" accessibilityRole="link" style={s.url}
   onPress={()=>Linking.openURL(href).catch(()=>{})}>{sources.length===1?'  المصدر':'  ['+(i+1)+']'}</Txt>)}</>;
 }
 function Line({children}){
@@ -28,7 +36,7 @@ function Title({children}){
 }
 function Booking({value}){
  const url=safeLink(value);
- return url?<Txt accessibilityRole="link" style={s.url} onPress={()=>Linking.openURL(url).catch(()=>{})}>رابط الحجز</Txt>:null;
+ return url?<Txt testID="booking-link" accessibilityRole="link" style={s.url} onPress={()=>Linking.openURL(url).catch(()=>{})}>رابط الحجز</Txt>:null;
 }
 function FlightTime({label,value}){
  const {date,clock}=localStamp(value);
@@ -43,7 +51,7 @@ function Place({label,item,title}){
 function Details({item,price,required}){
  return <>
   <Line>{item.note}</Line>
-  {price?<Txt weight="bold">{join(price.amount+' '+price.currency,price.unit,basis[price.basis],localText(price.observedAt)||'تاريخ الرصد غير معروف')}</Txt>
+  {price?<Txt testID="listed-price" weight="bold">{join(price.amount+' '+price.currency,price.unit,basis[price.basis],localText(price.observedAt)||'تاريخ الرصد غير معروف')}</Txt>
    :required&&<Line>السعر غير محدد</Line>}
   <Booking value={item.bookingUrl}/>
  </>;
@@ -53,34 +61,34 @@ function Travel({segment,label,controls}){
  return <>
   <Title>{label}</Title><Line>{span(endpoint(segment.from),endpoint(segment.to))}</Line><Line>{segment.note}</Line>
   {!segment.recommended&&<Line>الخيار المقترح غير محدد</Line>}
-  {[segment.recommended,...segment.alternatives].map((o,i)=>o&&<View testID="travel-option" key={o.id} style={s.card}>
+  {[segment.recommended,...segment.alternatives].map((o,i)=>o&&<Card testID="travel-option" key={o.id} style={s.card}>
    <Title>{join(i?'بديل '+i:'المقترح',modeLabel(o.mode),o.carrier,o.serviceNumber)}</Title>
    <Place label="من" item={o.departurePlace}/><FlightTime label="المغادرة" value={o.departure}/>
    <Place label="إلى" item={o.arrivalPlace}/><FlightTime label="الوصول" value={o.arrival}/>
    <Line>{join(duration(require('./answer-options.cjs').elapsed(o)),...o.connections)}</Line><Details item={o} price={o.price} required/>
    <Option group={segment} option={o} controls={controls} kind="select_travel"/>
-  </View>)}
+  </Card>)}
  </>;
 }
 function Stay({stay,controls}){
  return <>
   <Title>{join('المبيت',stay.city)}</Title><Line>{span(stay.checkIn,stay.checkOut)}</Line><Line>{stay.note}</Line>
   {!stay.options.length&&<Line>خيار المبيت غير محدد</Line>}
-  {stay.options.map(o=><View key={o.id} style={s.card}>
+  {stay.options.map(o=><Card testID="lodging-option" key={o.id} style={s.card}>
    <Title>{join(o.name,o.recommended?'موصى به':null)}</Title>
    <Line>{join(o.area,o.address!==o.area&&o.address)}</Line><Line>الغرفة · {o.room||'غير محددة'}</Line>
    <Details item={o} price={o.pricePerNight} required/>
    <Option group={stay} option={o} controls={controls} kind="select_lodging"/>
-  </View>)}
+  </Card>)}
  </>;
 }
-function Entry({entry:e,day,editing,controls}){
- if(e.kind==='transport')return <View style={s.leg}>
+function Entry({entry:e,day,editing,controls,testID}){
+ if(e.kind==='transport')return <Card testID={testID} style={s.leg}>
   <Line>{join(modeLabel(e.mode),e.title,timing(e))}</Line>
   {(e.from||e.to)&&<Line>{span(e.from?.name,e.to?.name)}</Line>}
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
- </View>;
- return <View style={s.card}>
+ </Card>;
+ return <Card testID={testID} style={s.card}>
   <Txt weight="semibold">{join(kinds[e.kind],timing(e))}</Txt>
   <Title>{e.title}</Title>
   {e.kind==='activity'&&<LocalPhoto label={e.place?.name} art={placeArt({city:e.place?.city||day.city,zone:day.zone,place:e.place?.name,address:e.place?.address})}/>}
@@ -91,7 +99,7 @@ function Entry({entry:e,day,editing,controls}){
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
   {controls&&e.kind==='activity'&&<ActivityActions controls={controls} day={day} entry={e}
    renderEntry={entry=><Entry entry={entry} day={day}/>}/>}
- </View>;
+ </Card>;
 }
 function Days({days,editing,index,select,controls}){
  const d=days[index];
@@ -101,7 +109,7 @@ function Days({days,editing,index,select,controls}){
   {days.map((day,i)=><Pressable accessibilityRole="button" accessibilityLabel={'عرض اليوم '+(i+1)}
    key={day.id} style={s.overview} onPress={()=>select(i)}>
    <Txt weight="bold" style={s.day}>{join('اليوم '+(i+1),localText(day.date),day.city)}  ‹</Txt>
-   <Txt numberOfLines={2}><Readable>{day.schedule.filter(e=>e.kind==='activity').map(e=>e.title).join(' · ')||day.schedule[0]?.title||'اليوم غير مكتمل'}</Readable></Txt>
+   <Txt numberOfLines={2}><InCard.Provider value={true}><Readable>{day.schedule.filter(e=>e.kind==='activity').map(e=>e.title).join(' · ')||day.schedule[0]?.title||'اليوم غير مكتمل'}</Readable></InCard.Provider></Txt>
   </Pressable>)}
  </>;
  return <>
@@ -111,15 +119,23 @@ function Days({days,editing,index,select,controls}){
   <Title>{join(d.city,localText(d.date)||'التاريخ غير محدد')}</Title>
   <Line>{d.note}</Line><Place label="البداية" item={d.startPlace}/>
   {!d.schedule.length&&<Line>اليوم غير مكتمل</Line>}
-  {d.schedule.map(e=><Entry controls={controls} editing={editing} key={e.id} entry={e} day={d}/>)}
+  {d.schedule.map(e=><Entry testID="schedule-entry" controls={controls} editing={editing} key={e.id} entry={e} day={d}/>)}
   <Place label="النهاية" item={d.endPlace}/>
   <Line>المبيت · {d.overnightCity||'غير محدد'}</Line>
   {!!d.optionalIdeas.length&&<Title>أفكار اختيارية</Title>}
-  {d.optionalIdeas.map(e=><Entry key={e.id} entry={e} day={d}/>)}
+  {d.optionalIdeas.map(e=><Entry testID="optional-idea" key={e.id} entry={e} day={d}/>)}
  </>;
 }
+function Lines({values}){
+ const counts=new Map();
+ return values.map(value=>{
+  const occurrence=counts.get(value)??0;
+  counts.set(value,occurrence+1);
+  return <Line key={occurrence+'-'+value}>{value}</Line>;
+ });
+}
 function Program({model,editing,controls}){
- const [index,select]=useState(null);
+ const [index,setIndex]=useState(null);
  const {view:v,review}=model;
  const gaps=[...v.unresolved,...review.unresolved.map(f=>explain(v,f))];
  const incomplete=gaps.length||v.question||v.days.some(d=>!d.schedule.length);
@@ -129,12 +145,12 @@ function Program({model,editing,controls}){
   <Costs view={v} summary={v.costSummary}/>
   <Line>{v.period?.reason}</Line><Line>{v.question}</Line>
   {!!review.conflicts.length&&<Txt style={s.error}>يتعذر الحفظ · <Readable>{review.conflicts.map(f=>explain(v,f)).join('، ')}</Readable></Txt>}
-  {!!incomplete&&<View style={s.warn}><Title>خطة تحتاج استكمالًا</Title>{gaps.map((x,i)=><Line key={i}>{x}</Line>)}</View>}
+  {!!incomplete&&<View style={s.warn}><Title>خطة تحتاج استكمالًا</Title><Lines values={gaps}/></View>}
   <Line>الانطلاق · {endpoint(v.origin)||'غير محدد'}</Line>
   {v.stops.map(stop=><Line key={stop.id}>{join(endpoint(stop),span(stop.arrivalDate,stop.departureDate))}</Line>)}
   <Days controls={controls} days={v.days} editing={editing} index={index} select={next=>{
    if(controls.busy)return;
-   controls.cancel();select(next);
+   controls.cancel();setIndex(next);
   }}/>
   {index===null&&<>
   <Travel controls={controls} label="الذهاب" segment={v.outbound}/>
@@ -143,30 +159,30 @@ function Program({model,editing,controls}){
   {v.lodging.map(stay=><Stay controls={controls} key={stay.id} stay={stay}/>)}
   <Travel controls={controls} label="العودة" segment={v.return}/><Line>مدينة العودة · {endpoint(v.returnCity)||'غير محددة'}</Line>
   </>}
-  {v.notes.map((note,i)=><Line key={i}>{note}</Line>)}
+  <Lines values={v.notes}/>
  </>;
 }
 export default function TravelerAnswer({source,trip,onSaved,onBack}){
- const [model,setModel]=useState(null),[error,fail]=useState(false),[busy,setBusy]=useState(false);
+ const [model,setModel]=useState(null),[error,setError]=useState(false),[busy,setBusy]=useState(false);
  const lock=useRef(false);
- const [pending,show]=useState(null),[notice,notify]=useState(null);
+ const [pending,setPending]=useState(null),[notice,setNotice]=useState(null);
  async function preview(kind,target,id){
   if(lock.current||pending)return;
-  lock.current=true;setBusy(true);notify(null);
-  try{show(await answerReader(source).options.preview(model,kind,target,id))}
+  lock.current=true;setBusy(true);setNotice(null);
+  try{setPending(await answerReader(source).options.preview(model,kind,target,id))}
   catch(error){
    const text=error.status===409?'يتعارض الخيار مع الوقت أو الموعد المحدد. لم يتغير اختيارك.':'تعذر التحقق من توافق الخيار مع الرحلة. لم يتغير اختيارك.';
-   notify({id,text});
+   setNotice({id,text});
   }
   finally{lock.current=false;setBusy(false)}
  }
  async function reviewActivity(id,optionId){
   if(lock.current||pending)return;
-  lock.current=true;setBusy(true);notify(null);
-  try{show(await answerReader(source).activities.preview(model,id,optionId))}
+  lock.current=true;setBusy(true);setNotice(null);
+  try{setPending(await answerReader(source).activities.preview(model,id,optionId))}
   catch(error){
    const text=error.status===409?'يتعذر هذا التعديل. راجع الوقت والموعد أو افتح أحدث نسخة.':'تعذرت المعاينة. بقي الجدول كما هو.';
-   notify({id,text});
+   setNotice({id,text});
   }finally{lock.current=false;setBusy(false)}
  }
  async function approve(){
@@ -177,24 +193,24 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   try{
    const next=await (activityId?reader.activities:reader.options).approve(pending);
    setModel(next);
-   notify({id:activityId||optionId,text:activityId?'حُفظ تعديل الزيارة.':'حُفظ الاختيار دون حجز.'});
+   setNotice({id:activityId||optionId,text:activityId?'حُفظ تعديل الزيارة.':'حُفظ الاختيار دون حجز.'});
    lock.current=false;setBusy(false);
-  }catch{fail(true);notify({id:activityId||optionId,text:'تعذر التحقق من الحفظ. افتح الرحلة مجددًا.'})}
-  finally{show(null)}
+  }catch{setError(true);setNotice({id:activityId||optionId,text:'تعذر التحقق من الحفظ. افتح الرحلة مجددًا.'})}
+  finally{setPending(null)}
  }
- const controls={reviewActivity,warnings:model?.review.unresolved,activityChoices:trip?model?.activityChoices:null,view:model?.view,pending,notice,busy,saved:!!trip,preview,approve,cancel:()=>show(null)};
+ const controls={reviewActivity,warnings:model?.review.unresolved,activityChoices:trip?model?.activityChoices:null,view:model?.view,pending,notice,busy,saved:!!trip,preview,approve,cancel:()=>setPending(null)};
  useEffect(()=>{
   let live=true;
-  answerReader(source).read(trip).then(value=>{if(live)setModel(value)}).catch(()=>{if(live)fail(true)});
+  answerReader(source).read(trip).then(value=>{if(live)setModel(value)}).catch(()=>{if(live)setError(true)});
   return ()=>{live=false};
  },[source,trip]);
  async function change(choice){
   if(lock.current||pending)return;
-  lock.current=true;setBusy(true);notify(null);
+  lock.current=true;setBusy(true);setNotice(null);
   try{
    const next=await answerReader(source).edit(model,choice);
    setModel(next);lock.current=false;setBusy(false);
-  }catch{fail(true)}
+  }catch{setError(true)}
  }
  async function save(){
   if(lock.current)return;
@@ -202,7 +218,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   try{
    const saved=await answerReader(source).save(model);
    onSaved(saved.id,saved.view.stops.map(x=>x.city).join(' — '),true,saved.revision);
-  }catch{fail(true)}
+  }catch{setError(true)}
  }
  return <View style={{flex:1}}><ScrollView contentContainerStyle={s.body}>
   {error&&<Txt style={s.error}>تعذر التحقق من النسخة. راجع رحلاتي قبل المحاولة مجددًا.</Txt>}
