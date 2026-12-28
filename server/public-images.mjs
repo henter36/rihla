@@ -68,6 +68,20 @@ export function createPublicImages({db,policy,current,transaction,purge,itemRow,
  function configured(){if(!grants)throw fail('IMAGE_POLICY_UNAVAILABLE')}
  function admin(p){if(!role(p,'image_editor')&&!role(p,'image_approver'))throw fail('IMAGE_FORBIDDEN');configured()}
  function view(r){const g=grants.get(r.grant_id);return {id:r.id,itemId:r.item_id,sourceUrl:r.source_url,url:r.url,attribution:r.attribution,licenseLabel:g.licenseLabel,rights:{remoteDisplay:g.remoteDisplay,binaryStorage:g.binaryStorage,reuse:g.reuse},quality:r.quality,expiresAt:new Date(r.expires_at).toISOString(),status:r.status,dossierRef:r.dossier_ref,editorId:r.editor}}
+ function displayForItemsInTransaction(itemIds,now){
+  const result=new Map();
+  if(!grants)return result;
+  clean(now);
+  for(const itemId of new Set(itemIds)){
+   const item=itemRow(itemId);
+   if(!item||excluded(item,now))continue;
+   const rows=db.prepare("SELECT * FROM public_images WHERE item_id=? AND status='approved' ORDER BY quality DESC,id").all(itemId)
+    .filter(r=>r.snapshot===snapshot(item)&&grants.get(r.grant_id)?.remoteDisplay)
+    .slice(0,6).map(r=>({id:r.id,url:r.url,sourceUrl:r.source_url,attribution:r.attribution,licenseLabel:grants.get(r.grant_id).licenseLabel,validUntil:new Date(r.expires_at).toISOString(),delivery:'remote_only',referrerPolicy:'no-referrer'}));
+   if(rows.length)result.set(itemId,rows);
+  }
+  return result;
+ }
  // A refresh is already inside the index write transaction. Keep the old
  // invalidation trigger for every update; restore only the exact approved
  // rows whose source and image rights are still valid. No new approval,
@@ -91,6 +105,7 @@ export function createPublicImages({db,policy,current,transaction,purge,itemRow,
  }
  return Object.freeze({
   writePreservingApprovedVenueImages,
+  displayForItemsInTransaction,
   // Internal aggregate for the quality report, in the caller's transaction.
   coverageInTransaction(now){
    if(!grants)return {configured:false,displayableIds:new Set()};
@@ -163,13 +178,7 @@ export function createPublicImages({db,policy,current,transaction,purge,itemRow,
    if(!id(itemId))throw fail('IMAGE_INPUT_INVALID');
    if(!grants)return [];
    const now=current();
-   return transaction(()=>{
-    clean(now);const item=itemRow(itemId);
-    if(!item||excluded(item,now))return [];
-    return db.prepare("SELECT * FROM public_images WHERE item_id=? AND status='approved' ORDER BY quality DESC,id").all(itemId)
-     .filter(r=>r.snapshot===snapshot(item)&&grants.get(r.grant_id)?.remoteDisplay)
-     .slice(0,6).map(r=>({id:r.id,url:r.url,sourceUrl:r.source_url,attribution:r.attribution,licenseLabel:grants.get(r.grant_id).licenseLabel,validUntil:new Date(r.expires_at).toISOString(),delivery:'remote_only',referrerPolicy:'no-referrer'}));
-   });
+   return transaction(()=>displayForItemsInTransaction([itemId],now).get(itemId)??[]);
   },
   purgeImages(){configured();return transaction(()=>{clean(current());return {status:'purged'}})}
  });
