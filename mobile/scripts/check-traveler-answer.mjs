@@ -338,7 +338,7 @@ async function exercise(browser,loss,viewport){
     assert.deepEqual(day.schedule.map(e=>e.title),['إلى المتحف','Fixed museum','Rest','To park','Park visit','Unconfirmed event II']);
     assert.equal(day.schedule.at(-1).start,null);
     assert.equal(day.schedule.at(-1).end,null);
-    assert.deepEqual(day.optionalIdeas.map(e=>e.title),['Clash']);
+    assert.deepEqual(day.optionalIdeas.map(e=>e.title),['Unconfirmed event','Clash']);
     assert.equal(day.schedule[3].start,'11:30');
     await button('تعديل Unconfirmed event II').waitFor();
     assert.equal(await button('تعديل River').count(),0);
