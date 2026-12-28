@@ -4,18 +4,43 @@ const interests={culture:'متاحف',family:'أماكن أطفال',nature:'ط�
 const normal=text=>text.trim().replace(/[أإآ]/g,'ا').toLowerCase();
 const search=value=>cities.filter(city=>normal(city).includes(normal(value))).slice(0,6);
 const {suggestions}=require('./written-trip.cjs');
+const known=new Map(cities.map(city=>[normal(city),city]));
+function routeFields(text,form,manual){
+ const words=text.split(/[\s،,.!?؟؛]+/u);
+ const hits=words.map(word=>known.get(word)).filter(Boolean);
+ const from=words.findIndex((word,i)=>word==='من'&&(known.has(words[i+1])||
+  (words[i+2]==='الى'&&known.has(words[i+3])&&/^\p{L}+$/u.test(words[i+1]))));
+ const fields={routeHint:null};
+ if(!manual.destination){
+  fields.destination=from<0&&new Set(hits).size===1?hits[0]:form.initialDestination??'';
+ }
+ if(from<0||manual.origin)return fields;
+ fields.origin='';
+ fields.originCountry='';
+ if(!manual.destination)fields.routeHint=routePair(words,from,hits);
+ return fields;
+}
+function routePair(words,i,hits){
+ const origin=known.get(words[i+1]),destination=known.get(words[i+3]);
+ if(!origin||!destination||origin===destination||hits.length!==2)return null;
+ if(words[i+2]!=='الى'||words.lastIndexOf('الى')!==i+2)return null;
+ if(words.some(word=>['لا','ليس','بدون','غير','ما','مو','ولا','او','ثم'].includes(word)))return null;
+ return {origin,destination};
+}
+function confirmRoute(form){
+ if(!form.routeHint||form.manual?.origin||form.manual?.destination)return form;
+ return {...form,...form.routeHint,originCountry:'',suggestCity:false,appointmentZone:'',
+  routeHint:null,manual:{...form.manual,origin:true,destination:true}};
+}
 function infer(form,preferences){
  const manual=form.manual??{};
  const text=normal(preferences).replace(/[٠-٩]/g,n=>'٠١٢٣٤٥٦٧٨٩'.indexOf(n));
- const next={...form,preferences};
- if(!manual.destination){
-  const hits=cities.filter(city=>text.split(/[\s،,.!?]+/u).includes(normal(city)));
-  next.destination=hits.length===1?hits[0]:form.initialDestination??'';
- }
- return {...next,...suggestions(text,manual)};
+ return {...form,preferences,...routeFields(text,form,manual),...suggestions(text,manual)};
 }
 function manual(form,key,value){
- return {...form,...value,manual:{...form.manual,[key]:true}};
+ const reset=key==='origin'||key==='destination'?{routeHint:null}:{};
+ if(key==='origin')reset.originCountry='';
+ return {...form,...reset,...value,manual:{...form.manual,[key]:true}};
 }
 function forSubmission(form,zone){
  const next={...form,appointmentZone:form.appointmentZone||zone||undefined};
@@ -34,4 +59,4 @@ function forSubmission(form,zone){
  next.preferences=[form.preferences,...extras].filter(Boolean).join('\n');
  return next;
 }
-module.exports={infer,manual,search,interests,forSubmission};
+module.exports={confirmRoute,infer,manual,search,interests,forSubmission};

@@ -143,3 +143,38 @@ test('manual party choices survive subsequent edits to the original wording',()=
   assert.equal(input.travelerScenario.preferences,text);
  }
 });
+
+test('an explicit written route is offered without silently using the last departure',()=>{
+ const text='أرغب رحلة عائلية مع ابنتي\nمن جدة إلى باريس';
+ const form=fields.infer({choices:true,origin:'الرياض',originCountry:'السعودية'},text);
+ const base={requestId:'id',travelerScenario:{preferences:text}};
+ assert.deepEqual(form.routeHint,{origin:'جدة',destination:'باريس'});
+ assert.deepEqual(flexibleRequest(fields.forSubmission(form),'id'),base);
+ const confirmed=fields.confirmRoute(form);
+ assert.deepEqual(flexibleRequest(fields.forSubmission(confirmed),'id'),{...base,origin:'جدة',destination:'باريس'});
+ assert.equal(confirmed.routeHint,null);
+ const edited=fields.infer(confirmed,'من لندن إلى مدريد');
+ assert.equal(edited.origin,'جدة');
+ assert.equal(edited.destination,'باريس');
+ assert.equal(edited.routeHint,null);
+});
+test('a departure never becomes a destination and ambiguous routes remain prose',()=>{
+ for(const text of ['من جدة إلى زيلامسي','من زيلامسي إلى باريس','من جدة إلى دبي ثم إلى زيلامسي','سأسافر من جدة','من جدة إلى دبي ثم لندن','من جدة إلى دبي ومن دبي إلى جدة','لا أريد السفر من جدة إلى دبي']){
+  const form=fields.infer({choices:true,origin:'الرياض'},text);
+  assert.equal(form.routeHint,null,text);
+  assert.deepEqual(flexibleRequest(fields.forSubmission(form),'id'),{requestId:'id',travelerScenario:{preferences:text}},text);
+ }
+ const form=fields.infer({origin:'الرياض'},'باريس من ٤ إلى ٨ مايو');
+ assert.equal(form.origin,'الرياض');
+ assert.equal(form.destination,'باريس');
+});
+test('edits clear the pending route and cannot be overwritten by a stale confirmation',()=>{
+ const pending=fields.infer({},'من جدة الى القاهرة');
+ assert.equal(pending.routeHint.destination,'القاهرة');
+ assert.equal(fields.infer(pending,'مدريد').routeHint,null);
+ const manual=fields.manual(pending,'origin',{origin:'دبي'});
+ assert.equal(fields.confirmRoute(manual).origin,'دبي');
+ assert.equal(fields.infer(manual,'من جدة إلى باريس').routeHint,null);
+ const changed=fields.manual(pending,'destination',{destination:'فيينا'});
+ assert.equal(fields.confirmRoute(changed).destination,'فيينا');
+});

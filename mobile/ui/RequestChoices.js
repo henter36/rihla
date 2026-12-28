@@ -8,7 +8,7 @@ const {fullDate,monthYear}=require('./format.cjs');
 const {nextRange}=require('./written-trip.cjs');
 const {range,durationNotice}=require('./general-entry.cjs');
 const {localToday}=require('./picker-model.cjs');
-const {infer,manual,search,interests}=require('./request-choices.cjs');
+const {confirmRoute,infer,manual,search,interests}=require('./request-choices.cjs');
 function Grid({items,selected,pick,cols=items.length}){
  const rows=[];
  for(let i=0;i<items.length;i+=cols)rows.push(items.slice(i,i+cols));
@@ -123,6 +123,12 @@ function partyLabel(f){
  const {adults,children,ages}=f.familyHint;
  return ['عائلة',adults===2?'بالغان':'بالغ واحد',children===2?'طفلان':'طفل واحد','العمر بالسنوات '+ages.join(' و'),'بانتظار التأكيد'].join(' · ');
 }
+function routeLabel(form){
+ const {origin,destination}=form.routeHint??form;
+ if(!origin)return destination;
+ const label=destination?'من '+origin+' إلى '+destination:'من '+origin;
+ return form.routeHint?label+' · بانتظار التأكيد':label;
+}
 export default function RequestChoices({form:f,onChange:change,Field,Fixed,More}){
  const notice=durationNotice(f);
  const put=(k,patch)=>change(manual(f,k,patch));
@@ -135,7 +141,8 @@ export default function RequestChoices({form:f,onChange:change,Field,Fixed,More}
     placeholder="صف وجهتك ومن معك وما تحب…"/>
    <Txt weight="bold">هذا ما فهمناه</Txt>
   </>}
-  <Group {...common} name="الوجهة" value={[f.origin,f.destination].filter(Boolean).join(' — ')}><City {...controls}/></Group>
+  <Group {...common} name="الوجهة" value={routeLabel(f)}><City {...controls}/></Group>
+  {f.writing&&f.routeHint&&<Button title="تأكيد المسار" onPress={()=>change(confirmRoute(f))}/>}
   <Group {...common} name="تاريخ السفر" value={f.writtenWhen||f.month||[fullDate(f.startDate),fullDate(f.lastDate)].filter(Boolean).join(' — ')||f.when}><Dates {...controls}/></Group>
   {!!notice&&<Txt weight="semibold">{notice}</Txt>}
   {!(f.startDate&&f.lastDate)&&<Group {...common} name="كم المدة؟" value={f.durationDays&&f.durationDays+' أيام'}>
