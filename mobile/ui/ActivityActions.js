@@ -1,0 +1,41 @@
+import React,{useState} from 'react';
+import {View} from 'react-native';
+import {Button,Txt} from './components';
+import {Costs} from './AnswerOptions';
+const {copy}=require('./answer-copy.cjs');
+const {explain,localText}=require('./traveler-answer.cjs');
+const {color:c}=require('./tokens.cjs');
+
+function Review({controls,renderEntry}){
+ const {pending,view,busy,approve,cancel}=controls;
+ const {previousEntry,replacementEntry,review,costSummary}=pending.result;
+ const name=copy(previousEntry.title).text;
+ return <View style={{gap:10,padding:10,backgroundColor:c.warnBg,borderRadius:12}}>
+  <Txt weight="bold">{replacementEntry?'البديل المقترح':'حذف '+name+' من هذا اليوم؟'}</Txt>
+  {replacementEntry&&renderEntry(replacementEntry)}
+  <Txt>ستبقى الانتقالات كما وردت. راجع ارتباطها بالبرنامج بعد التعديل.</Txt>
+  {review.unresolved.map((item,i)=><Txt key={i}>{copy(explain(view,item)).text}</Txt>)}
+  <Costs view={view} summary={costSummary}/>
+  <Button title={replacementEntry?'اعتمد الاستبدال':'تأكيد حذف الزيارة'} disabled={busy} onPress={approve}/>
+  <Button title="إلغاء التعديل" variant="quiet" disabled={busy} onPress={cancel}/>
+ </View>;
+}
+export default function ActivityActions({day,entry,controls,renderEntry}){
+ const [expanded,toggle]=useState(null);
+ const {activityChoices,pending,notice,busy,reviewActivity}=controls;
+ const choice=activityChoices?.find(item=>item.activityId===entry.id);
+ if(!choice)return null;
+ if(pending)return pending.command.activityId===entry.id?<Review controls={controls} renderEntry={renderEntry}/>:null;
+ const label=copy(entry.title).text;
+ const open=expanded===entry;
+ const ideas=day.optionalIdeas.filter(o=>o.kind==='activity'&&choice.optionIds.includes(o.id));
+ return <View style={{gap:6}}>
+  {notice&&notice.id===entry.id&&<Txt>{notice.text}</Txt>}
+  {!!ideas.length&&<Button title={open?'إخفاء البدائل':'استبدل '+label} variant="outline" disabled={busy} onPress={()=>toggle(open?null:entry)}/>}
+  {open&&ideas.map(idea=><View key={idea.id}>
+   <Txt>{localText(idea.start)||'التوقيت غير محدد'}</Txt>
+   <Button title={'عاين '+copy(idea.title).text} variant="quiet" disabled={busy} onPress={()=>reviewActivity(entry.id,idea.id)}/>
+  </View>)}
+  {choice.canRemove&&<Button title={'احذف '+label} variant="quiet" disabled={busy} onPress={()=>reviewActivity(entry.id)}/>}
+ </View>;
+}

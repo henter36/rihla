@@ -16,7 +16,7 @@ export function answerSummary(model){
 export function answerModel(trip){
  const {status,id,requestId,revision,view,review,choices,startDate,endDate,destination}=trip;
  check(status==='projected'&&trip.readiness==='draft'&&trip.bookingExecuted===false&&trip.canApprove===false);
- return {status,id,requestId,revision,view,review,choices,startDate,endDate,destination};
+ return {status,id,requestId,revision,view,review,choices,startDate,endDate,destination,activityChoices:trip.activityChoices};
 }
 export async function saveAnswer(host,body,reviewed,result){
  check(isDeepStrictEqual(body,{saveMode:'draft',baseRevision:1,acceptTentativeActivities:true}));
@@ -47,13 +47,13 @@ export async function changeAnswer(trips,current,action,body){
 // The operator revalidates revision, availability, conflicts and the preview digest.
 export async function optionEdit(host,model,approve,body){
  const command=approve?body.command:body;
- check(command&&['select_lodging','select_travel'].includes(command.kind));
+ check(command&&['select_lodging','select_travel','remove_activity','replace_activity'].includes(command.kind));
  const current=await model(command.tripId);
  check(current.requestId===host.id&&current.view?.costSummary?.scope==='selected_listed_items_only');
  if(!approve){
   try{return await host.trips.preview(command)}
   catch(error){
-   if(error.code==='REFERENCE_EDIT_WINDOW_CONFLICT')throw Object.assign(new Error('Option timing conflict'),{status:409});
+   if(['REFERENCE_EDIT_WINDOW_CONFLICT','REFERENCE_EDIT_PROTECTED','REFERENCE_EDIT_STALE','REFERENCE_EDIT_INVALID'].includes(error.code))throw Object.assign(new Error('Option timing conflict'),{status:409});
    throw error;
   }
  }

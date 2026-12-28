@@ -25,6 +25,9 @@ function localText(value){
 }
 const {sameJson}=require('./program-refresh.cjs');
 const causes={
+ ACTIVITY_REMOVAL_CONNECTION_REVIEW:'بعد حذف الزيارة، راجع الانتقالات المتبقية',
+ ACTIVITY_REPLACEMENT_CONNECTION_REVIEW:'راجع التنقل من وإلى النشاط البديل',
+ ACTIVITY_REPLACEMENT_TIME_REVIEW:'راجع توقيت النشاط البديل',
  SELECTED_TRAVEL_ENTRY_REVIEW:'راجع توقيت هذه الفقرة مع رحلة السفر المختارة',
  SELECTED_TRAVEL_CONNECTION_REVIEW:'راجع توقيت الانتقال مع رحلة السفر المختارة',SELECTED_LODGING_CONNECTION_REVIEW:'راجع الانتقالات من وإلى المبيت المختار',
  SELECTED_TRAVEL_WINDOW_REVIEW:'راجع وقت الرحلة مع فترة سفرك',SELECTED_TRAVEL_RETURN_DATE_REVIEW:'تحقق من تاريخ الوصول عند العودة',
@@ -95,6 +98,6 @@ function answerReader({get,post,generalPreview}){
   if(entry?.start!==choice.start||saved.review.conflicts.length)throw new Error('Unverified change');
   return saved;
  }
- return {read,save,edit,options:require('./answer-options.cjs').optionApi(post,read,sameJson)};
+ return {read,save,edit,activities:require('./answer-activities.cjs').activityApi(post,read,sameJson),options:require('./answer-options.cjs').optionApi(post,read,sameJson)};
 }
 module.exports={modeLabel,localStamp,localText,answerReader,explain,safeLink,canSave};
