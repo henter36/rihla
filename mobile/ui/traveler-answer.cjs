@@ -52,13 +52,13 @@ const causes={
  TRAVEL_LINK_UNRESOLVED:'محطات السفر غير محسومة',TRAVEL_ORDER_CONFLICT:'تعارض في ترتيب السفر',
  TRAVEL_TIME_CONFLICT:'تعارض في أوقات السفر',TRAVEL_TIMING_UNRESOLVED:'أوقات السفر غير محسومة'
 };
-function explain(view,{code,id}){
+function explain(view,{code,id},replacement){
  if(code==='DAY_COVERAGE_UNRESOLVED'){
   const dates=typeof id==='string'?id.split('/').map(value=>fullDate(value)).filter(Boolean):[];
   return [causes[code],...new Set(dates)].join(' · ');
  }
  const day=view.days.find(d=>d.id===id||d.schedule.some(e=>e.id===id));
- const item=day?.schedule.find(e=>e.id===id);
+ const item=replacement&&replacement.id===id?replacement:day?.schedule.find(e=>e.id===id);
  const stay=view.lodging.find(s=>s.id===id);
  return [causes[code]??'تفصيل يحتاج مراجعة',localText(day?.date),item?.title,stay?.city].filter(Boolean).join(' · ');
 }

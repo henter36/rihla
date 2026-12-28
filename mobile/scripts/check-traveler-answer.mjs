@@ -200,7 +200,8 @@ async function exercise(browser,loss,viewport){
   await page.getByText(/يتعذر هذا التعديل/).waitFor();
   assert.equal(await button('اعتمد الاستبدال').count(),0);
   await click('عاين Unconfirmed event');
-  await page.getByText(/راجع توقيت النشاط البديل/).first().waitFor();
+  await page.getByText(/راجع توقيت النشاط البديل.*Unconfirmed event/).first().waitFor();
+  assert.equal(await page.getByText(/راجع توقيت النشاط البديل.*Gallery/).count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await click('اعتمد الاستبدال');
   await button('احذف Unconfirmed event').waitFor();

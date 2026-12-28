@@ -14,7 +14,7 @@ function Review({controls,renderEntry}){
   <Txt weight="bold">{replacementEntry?'البديل المقترح':'حذف '+name+' من هذا اليوم؟'}</Txt>
   {replacementEntry&&renderEntry(replacementEntry)}
   <Txt>ستبقى الانتقالات كما وردت. راجع ارتباطها بالبرنامج بعد التعديل.</Txt>
-  {review.unresolved.map((item,i)=><Txt key={i}>{copy(explain(view,item)).text}</Txt>)}
+  {review.unresolved.map((item,i)=><Txt key={i}>{copy(explain(view,item,replacementEntry)).text}</Txt>)}
   <Costs view={view} summary={costSummary}/>
   <Button title={replacementEntry?'اعتمد الاستبدال':'تأكيد حذف الزيارة'} disabled={busy} onPress={approve}/>
   <Button title="إلغاء التعديل" variant="quiet" disabled={busy} onPress={cancel}/>
