@@ -46,7 +46,10 @@ function companions(text){
 function familyHint(text,mentions){
  if(mentions.length!==1)return null;
  const count=dual.has(mentions[0])?2:Number(single.has(mentions[0]));
- const match=/(?:^|\s)(?:اعمارهم|اعمارهما|عمرهما|عمره|عمرها)\s+(\d{1,2})(?:\s*و\s*(\d{1,2}))?(?:\s+(?:سنة|سنوات|سنين))?\s*$/u.exec(text);
+ const ageText=text.split(/(?:^|\s)(?:اعمارهم|اعمارهما|عمرهما|عمره|عمرها)\s+/u);
+ if(ageText.length!==2)return null;
+ const years=ageText[1].trim().replace(/\s+(?:سنة|سنوات|سنين)$/u,'');
+ const match=/^(\d{1,2})(?:\s*و\s*(\d{1,2}))?$/u.exec(years);
  if(!match)return null;
  const ages=match.slice(1).filter(Boolean).map(Number);
  if(ages.length!==count||ages.some(age=>age>17))return null;
