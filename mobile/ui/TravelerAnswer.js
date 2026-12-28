@@ -91,7 +91,7 @@ function Entry({entry:e,day,editing,controls,testID}){
  return <Card testID={testID} style={s.card}>
   <Txt weight="semibold">{join(kinds[e.kind],timing(e))}</Txt>
   <Title>{e.title}</Title>
-  {e.kind==='activity'&&<VisitCover compact media={{dayId:day.id,visitId:e.replacementOptionId??e.id,
+  {e.kind==='activity'&&<VisitCover compact media={{dayId:day.id,visitId:e.id,
    title:e.title,city:e.place?.city||day.city,zone:day.zone,place:e.place?.name,address:e.place?.address}}/>}
   <Place item={e.place} title={e.title}/><Place label="من" item={e.from}/><Place label="إلى" item={e.to}/>
   <Line>{e.mode?modeLabel(e.mode):null}</Line>

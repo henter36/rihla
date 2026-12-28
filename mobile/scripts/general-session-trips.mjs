@@ -39,16 +39,19 @@ function mediaFor(activityMedia,requestId){
  const rows=activityMedia.filter(row=>row?.requestId===requestId);
  return rows.length?{activityMedia:rows}:{};
 }
-// Only use the operator's separate bindings. Never accept media from answer prose
-// or include display metadata in the reviewed snapshot used by saveAnswer.
-async function savedMedia(host){
+// Resolve against the current view, not the original slot of a replaced
+// activity. The library belongs to the launcher, never the request body.
+async function displayed(host,model){
+ const output={...model};
+ delete output.activityMedia;
+ if(model.status!=='projected'||!host.libraryIndex||!host.travelerAnswerMedia)return output;
  try{
-  const result=await host.result();
-  return mediaFor(result.activityMedia,host.id);
+  const rows=await host.travelerAnswerMedia(structuredClone(model.view),host.libraryIndex);
+  if(Array.isArray(rows)&&rows.length)output.activityMedia=rows;
  }catch{
-  // A saved trip remains readable if the optional archive lookup fails.
-  return {};
+  // Photos are optional. Keep the text and the verified save snapshot intact.
  }
+ return output;
 }
 function summary({id,revision,requestId,journey:j,decision}){
  const days=j.referencePlan.days;
@@ -92,9 +95,7 @@ export function sessionTrips(host){
    if(!travelerAnswer)return {requestId:host.id,revision:1,status:'original_only'};
    requireMatch(travelerAnswer.requestId===host.id&&travelerAnswer.revision===1);
    reviewed=structuredClone(travelerAnswer);
-   const output={...travelerAnswer};
-   delete output.activityMedia;
-   return {...output,...mediaFor(activityMedia,host.id)};
+   return displayed(host,travelerAnswer);
   }
   if(claims?.result==='needs_input'){
    reviewed=null;
@@ -110,7 +111,10 @@ export function sessionTrips(host){
  async function model(key,includeMedia=true){
   const trip=await trips.detail(key);
   requireMatch(trip?.requestId===host.id&&trip.id===key&&Number.isSafeInteger(trip.revision));
-  if(trip.status==='projected')return {...answerModel(trip),...(includeMedia?await savedMedia(host):{})};
+  if(trip.status==='projected'){
+   const answer=answerModel(trip);
+   return includeMedia?displayed(host,answer):answer;
+  }
   const {context,response,activityMedia}=await host.result();
   const decision=decisions.readiness(trip,trip.readiness);
   return {...mediaFor(activityMedia,host.id),...(decision?{decision}:{}),id:key,kind:'private_reference_trip',requestId:host.id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints,host.mode,response,trip.dateProposal)};
