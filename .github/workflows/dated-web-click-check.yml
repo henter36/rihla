@@ -1,0 +1,66 @@
+name: Booking selection in Chrome
+on:
+  push:
+    branches: ['ui/603-booking-selection-chrome']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 90f63632271fef0449544ad2a85e2db670c8e02f
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Verify test host
+        run: |
+          set -eu
+          npm --prefix core ci --no-audit --no-fund
+          npm run build
+          node --test tests/ui-request-choices.test.mjs
+          npm --prefix mobile ci --no-audit --no-fund
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.56.1
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
+          cd ..
+          export CHROME_BIN="$(which google-chrome)"
+          google-chrome --version
+          node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --activities --library
+          node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --test-answer
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 24405449d7b08d9987573e82033ecf029f13240c
+          persist-credentials: false
+          path: city-proof
+          sparse-checkout: |
+            server
+            tests
+      - name: Check cross-language lookup
+        run: |
+          set -eu
+          for file in server/public-index.mjs server/public-place-names.mjs tests/public-place-names.test.mjs; do cp "city-proof/$file" "$file"; done
+          node --test tests/public-place-names.test.mjs
+          export CHROME_BIN="$(which google-chrome)"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('mobile/scripts/check-traveler-answer.mjs')
+          s=p.read_text()
+          assert 'testLibrary(root,madrid.city,madrid.country)' in s
+          s=s.replace('testLibrary(root,madrid.city,madrid.country)',"testLibrary(root,'Madrid','Spain')")
+          p.write_text(s.replace('assert.equal(++calls,1);',"""assert.equal(++calls,1);
+             const request=JSON.parse(body.input);
+             assert.equal(request.travelerScenario.preferences,wishes);
+             assert.deepEqual(request.libraryKnowledge.observations.map(x=>x.name),['Fixed museum']);
+             console.log('BILINGUAL_OK');"""))
+          PY
+          node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --activities --library
