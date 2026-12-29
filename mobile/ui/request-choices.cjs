@@ -5,19 +5,38 @@ const normal=text=>text.trim().replace(/[أإآ]/g,'ا').toLowerCase();
 const search=value=>cities.filter(city=>normal(city).includes(normal(value))).slice(0,6);
 const {suggestions}=require('./written-trip.cjs');
 const known=new Map(cities.map(city=>[normal(city),city]));
+function destinationHint(words,hits){
+ if(hits.length!==1)return null;
+ const index=words.indexOf(normal(hits[0]));
+ const before=words.slice(0,index);
+ if(before.some(word=>['لا','ولا','ما','مو','ليس','غير','بدون','باستثناء','عدا','ساكن','اسكن','اقيم'].includes(word)))return null;
+ const intent=['الى','ابغى','اريد','اسافر','نسافر','زيارة','ازور','نزور','رحلة','وجهتي'];
+ return index===0||intent.includes(words[index-1])?hits[0]:null;
+}
+function confirmDestination(form){
+ if(!form.destinationHint||form.manual?.destination)return form;
+ return manual(form,'destination',{destination:form.destinationHint,suggestCity:false,appointmentZone:''});
+}
+function writtenDeparture(words){
+ return words.some((word,i)=>
+  (word==='من'&&['مدينة','مطار'].includes(words[i+1]))||
+  (['نغادر','اغادر','ننطلق','انطلق'].includes(word)&&known.has(words[i+1])));
+}
 function routeFields(text,form,manual){
  const words=text.split(/[\s،,.!?؟؛]+/u);
  const hits=words.map(word=>known.get(word)).filter(Boolean);
  const from=words.findIndex((word,i)=>word==='من'&&(known.has(words[i+1])||
   (words[i+2]==='الى'&&known.has(words[i+3])&&/^\p{L}+$/u.test(words[i+1]))));
- const fields={routeHint:null};
+ const departure=from>=0||writtenDeparture(words);
+ const fields={routeHint:null,destinationHint:null};
  if(!manual.destination){
-  fields.destination=from<0&&new Set(hits).size===1?hits[0]:form.initialDestination??'';
+  fields.destination=form.initialDestination??'';
+  if(!departure)fields.destinationHint=destinationHint(words,hits);
  }
- if(from<0||manual.origin)return fields;
+ if(!departure||manual.origin)return fields;
  fields.origin='';
  fields.originCountry='';
- if(!manual.destination)fields.routeHint=routePair(words,from,hits);
+ if(from>=0&&!manual.destination)fields.routeHint=routePair(words,from,hits);
  return fields;
 }
 function routePair(words,i,hits){
@@ -39,6 +58,7 @@ function infer(form,preferences){
 }
 function manual(form,key,value){
  const reset=key==='origin'||key==='destination'?{routeHint:null}:{};
+ if(key==='destination')reset.destinationHint=null;
  if(key==='origin')reset.originCountry='';
  return {...form,...reset,...value,manual:{...form.manual,[key]:true}};
 }
@@ -59,4 +79,4 @@ function forSubmission(form,zone){
  next.preferences=[form.preferences,...extras].filter(Boolean).join('\n');
  return next;
 }
-module.exports={confirmRoute,infer,manual,search,interests,forSubmission};
+module.exports={confirmDestination,confirmRoute,infer,manual,search,interests,forSubmission};
