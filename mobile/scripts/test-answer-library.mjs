@@ -8,7 +8,9 @@ export const source='https://example.org/places/museum';
 const image='https://photos.example.org/public/museum.png';
 const credit='Test museum photographer';
 export function testLibrary(root,city,country){
- const now=Date.now(),approvedUntil=new Date(now+7*86400000).toISOString();
+ const now=Date.now();
+ const expiry=days=>new Date(now+days*86400000).toISOString().slice(0,19)+'Z';
+ const approvedUntil=expiry(7);
  const policy={version:1,policies:[{id:'venue',host:'example.org',pathPrefix:'/places',
   permission:'operator_reviewed_storage_allowed',permissionBasis:'test only',approvedUntil,
   venueDays:30,sessionDays:2,allowSearchHints:true}]};
@@ -21,8 +23,8 @@ export function testLibrary(root,city,country){
    city,country,sourceUrl:source,checkedAt:new Date(now).toISOString()};
   const [itemId]=index.importBatch({version:1,venues:[venue],sessions:[]}).venues;
   const {id}=index.proposeImage({id:'editor',roles:['image_editor']},{itemId,grantId:'photos',url:image,
-   sourceUrl:'https://photos.example.org/public/museum',attribution:credit,dossierRef:'test-'+randomUUID(),quality:4,
-   expiresAt:new Date(now+86400000).toISOString()});
+   sourceUrl:'https://photos.example.org/public/museum',attribution:credit,dossierRef:'dossier-'+randomUUID(),quality:4,
+   expiresAt:expiry(1)});
   index.decideImage({id:'reviewer',roles:['image_approver']},id,{decision:'approve',confirmRights:true,confirmIdentity:true});
   return index;
  }catch(error){index.close();throw error}
