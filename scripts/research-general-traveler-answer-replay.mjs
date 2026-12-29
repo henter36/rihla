@@ -161,7 +161,7 @@ function verifyActivity(before,after,command,originalView){
  }
  delete actual.costSummary;delete expected.costSummary;
  assert.deepEqual(actual,expected);
- const conflicts=new Set(before.review.conflicts.map(jsonHash));
+ const conflicts=new Set(before.review.conflicts.map(item=>jsonHash(item)));
  assert.ok(after.review.conflicts.every(item=>conflicts.has(jsonHash(item))));
 }
 function exercise(trips,trip,commands,verify){
