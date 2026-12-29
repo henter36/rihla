@@ -73,6 +73,27 @@ export function createPublicImages({db,policy,current,transaction,purge,itemRow,
   const item=r&&itemRow(r.item_id),grant=r&&grants?.get(r.grant_id);
   return item&&grant&&grant.binaryStorage&&r.snapshot===snapshot(item)&&!excluded(item,now)?{r,grant}:null;
  }
+ function reusablePayload(imageId,now){
+  const approved=approvedPayloadRow(imageId,now);
+  if(!approved?.grant.reuse)return null;
+  const payload=payloads.read(imageId);
+  return payload?{...payload,imageId,itemId:approved.r.item_id,url:approved.r.url,sourceUrl:approved.r.source_url,
+   attribution:approved.r.attribution,licenseLabel:approved.grant.licenseLabel,validUntil:new Date(approved.r.expires_at).toISOString()}:null;
+ }
+ // Called within the catalog's identity-resolution transaction, with only
+ // item IDs derived from the current subject and independent source evidence.
+ function reusableForItemsInTransaction(itemIds,now){
+  if(!grants)return null;
+  clean(now);
+  const available=db.prepare("SELECT i.id FROM public_images i JOIN public_image_payloads p ON p.image_id=i.id WHERE i.item_id=? AND i.status='approved' ORDER BY i.quality DESC,i.id");
+  for(const itemId of new Set(itemIds)){
+   for(const {id:imageId} of available.all(itemId)){
+    const payload=reusablePayload(imageId,now);
+    if(payload)return payload;
+   }
+  }
+  return null;
+ }
  function admin(p){if(!role(p,'image_editor')&&!role(p,'image_approver'))throw fail('IMAGE_FORBIDDEN');configured()}
  function view(r){const g=grants.get(r.grant_id);return {id:r.id,itemId:r.item_id,sourceUrl:r.source_url,url:r.url,attribution:r.attribution,licenseLabel:g.licenseLabel,rights:{remoteDisplay:g.remoteDisplay,binaryStorage:g.binaryStorage,reuse:g.reuse},quality:r.quality,expiresAt:new Date(r.expires_at).toISOString(),status:r.status,dossierRef:r.dossier_ref,editorId:r.editor}}
  function displayForItemsInTransaction(itemIds,now){
@@ -115,6 +136,7 @@ export function createPublicImages({db,policy,current,transaction,purge,itemRow,
  return Object.freeze({
   writePreservingApprovedVenueImages,
   displayForItemsInTransaction,
+  reusableForItemsInTransaction,
   // Internal aggregate for the quality report, in the caller's transaction.
   coverageInTransaction(now){
    if(!grants)return {configured:false,displayableIds:new Set()};
@@ -207,11 +229,7 @@ export function createPublicImages({db,policy,current,transaction,purge,itemRow,
    const now=current();
    return transaction(()=>{
     clean(now);
-    const approved=approvedPayloadRow(imageId,now);
-    if(!approved?.grant.reuse)return null;
-    const payload=payloads.read(imageId);
-    return payload?{...payload,imageId,itemId:approved.r.item_id,url:approved.r.url,sourceUrl:approved.r.source_url,
-     attribution:approved.r.attribution,licenseLabel:approved.grant.licenseLabel,validUntil:new Date(approved.r.expires_at).toISOString()}:null;
+    return reusablePayload(imageId,now);
    });
   },
   purgeImages(){configured();return transaction(()=>{clean(current());return {status:'purged'}})}

@@ -436,7 +436,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
  }
  let images;
  try{images=createPublicImages({db,policy:imagePolicy,current,transaction,purge,itemRow,snapshot,excluded,audit})}catch(e){db.close();throw e}
- const {coverageInTransaction,writePreservingApprovedVenueImages,displayForItemsInTransaction,...imageOperations}=images;
+ const {coverageInTransaction,writePreservingApprovedVenueImages,displayForItemsInTransaction,reusableForItemsInTransaction,...imageOperations}=images;
  return {
   ...partnerCatalog,
   ...imageOperations,
@@ -455,6 +455,16 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
      const itemId=ids.find(id=>approved.has(id));
      return itemId?{itemId,displayImages:approved.get(itemId)}:null;
     });
+   });
+  },
+  // Internal on-demand read. Identity selection, source rights and byte
+  // reuse happen inside the same transaction. No caller-supplied image ID.
+  readVenueBinaryMedia(request){
+   return transaction(()=>{
+    const n=current();purge(n);
+    const directory=mediaVenueDirectory(db.prepare("SELECT body FROM public_index_items WHERE kind='venue' ORDER BY id").all());
+    const ids=mediaCandidates(request,directory,placeIdentity.byObservation);
+    return reusableForItemsInTransaction(ids,n);
    });
   },
   // Trusted server/operator principals only; no HTTP exposure in this slice.
