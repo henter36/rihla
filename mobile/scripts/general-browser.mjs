@@ -1,12 +1,3 @@
-import {openGeneralOperatorAccess} from '../../server/reference-general-operator-access.mjs';
-
-// The caller owns the index. Keep it on the host across private session restarts.
-export function openTestAnswerOperator(directory,options){
- if(options.testOnly!==true||options.travelerAnswer!==true||options.liveEnabled)throw new Error('Test answer mode required');
- const access=openGeneralOperatorAccess(directory,options);
- return {access,testOnly:true,travelerAnswer:true,libraryIndex:options.libraryIndex};
-}
-
 // Establish the single-use cookie before rendering the first traveler page.
 // Neither credentials nor scenario data enter the page URL or a browser binding.
 export async function enterTravelerWeb(page,web){

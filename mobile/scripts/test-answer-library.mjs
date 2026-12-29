@@ -4,6 +4,15 @@ import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {openFixturePublicIndex} from '../../server/public-index.mjs';
 
+import {openGeneralOperatorAccess} from '../../server/reference-general-operator-access.mjs';
+
+// The caller owns the index. Keep it on the host across private session restarts.
+export function openTestAnswerOperator(directory,options){
+ if(options.testOnly!==true||options.travelerAnswer!==true||options.liveEnabled)throw new Error('Test answer mode required');
+ const access=openGeneralOperatorAccess(directory,options);
+ return {access,testOnly:true,travelerAnswer:true,libraryIndex:options.libraryIndex};
+}
+
 export const source='https://example.org/places/museum';
 const image='https://photos.example.org/public/museum.png';
 const credit='Test museum photographer';
@@ -36,10 +45,12 @@ export async function testPhoto(page){
 }
 export async function checkPhoto(page,available){
  const photo=page.getByTestId('visit-photo');
- assert.equal(await photo.count(),available?1:0);
+ // The fixed visit and the conflicting alternative share the museum.
+ const titles=await photo.evaluateAll(nodes=>nodes.map(node=>node.alt).sort());
+ assert.deepEqual(titles,available?['Clash','Fixed museum']:[]);
  assert.equal((await page.getByTestId('traveler-program').innerText()).includes(credit),available);
- if(available){
-  assert.equal(await photo.getAttribute('src'),image);
-  await photo.evaluate(node=>node.decode());
+ for(const card of await photo.all()){
+  assert.equal(await card.getAttribute('src'),image);
+  await card.evaluate(node=>node.decode());
  }
 }
