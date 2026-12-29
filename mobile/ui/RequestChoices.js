@@ -8,7 +8,7 @@ const {fullDate,monthYear}=require('./format.cjs');
 const {nextRange}=require('./written-trip.cjs');
 const {range,durationNotice}=require('./general-entry.cjs');
 const {localToday}=require('./picker-model.cjs');
-const {confirmDestination,confirmRoute,infer,manual,search,interests}=require('./request-choices.cjs');
+const {bookingChoices,bookingSummary,confirmDestination,confirmRoute,infer,manual,search,interests}=require('./request-choices.cjs');
 function Grid({items,selected,pick,cols=items.length}){
  const rows=[];
  for(let i=0;i<items.length;i+=cols)rows.push(items.slice(i,i+cols));
@@ -108,13 +108,14 @@ function Likes({form:f,put}){
  }}/>;
 }
 function Booked({form:f,put,Field,Fixed}){
- const open=f.booked??[];
+ const open=bookingChoices(f);
  return <>
   <Grid items={['موعد ثابت','طيران','فندق']} selected={open} pick={v=>put('booked',{booked:toggle(open,v)})}/>
+  {!open.includes('موعد ثابت')&&!!f.fixed?.length&&<Txt>الموعد الثابت باقٍ في الطلب. يمكنك حذفه من قائمة المواعيد.</Txt>}
   {(open.includes('موعد ثابت')||!!f.fixed?.length)&&(f.startDate&&f.lastDate?
    <Fixed form={f} onChange={next=>put('fixed',{fixed:next.fixed})}/>:<Txt>حدّد تاريخي السفر لإضافة الموعد إلى الجدول، أو اذكره في وصفك.</Txt>)}
-  {(open.includes('طيران')||!!f.flightNote)&&<Field label="تفاصيل الطيران المحجوز" value={f.flightNote??''} onChange={flightNote=>put('flightNote',{flightNote})}/>}
-  {(open.includes('فندق')||!!f.hotelNote)&&<Field label="تفاصيل الفندق المحجوز" value={f.hotelNote??''} onChange={hotelNote=>put('hotelNote',{hotelNote})}/>}
+  {open.includes('طيران')&&<Field label="تفاصيل الطيران المحجوز" value={f.flightNote??''} onChange={flightNote=>put('flightNote',{flightNote})}/>}
+  {open.includes('فندق')&&<Field label="تفاصيل الفندق المحجوز" value={f.hotelNote??''} onChange={hotelNote=>put('hotelNote',{hotelNote})}/>}
  </>;
 }
 function partyLabel(f){
@@ -153,7 +154,7 @@ export default function RequestChoices({form:f,onChange:change,Field,Fixed,More}
   </Group>}
   <Group {...common} name="من معك؟" value={partyLabel(f)}><Party {...controls}/></Group>
   <Group {...common} name="وش تحب؟" value={[...f.interests.map(k=>interests[k]),f.wholePace==='calm'&&'هدوء'].filter(Boolean).join('، ')}><Likes {...controls}/></Group>
-  <Group {...common} name="عندك شيء محجوز؟" value={f.booked?.join('، ')}><Booked {...controls} Fixed={Fixed}/></Group>
+  <Group {...common} name="عندك شيء محجوز؟" value={bookingSummary(f)}><Booked {...controls} Fixed={Fixed}/></Group>
   <More form={f} onChange={change}/>
  </View>;
 }
