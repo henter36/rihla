@@ -48,3 +48,11 @@ test('retire handles on view change and recheck ownership and rights after rende
  photos.decorate({...model,revision:3},[]);
  assert.equal(await photos.read(url),null);
 });
+test('expired or invalid grants cannot issue or serve handles',async()=>{
+ for(const expiry of ['invalid','2000-01-01T00:00:00Z']){
+  const {photos,row,url,model}=setup();
+  row.validUntil=expiry;
+  assert.equal(await photos.read(url),null);
+  assert.deepEqual(photos.decorate(model,[]),[]);
+ }
+});

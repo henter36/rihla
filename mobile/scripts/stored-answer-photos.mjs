@@ -15,7 +15,9 @@ function key(row){
  return JSON.stringify(row.dayId?[row.dayId,row.visitId,'visit']:[row.groupId,row.optionId,'stay']);
 }
 function signature(row){
- if(row?.identityVerified!==true||!row.imageId||!row.sha256||!(Date.parse(row.validUntil)>Date.now()))return null;
+ const expiry=Date.parse(row?.validUntil);
+ if(!Number.isFinite(expiry)||expiry<=Date.now())return null;
+ if(row.identityVerified!==true||!row.imageId||!row.sha256)return null;
  return JSON.stringify([row.itemId,row.imageId,row.sha256,row.mimeType,row.attribution,row.licenseLabel,row.validUntil]);
 }
 export function photoSession(session,index,readers,render){
