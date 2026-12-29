@@ -38,6 +38,16 @@ function mediaVenueDirectory(rows){
  }
  return {names,pages};
 }
+function mediaNameMatches(city,label,names){
+ const exact=names.get(mediaNameKey(city,label))??[];
+ // A composed label can identify a venue only if both complete names
+ // occur in the same observation. Keep exact matches in the ambiguity check.
+ const pair=/^([^()]+)\(([^()]+)\)$/u.exec(norm(label));
+ if(!pair)return exact;
+ const first=names.get(mediaNameKey(city,pair[1]))??[];
+ const second=new Set(names.get(mediaNameKey(city,pair[2]))??[]);
+ return [...new Set([...exact,...first.filter(venue=>second.has(venue))])];
+}
 function mediaSourceUrls(values){
  const urls=new Set();
  for(const value of values){
@@ -56,7 +66,7 @@ function reviewedMediaBranch(venues,identityFor){
 function mediaCandidates(input,{names,pages},identityFor){
  if(!only(input,['name','city','country','sourceUrls'])||!text(input.name)||!text(input.city,120)||
   !(input.country===null||text(input.country,120))||!Array.isArray(input.sourceUrls))return [];
- const venues=(names.get(mediaNameKey(input.city,input.name))??[]).filter(v=>input.country===null||countryKey(v.country)===countryKey(input.country));
+ const venues=mediaNameMatches(input.city,input.name,names).filter(v=>input.country===null||countryKey(v.country)===countryKey(input.country));
  // No name-only/chain/city fallback. Distinct observations of an ambiguous
  // branch need a current reviewed identity link before sharing an image.
  if(venues.length>1&&!reviewedMediaBranch(venues,identityFor))return [];
