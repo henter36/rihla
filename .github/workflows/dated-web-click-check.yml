@@ -1,0 +1,76 @@
+name: Chrome stored photos
+on:
+  push:
+    branches: ['ui/603-stored-image-display-prado']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [isolated, combined]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: d99495bf0624fa69ab8ed8d489565d7122bc3bd5
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Combine pending work in temporary checkout
+        if: matrix.variant == 'combined'
+        run: |
+          set -eu
+          for rev in 488797ee5975313d197eb0307ef04e60619b9c98; do
+            git -c user.name=Test -c user.email=test@example.org merge --no-ff --no-edit "$rev"
+          done
+          git -c user.name=Test -c user.email=test@example.org merge --no-ff --no-edit -X ours 9c53164a2f9251a11a8f441b154c6541d68a53ab
+          grep -F 'failed?.has(row.url)' mobile/ui/visit-media.cjs
+          grep -F "delivery==='test_local'" mobile/ui/visit-media.cjs
+          git rev-parse HEAD^{tree}
+      - name: Verify checkout
+        run: |
+          set -eu
+          npm --prefix core ci --no-audit --no-fund
+          npm --prefix mobile ci --no-audit --no-fund
+          npm test
+          node scripts/check-contract.mjs
+      - name: Verify stored images in Chrome
+        run: |
+          set -eu
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.56.1 sharp@0.34.5
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
+          cd ..
+          export CHROME_BIN="$(which google-chrome)"
+          google-chrome --version
+          node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --test-answer
+          if [ "${{ matrix.variant }}" = isolated ]; then
+            node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --activities --library
+            exit 0
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('mobile/scripts/test-stored-prado.mjs')
+          s=p.read_text().replace("const remote=new WeakSet();","let shown=false;const remote=new WeakSet();")
+          s=s.replace(" assert.equal(remote.has(page),false);",""" assert.equal(remote.has(page),false);
+           if(available&&!shown&&page.viewportSize().width===360){
+            const card=page.getByTestId('schedule-entry').filter({has:photo}).first();
+            const shot=await card.screenshot({type:'jpeg',quality:78,timeout:4000});
+            console.log('PRADO_JPEG '+shot.toString('base64'));
+            shown=true;
+           }""")
+          p.write_text(s)
+          PY
+          node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --activities --stored-prado
+          node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --activities --library
