@@ -23,7 +23,7 @@ function cityArt(city,zone){
 }
 function matchesName(place,names){
  const label=norm(place);
- const aliases=names.map(norm);
+ const aliases=names.map(name=>norm(name));
  if(aliases.includes(label))return true;
  // Require both names to identify this exact landmark. Never discard a qualifier.
  const pair=/^([^()]+)\(([^()]+)\)$/u.exec(label);
