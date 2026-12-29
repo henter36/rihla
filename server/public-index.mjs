@@ -5,6 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {createPublicImages} from './public-images.mjs';
 import {publicPageQueryAllowed,validatePageQueryRule} from './public-source-url.mjs';
 import {createPublicPlaceIdentityRegistry} from './public-place-identity.mjs';
+import {cityKey,countryKey} from './public-place-names.mjs';
 import {diagnoseLibrary} from './library-quality.mjs';
 import {createHash,randomInt,randomUUID} from 'node:crypto';
 import {mkdirSync,readFileSync} from 'node:fs';
@@ -23,7 +24,7 @@ const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 function modelVenueLabelKeys(b){
  return [b.name,...b.aliases].map(name=>JSON.stringify([norm(b.city),norm(b.country),norm(name)]));
 }
-const mediaNameKey=(city,name)=>JSON.stringify([norm(city),norm(name)]);
+const mediaNameKey=(city,name)=>JSON.stringify([cityKey(city),norm(name)]);
 function mediaVenueDirectory(rows){
  const names=new Map(),pages=new Map();
  function append(map,key,row){
@@ -55,7 +56,7 @@ function reviewedMediaBranch(venues,identityFor){
 function mediaCandidates(input,{names,pages},identityFor){
  if(!only(input,['name','city','country','sourceUrls'])||!text(input.name)||!text(input.city,120)||
   !(input.country===null||text(input.country,120))||!Array.isArray(input.sourceUrls))return [];
- const venues=(names.get(mediaNameKey(input.city,input.name))??[]).filter(v=>input.country===null||norm(v.country)===norm(input.country));
+ const venues=(names.get(mediaNameKey(input.city,input.name))??[]).filter(v=>input.country===null||countryKey(v.country)===countryKey(input.country));
  // No name-only/chain/city fallback. Distinct observations of an ambiguous
  // branch need a current reviewed identity link before sharing an image.
  if(venues.length>1&&!reviewedMediaBranch(venues,identityFor))return [];
@@ -95,6 +96,17 @@ export function validateIndexPolicy(raw){
   out.set(p.id,{...canonical,fingerprint:hash(canonical),until:stamp(p.approvedUntil)});
  }
  return out;
+}
+// Preflight the same canonical source grant before a trusted public reader
+// sends a GET. Prefer the narrowest applicable grant; equal specificity is
+// left unresolved rather than choosing a storage identity arbitrarily.
+export function publicIndexSourcePolicy(rawUrl,policy,now){
+ if(!clock(now))throw fail('INDEX_CLOCK_INVALID');
+ if(typeof rawUrl!=='string'||!rawUrl)return null;
+ const matches=[...validateIndexPolicy(policy).values()].filter(p=>p.until>now&&permittedURL(rawUrl,p)===rawUrl)
+  .sort((a,b)=>b.pathPrefix.length-a.pathPrefix.length);
+ if(!matches.length||matches[0].pathPrefix.length===matches[1]?.pathPrefix.length)return null;
+ return matches[0].id;
 }
 function validateBatch(raw,policies,now){
  if(!only(raw,['version','venues','sessions'])||raw.version!==1||!Array.isArray(raw.venues)||raw.venues.length>200||!Array.isArray(raw.sessions)||raw.sessions.length>500)throw fail('INDEX_BATCH_INVALID');
@@ -936,7 +948,11 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
    if(!only(input,['destination','query'])||!text(input.destination,200)||input.query!==undefined&&!text(input.query))throw fail('INDEX_LOOKUP_INVALID');
    return transaction(()=>{
     const n=current();purge(n);
-    const rows=db.prepare("SELECT id,parent,body,policy_id,expires_at FROM public_index_items WHERE destination=? AND kind='venue' ORDER BY checked DESC,id LIMIT 10001").all(norm(input.destination));
+    // The traveler and the source may name one city in different languages.
+    const city=cityKey(input.destination);
+    const spellings=db.prepare("SELECT DISTINCT destination FROM public_index_items WHERE kind='venue'").all()
+     .map(row=>row.destination).filter(destination=>cityKey(destination)===city);
+    const rows=db.prepare("SELECT id,parent,body,policy_id,expires_at FROM public_index_items WHERE destination IN (SELECT value FROM json_each(?)) AND kind='venue' ORDER BY checked DESC,id LIMIT 10001").all(JSON.stringify(spellings));
     const observations=[];
     for(const row of rows){
      if(!policies.get(row.policy_id)?.allowSearchHints||excluded(row,n))continue;
@@ -978,3 +994,4 @@ export function configuredIndexLookup(env=process.env){
  };
 }
 export function indexPath(env=process.env){return env.RIHLA_INDEX_DB||fallback}
+

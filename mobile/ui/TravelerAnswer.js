@@ -10,7 +10,15 @@ const basis={published:'منشور',estimate:'تقديري',traveler:'من ال�
 const kinds={activity:'نشاط',transport:'انتقال',meal:'وجبة',rest:'راحة',other:'فقرة'};
 const join=(...parts)=>parts.filter(Boolean).join(' · ');
 const endpoint=p=>join(p?.city,p?.country);
-const timing=e=>!e.start&&!e.end&&e.durationMinutes==null?'التوقيت غير محدد':join(span(e.start,e.end),duration(e.durationMinutes));
+function timing(e){
+ if(!e.start&&!e.end&&e.durationMinutes==null)return 'التوقيت غير محدد';
+ const range=span(e.start,e.end);
+ // Keep the two clock values together in chronological order inside RTL text.
+ const complete=e.start&&e.end;
+ const clock=complete?'\u2066'+range+'\u2069':range;
+ if(complete&&e.kind==='activity'&&e.durationMinutes==null)return clock;
+ return join(clock,duration(e.durationMinutes));
+}
 const duration=n=>n===null?'المدة غير محددة':n+' دقيقة';
 const span=(a,b)=>[localText(a)||'غير محدد',localText(b)||'غير محدد'].join(' — ');
 // Inline attribution remains in the surrounding narrative. Cards keep only
@@ -45,7 +53,16 @@ function FlightTime({label,value}){
  </View>;
 }
 function Place({label,item,title}){
- return item?<Line>{join(label,item.name!==title&&item.name,item.address!==item.name&&item.address!==title&&item.address)}</Line>:null;
+ if(!item)return null;
+ const parts=[...new Set([item.name,item.address,item.city,item.country])].filter(value=>value&&value!==title);
+ return parts.length?<Line>{join(label,...parts)}</Line>:null;
+}
+function TransferEnds({from,to}){
+ if(!from&&!to)return null;
+ return <>
+  {from?<Place label="من" item={from}/>:<Line>من · غير محدد</Line>}
+  {to?<Place label="إلى" item={to}/>:<Line>إلى · غير محدد</Line>}
+ </>;
 }
 function Details({item,price,required}){
  return <>
@@ -84,8 +101,10 @@ function Stay({stay,controls}){
 }
 function Entry({entry:e,day,editing,controls,testID,mediaId=e.id}){
  if(e.kind==='transport')return <Card testID={testID} style={s.leg}>
-  <Line>{join(modeLabel(e.mode),e.title,timing(e))}</Line>
-  {(e.from||e.to)&&<Line>{span(e.from?.name,e.to?.name)}</Line>}
+  <Line>{join(modeLabel(e.mode),e.title)}</Line>
+  <Line>{timing(e)}</Line>
+  <TransferEnds from={e.from} to={e.to}/>
+  <Place item={e.place} title={e.title}/>
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
  </Card>;
  return <Card testID={testID} style={s.card}>
