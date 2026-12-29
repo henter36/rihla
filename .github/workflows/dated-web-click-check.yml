@@ -1,4 +1,4 @@
-name: Chrome bilingual library verification
+name: Chrome private replay metrics
 on:
   push:
     branches: ['ui/603-city-proof-chrome']
@@ -6,9 +6,9 @@ on:
 permissions:
   contents: read
 jobs:
-  browser:
+  replay:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 12
     env:
       CI: 'true'
       EXPO_NO_TELEMETRY: '1'
@@ -17,61 +17,53 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: main
-          fetch-depth: 0
+          ref: c4c518c83e6155c9f49ef488d283f43ccd8597dd
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.23.5'
-      - name: Merge reviewed head in this checkout only
+      - name: Replay synthetic archive with no provider
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = 7d7978e8615daff83bc66c0cb37d19c4e86b4a0e
-          git -c user.name=Test -c user.email=test@example.org merge --no-ff --no-edit 24405449d7b08d9987573e82033ecf029f13240c
-          git show -s --format='MERGE %H BASE %P'
-          git diff --exit-code HEAD^1 HEAD -- scripts/merge-gate.mjs
-      - name: Test combined tree
-        run: |
           npm --prefix core ci --no-audit --no-fund
+          npm run build
           npm --prefix mobile ci --no-audit --no-fund
-          npm test
-          node scripts/check-contract.mjs
-          git diff --exit-code
-      - name: Exercise bilingual lookup on Chrome
-        run: |
-          set -eu
           cd mobile
           npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.56.1
           EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
           cd ..
           export CHROME_BIN="$(which google-chrome)"
           google-chrome --version
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path('mobile/scripts/check-traveler-answer.mjs')
-          s=p.read_text()
-          assert 'testLibrary(root,madrid.city,madrid.country)' in s
-          s=s.replace('testLibrary(root,madrid.city,madrid.country)',"testLibrary(root,'Madrid','Spain')")
-          p.with_name('city-proof.mjs').write_text(s.replace('assert.equal(++calls,1);',"""assert.equal(++calls,1);
-             const request=JSON.parse(body.input);
-             assert.equal(request.travelerScenario.preferences,wishes);
-             assert.deepEqual(request.libraryKnowledge.observations.map(x=>x.name),['Fixed museum']);
-             console.log('BILINGUAL_OK');"""))
-          PY
-          node mobile/scripts/city-proof.mjs "$RUNNER_TEMP/out" --activities --library
-  proof:
-    needs: browser
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      pull-requests: read
-      checks: read
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: 7d7978e8615daff83bc66c0cb37d19c4e86b4a0e
-          persist-credentials: false
-      - name: Official read-only merge gate
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/merge-gate.mjs --repo henter36/rihla --pr 920
+          cat >> tests/research-general-traveler-answer-replay.test.mjs <<'EOF'
+
+          import {chromium} from '../mobile/node_modules/playwright-core/index.mjs';
+          import {checkArchiveMatrix} from '../mobile/scripts/check-private-answer.mjs';
+          test('Chrome verification on isolated archive',async t=>{
+           const f=await setup(t),before=contents(f.directory);
+           const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
+           const evidenceRoot=mkdtempSync(join(tmpdir(),'proof-'));
+           try{
+            const results=await checkArchiveMatrix({browser,site:join(process.env.RUNNER_TEMP,'out'),store:f.directory,owner,requestId:f.requestId,digest:f.sha256,testOnly:true},evidenceRoot);
+            assert.equal(results.length,6);
+            for(const row of results){
+             const p=row.proof;
+             assert.equal(row.status,'passed');
+             assert.ok(row.sourceUnchanged&&row.archiveUnchanged&&row.claimLedgerUnchanged);
+             assert.equal(p.inspectionClicks,2*(p.cards.draft.days+p.cards.opened.days+p.cards.reopened.days));
+             assert.equal(p.journeyClicks,row.lost?7:5);
+             assert.equal(p.rejected,0);
+             assert.equal(Object.keys(p.recoveryMs).length,row.lost?2:0);
+             const directory=join(evidenceRoot,readdirSync(evidenceRoot).find(dir=>dir.startsWith(row.viewport.width+(row.lost?'-loss-':'-normal-'))));
+             const metrics=readFileSync(join(directory,'metrics.json'),'utf8');
+             assert.deepEqual(JSON.parse(metrics),row);
+             assert.ok(!metrics.includes(f.requestId)&&!metrics.includes(owner)&&!metrics.includes('PRIVATE'));
+             const shots=readdirSync(directory).filter(n=>n.endsWith('.png')).length;
+             assert.ok(shots>=5);
+             console.log('REPLAY_OK',JSON.stringify({width:row.viewport.width,lost:row.lost,journeyClicks:p.journeyClicks,inspectionClicks:p.inspectionClicks,shots,tableMs:p.tableMs,openMs:p.openMs,recovery:p.recoveryMs}));
+            }
+            assert.equal(f.calls(),1);
+            assert.deepEqual(contents(f.directory),before);
+           }finally{await browser.close();rmSync(evidenceRoot,{recursive:true,force:true})}
+          });
+          EOF
+          node --test tests/research-general-traveler-answer-replay.test.mjs
