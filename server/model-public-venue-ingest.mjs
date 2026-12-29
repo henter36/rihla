@@ -75,7 +75,7 @@ export function nativePublicPlaceSourceUrls(snapshot,raw){
  const privateLocation=protectedLocationMatcher(snapshot);
  const candidates=nativeCandidates(readTravelerAnswer(snapshot,raw));
  const protectedCandidate=candidate=>privateLocation(candidate.name)||privateLocation(candidate.address);
- const privateUrls=new Set(candidates.filter(protectedCandidate).flatMap(candidate=>[...candidate.urls]));
+ const privateUrls=new Set(candidates.filter(candidate=>protectedCandidate(candidate)).flatMap(candidate=>[...candidate.urls]));
  return [...new Set(candidates.filter(candidate=>!protectedCandidate(candidate)).flatMap(candidate=>[...candidate.urls]))]
   .filter(url=>!privateUrls.has(url));
 }
