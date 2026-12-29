@@ -72,3 +72,21 @@ test('a replacement with the same slot ID resolves against the new place and lis
  await api.list();
  assert.equal(calls,2);
 });
+
+test('a failed cover yields to the next eligible photo on the same binding only',()=>{
+ for(const subject of [hotel,visit]){
+  const row=binding(subject);
+  const [first]=row.displayImages;
+  const second={...first,url:'https://photos.example.org/second.jpg',attribution:'Second artist',licenseLabel:'Second license'};
+  row.displayImages.push({...first},{...second,validUntil:new Date(now).toISOString()},
+   {...second,delivery:'unavailable'},{...second,attribution:''},second);
+  const failed=new Set([first.url]);
+  const other=binding(subject===hotel?visit:hotel);
+  other.displayImages[0].url='https://photos.example.org/other.jpg';
+  assert.deepEqual(cover([other,row],subject,now,failed),
+   {uri:second.url,validUntil:second.validUntil,credit:'Second artist · Second license'});
+  failed.add(second.url);
+  assert.equal(cover([other,row],subject,now,failed),null);
+  assert.equal(cover([row],subject,now).uri,first.url);
+ }
+});

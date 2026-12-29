@@ -1,7 +1,7 @@
 // Stop the original host first. Local only, never upload the screenshots.
 // RIHLA_GENERAL_OWNER_ID and CHROME_BIN must be set. Arguments: store requestId archiveSha256.
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {homedir,tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -67,10 +67,16 @@ async function session(ctx,settings,stages,exercise,readPath=''){
   });
   const button=name=>page.getByRole('button',{name,exact:true});
   const click=async name=>{await button(name).click();report.interactions++};
+  const inspectClick=async name=>{await click(name);report.inspectionClicks++};
+  let captureMs=0;
   const shot=async label=>{
-   if(evidence)await page.screenshot({fullPage:true,path:join(evidence,label+'.png')});
+   if(!evidence)return;
+   const start=performance.now();
+   await page.screenshot({fullPage:true,path:join(evidence,label+'.png')});
+   captureMs+=performance.now()-start;
   };
-  const started=performance.now();
+  const clock=()=>performance.now()-captureMs;
+  const started=clock();
   await enterTravelerWeb(page,web);
   const program=page.getByTestId('traveler-program');
   const recover=async label=>{
@@ -87,7 +93,7 @@ async function session(ctx,settings,stages,exercise,readPath=''){
    report.recoveryMs[label]=Math.round(performance.now()-start);
    report.readLost=true;
   };
-  await exercise({started,page,button,click,shot,program,recover});
+  await exercise({started,clock,page,button,click,inspectClick,shot,program,recover});
   assert.deepEqual(writes,stages);
   assert.deepEqual(web.dropped(),dropStages);
   assert.equal(report.rejected,0);
@@ -97,19 +103,19 @@ async function session(ctx,settings,stages,exercise,readPath=''){
  }
 }
 async function inspect(ui,view,prefix){
- const {program,page,click,shot}=ui;
+ const {program,page,inspectClick,shot}=ui;
  await program.waitFor();
  const counts=await checkSummary(program,view);
  await shot(prefix);
  for(const [index,day] of view.days.entries()){
-  await click('عرض اليوم '+(index+1));
+  await inspectClick('عرض اليوم '+(index+1));
   const verified=await checkDay(program,day);
   counts.entrySources+=verified.entrySources;
   counts.ideaSources+=verified.ideaSources;
   counts.optionalIdeas+=verified.optionalIdeas;
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await shot(prefix+'-day-'+(index+1));
-  await click('ملخص الأيام');
+  await inspectClick('ملخص الأيام');
  }
  return counts;
 }
@@ -125,7 +131,7 @@ async function replay(ctx,settings){
    await ui.recover('read');
    assert.ok(!current());
    await ui.program.waitFor();
-   report.tableMs=Math.round(performance.now()-ui.started);
+   report.tableMs=Math.round(ui.clock()-ui.started);
    report.cards.draft=await inspect(ui,draft.view,'draft');
    if(!allowed){
     assert.equal(await ui.button('احفظ في رحلاتي').count(),0);
@@ -147,11 +153,11 @@ async function replay(ctx,settings){
  const target=candidate(before);
  await session(ctx,settings,target?['edit']:[],async ui=>{
   await ui.button(open).waitFor();
-  const start=performance.now();
+  const start=ui.clock();
   await ui.click(open);
   await ui.recover('open');
   await ui.program.waitFor();
-  report.openMs=Math.round(performance.now()-start);
+  report.openMs=Math.round(ui.clock()-start);
   report.cards.opened=await inspect(ui,before.view,'opened');
   if(!target)return;
   await ui.click('عرض اليوم '+(target.index+1));
@@ -175,9 +181,25 @@ async function replay(ctx,settings){
 export async function checkArchive(options){
  const {withNativeTravelerArchiveCopy}=await import('../../scripts/research-general-traveler-answer-replay.mjs');
  const {store,owner,requestId,digest,testOnly=false}=options;
- const report={cards:{},recoveryMs:{},interactions:0,rejected:0,saved:false,edited:false,reopened:false,losses:[]};
+ const report={cards:{},recoveryMs:{},interactions:0,inspectionClicks:0,rejected:0,saved:false,edited:false,reopened:false,losses:[]};
  const result=await withNativeTravelerArchiveCopy(store,owner,requestId,digest,settings=>replay({...options,report},settings),{testOnly});
+ report.journeyClicks=report.interactions-report.inspectionClicks;
  return {...result,integrityStatus:result.status,status:journeyStatus(result.proof)};
+}
+// Each case starts from its own verified copy, even after a successful edit.
+export async function checkArchiveMatrix(options,evidenceRoot){
+ const results=[];
+ for(const viewport of [{width:320,height:740},{width:360,height:800},{width:390,height:844}]){
+  for(const lost of [false,true]){
+   const evidence=mkdtempSync(join(evidenceRoot,viewport.width+(lost?'-loss-':'-normal-')));
+   const result=await checkArchive({...options,viewport,lost,evidence});
+   const row={viewport,lost,...result};
+   // Keep evidence beside its measurements, never include request IDs or paths.
+   writeFileSync(join(evidence,'metrics.json'),JSON.stringify(row,null,2),{flag:'wx',mode:0o600});
+   results.push(row);
+  }
+ }
+ return results;
 }
 async function main(){
  process.umask(0o077);
@@ -192,10 +214,9 @@ async function main(){
   exportGeneralOperatorWeb(site);
   browser=await chromium.launch({executablePath,headless:true});
   const evidenceRoot=mkdtempSync(join(homedir(),'RIHLA-Chrome-'));
-  for(const lost of [false,true]){
-   const evidence=mkdtempSync(join(evidenceRoot,lost?'loss-':'normal-'));
-   const result=await checkArchive({browser,site,store,owner,requestId,digest,lost,evidence,viewport:{width:360,height:800}});
-   console.log(JSON.stringify({lost,...result}));
+  const results=await checkArchiveMatrix({browser,site,store,owner,requestId,digest},evidenceRoot);
+  for(const result of results){
+   console.log(JSON.stringify(result));
    if(result.status!=='passed')process.exitCode=1;
   }
  }finally{
