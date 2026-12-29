@@ -1,5 +1,5 @@
 // Local test operator only. Never persist these handles in a trip or answer.
-import {randomUUID} from 'node:crypto';
+import {randomUUID,randomBytes} from 'node:crypto';
 
 function* subjects(view){
  for(const day of view.days){
@@ -18,9 +18,9 @@ function alternatives(remote,subject,stored){
  const matches=remote.filter(candidate=>key(candidate)===key(subject));
  if(matches.length!==1)return [];
  const [binding]=matches;
- if(binding.identityVerified!==true||binding.itemId!==stored.itemId||!Array.isArray(binding.displayImages))return [];
+ if(binding.identityVerified!==true||!stored.some(row=>row.itemId===binding.itemId)||!Array.isArray(binding.displayImages))return [];
  if(subject.dayId?binding.groupId||binding.optionId:binding.dayId||binding.visitId)return [];
- const seen=new Set([stored.url]);
+ const seen=new Set(stored.map(row=>row.url));
  return binding.displayImages.filter(image=>{
   if(image?.delivery!=='remote_only'||seen.has(image.url))return false;
   seen.add(image.url);
@@ -34,26 +34,38 @@ function signature(row){
  if(row.identityVerified!==true||!row.imageId||!row.sha256)return null;
  return JSON.stringify([row.itemId,row.imageId,row.sha256,row.mimeType,row.attribution,row.licenseLabel,row.validUntil]);
 }
+function issue(next,locator,row){
+ const url='/general/test-photo/'+randomUUID();
+ next.set(url,{locator,imageId:row.imageId,expected:signature(row)});
+ const {attribution,licenseLabel,validUntil}=row;
+ return {delivery:'test_local',url,referrerPolicy:'no-referrer',attribution,licenseLabel,validUntil};
+}
+// Scope this lookup to one synchronous decoration. Never reuse it for GET.
+function oncePerId(read){
+ const results=new Map();
+ return id=>{
+  if(!results.has(id))results.set(id,read(id));
+  return results.get(id);
+ };
+}
 export function photoSession(session,index,readers,render){
  const owner={result:session.result,trips:{get:session.trips.detail}};
  const handles=new Map();
  function decorate(model,remote){
   const {requestId,revision,id}=model;
   if(!id&&requestId!==session.id)return remote;
+  const snapshot={result:oncePerId(owner.result),trips:{get:oncePerId(owner.trips.get)}};
   const local=new Map();
   const next=new Map();
   for(const subject of subjects(model.view)){
-   const row=readers.readTravelerAnswerBinaryMedia(model.view,subject,index);
-   const expected=signature(row);
-   if(!expected)continue;
    const locator={requestId,revision,subject,...(id?{tripId:id}:{})};
-   const url='/general/test-photo/'+randomUUID();
-   next.set(url,{locator,expected});
-   const {itemId,attribution,licenseLabel,validUntil}=row;
-   local.set(key(subject),{...subject,itemId,identityVerified:true,displayImages:[
-    {delivery:'test_local',url,referrerPolicy:'no-referrer',attribution,licenseLabel,validUntil},
-    ...alternatives(remote,subject,row)
-   ]});
+   const stored=readers.describeOwnedTravelerAnswerBinaryMedia(snapshot,locator,index).filter(row=>signature(row));
+   if(!stored.length)continue;
+   // The browser needs a binding in the public venue format, not a catalog key.
+   const itemId='venue:'+randomBytes(32).toString('hex');
+   const displayImages=stored.map(row=>issue(next,locator,row));
+   displayImages.push(...alternatives(remote,subject,stored));
+   local.set(key(subject),{...subject,itemId,identityVerified:true,displayImages});
   }
   // One active program per local window. Replacing it retires previous links.
   handles.clear();
@@ -63,21 +75,22 @@ export function photoSession(session,index,readers,render){
  async function read(url){
   const handle=handles.get(url);
   if(!handle)return null;
-  const current=()=>readers.readOwnedTravelerAnswerBinaryMedia(owner,handle.locator,index);
+  const {locator,imageId,expected}=handle;
   try{
-   const row=current();
-   if(signature(row)!==handle.expected)return null;
+   const row=readers.readOwnedTravelerAnswerBinaryCandidate(owner,locator,index,imageId);
+   if(signature(row)!==expected)return null;
    const png=await render(row.bytes,row.mimeType);
-   return handles.get(url)===handle&&signature(current())===handle.expected?png:null;
+   if(!png||handles.get(url)!==handle)return null;
+   const current=readers.describeOwnedTravelerAnswerBinaryMedia(owner,locator,index);
+   return current.some(candidate=>signature(candidate)===expected)?png:null;
   }catch{return null}
  }
  return {decorate,read};
 }
 export async function openStoredPhotos(session,index){
- if(typeof index?.readVenueBinaryMedia!=='function')return null;
+ if(typeof index?.describeVenueBinaryMedia!=='function'||typeof index.readVenueBinaryCandidate!=='function')return null;
  try{
   const readers=await import('../../server/reference-traveler-answer-media.mjs');
-  if(typeof readers.readOwnedTravelerAnswerBinaryMedia!=='function')return null;
   const {default:sharp}=await import('sharp');
   return photoSession(session,index,readers,async(bytes,mime)=>{
    const raster=sharp(bytes,{failOn:'warning'});
