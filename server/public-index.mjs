@@ -436,7 +436,11 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
  }
  let images;
  try{images=createPublicImages({db,policy:imagePolicy,current,transaction,purge,itemRow,snapshot,excluded,audit})}catch(e){db.close();throw e}
- const {coverageInTransaction,writePreservingApprovedVenueImages,displayForItemsInTransaction,reusableForItemsInTransaction,...imageOperations}=images;
+ const {coverageInTransaction,writePreservingApprovedVenueImages,displayForItemsInTransaction,reusableForItemsInTransaction,describeForItemsInTransaction,exactPayloadForItemsInTransaction,...imageOperations}=images;
+ function venueCandidateIds(request){
+  const directory=mediaVenueDirectory(db.prepare("SELECT body FROM public_index_items WHERE kind='venue' ORDER BY id").all());
+  return mediaCandidates(request,directory,placeIdentity.byObservation);
+ }
  return {
   ...partnerCatalog,
   ...imageOperations,
@@ -462,9 +466,23 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
   readVenueBinaryMedia(request){
    return transaction(()=>{
     const n=current();purge(n);
-    const directory=mediaVenueDirectory(db.prepare("SELECT body FROM public_index_items WHERE kind='venue' ORDER BY id").all());
-    const ids=mediaCandidates(request,directory,placeIdentity.byObservation);
+    const ids=venueCandidateIds(request);
     return reusableForItemsInTransaction(ids,n);
+   });
+  },
+  describeVenueBinaryMedia(request){
+   return transaction(()=>{
+    const n=current();purge(n);
+    const ids=venueCandidateIds(request);
+    return describeForItemsInTransaction(ids,n);
+   });
+  },
+  // Internal only: imageId must come from an issued server descriptor, not the browser.
+  readVenueBinaryCandidate(request,imageId){
+   return transaction(()=>{
+    const n=current();purge(n);
+    const ids=venueCandidateIds(request);
+    return exactPayloadForItemsInTransaction(ids,n,imageId);
    });
   },
   // Trusted server/operator principals only; no HTTP exposure in this slice.

@@ -74,19 +74,54 @@ export function readTravelerAnswerBinaryMedia(view,subject,libraryIndex){
 }
 
 
+// Descriptions advertise candidates, not validated bytes. The trusted host
+// can issue separate opaque handles and retain each candidate's credit.
+export function describeTravelerAnswerBinaryMedia(view,subject,libraryIndex){
+ if(typeof libraryIndex?.describeVenueBinaryMedia!=='function')return [];
+ try{
+  const binding=currentSubjectCandidate(view,subject);
+  if(!binding)return [];
+  return libraryIndex.describeVenueBinaryMedia(binding.request).map(row=>({...binding.subject,...row,identityVerified:true}));
+ }catch{return []}
+}
+
 // The caller supplies an authenticated, already owner-scoped operator
 // access object, not an owner identifier, a browser-provided view or an
 // image ID. Re-read the current saved revision on every media access.
 // The original unsaved preview is a separate revision-1 surface.
+function ownedMediaContext(ownerAccess,locator){
+ const saved=exactKeys(locator,['requestId','tripId','revision','subject']);
+ if(!saved&&!exactKeys(locator,['requestId','revision','subject']))return null;
+ const {requestId,tripId,revision,subject}=locator;
+ if(!uuid(requestId)||!Number.isSafeInteger(revision)||(saved?(!uuid(tripId)||revision<2):revision!==1))return null;
+ const model=saved?ownerAccess.trips.get(tripId):ownerAccess.result(requestId).travelerAnswer;
+ if(model?.status!=='projected'||model.requestId!==requestId||model.revision!==revision||saved&&model.id!==tripId)return null;
+ return {view:model.view,subject,identity:{requestId,revision,...(saved?{tripId}:{})}};
+}
 export function readOwnedTravelerAnswerBinaryMedia(ownerAccess,locator,libraryIndex){
  try{
-  const saved=exactKeys(locator,['requestId','tripId','revision','subject']);
-  if(!saved&&!exactKeys(locator,['requestId','revision','subject']))return null;
-  const {requestId,tripId,revision,subject}=locator;
-  if(!uuid(requestId)||!Number.isSafeInteger(revision)||(saved?(!uuid(tripId)||revision<2):revision!==1))return null;
-  const model=saved?ownerAccess.trips.get(tripId):ownerAccess.result(requestId).travelerAnswer;
-  if(model?.status!=='projected'||model.requestId!==requestId||model.revision!==revision||saved&&model.id!==tripId)return null;
-  const payload=readTravelerAnswerBinaryMedia(model.view,subject,libraryIndex);
-  return payload?{requestId,revision,...(saved?{tripId}:{}),...payload}:null;
+  const context=ownedMediaContext(ownerAccess,locator);
+  if(!context)return null;
+  const payload=readTravelerAnswerBinaryMedia(context.view,context.subject,libraryIndex);
+  return payload?{...context.identity,...payload}:null;
+ }catch{return null}
+}
+export function describeOwnedTravelerAnswerBinaryMedia(ownerAccess,locator,libraryIndex){
+ try{
+  const context=ownedMediaContext(ownerAccess,locator);
+  return context?describeTravelerAnswerBinaryMedia(context.view,context.subject,libraryIndex).map(row=>({...context.identity,...row})):[];
+ }catch{return []}
+}
+// imageId is an internal selection from a trusted opaque handle, not a field
+// permitted in locator or accepted from a client. This never substitutes a
+// different image (and therefore never substitutes a different credit).
+export function readOwnedTravelerAnswerBinaryCandidate(ownerAccess,locator,libraryIndex,imageId){
+ if(!uuid(imageId)||typeof libraryIndex?.readVenueBinaryCandidate!=='function')return null;
+ try{
+  const context=ownedMediaContext(ownerAccess,locator);
+  const binding=context&&currentSubjectCandidate(context.view,context.subject);
+  if(!binding)return null;
+  const payload=libraryIndex.readVenueBinaryCandidate(binding.request,imageId);
+  return payload?{...context.identity,...binding.subject,...payload,identityVerified:true}:null;
  }catch{return null}
 }
