@@ -100,6 +100,25 @@ function operator(directory,libraryIndex){
   }finally{database.close()}
  }};
 }
+async function checkBookingSelection(page,click){
+ for(const [choice,label,note] of [['طيران','تفاصيل الطيران المحجوز','XY'],['فندق','تفاصيل الفندق المحجوز','ABC']]){
+  const field=page.getByRole('textbox',{name:label,exact:true});
+  await click(choice);
+  await click(field,note);
+  await click(choice);
+  await field.waitFor({state:'hidden'});
+  await click(choice);
+  assert.equal(await field.inputValue(),note);
+  await click(choice);
+  await field.waitFor({state:'hidden'});
+ }
+ await click('موعد ثابت');
+ await click('أكتب');
+ const summary=page.getByRole('button',{name:/عندك شيء محجوز.*موعد ثابت/});
+ await summary.waitFor();
+ assert.doesNotMatch(await summary.innerText(),/طيران|فندق/);
+ await click('أختار');
+}
 async function submit(page,click){
  const fill=(name,value)=>click(page.getByRole('textbox',{name,exact:true}),value);
  await click('ابدأ');
@@ -146,6 +165,7 @@ async function submit(page,click){
  await click(page.getByText(/^اليوم 2 ·/));
  await click(page.getByRole('radiogroup',{name:'الوقت: الساعة',exact:true}).getByRole('radio',{name:'الساعة 10',exact:true}));
  await click('أضفه');
+ if(activities)await checkBookingSelection(page,click);
  const last=await suggest.boundingBox();
  assert.ok(last.y>=0&&last.y+last.height<=page.viewportSize().height);
  const start=performance.now();

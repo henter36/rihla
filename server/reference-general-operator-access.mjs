@@ -11,6 +11,7 @@ import {requestGeneralOperatorPlan} from './providers.mjs';
 import {reportedOpenAIUsage} from './provider-meter.mjs';
 import {fail,jsonHash,matchesBinding,uuid} from './reference-general-rehearsal-record.mjs';
 import {isTravelerAnswerSnapshot,travelerAnswerSnapshot} from './reference-traveler-answer-snapshot.mjs';
+import {ingestTravelerAnswerPublicPlaces} from './model-public-venue-ingest.mjs';
 
 const stale=()=>fail('REHEARSAL_PREVIEW_STALE');
 function previewBinding(snapshot){
@@ -49,6 +50,23 @@ function view(state,{testOnly,grant,rates},snapshot=state.snapshot,answer=null){
   result:state.result,review:isTravelerAnswerSnapshot(snapshot)?answerReview(answer):publicReview(state),diagnostic:state.diagnostic,timing:state.timing,
   dispatchApproved:!testOnly&&receipt!==null,networkExecuted:networkStatus(state,testOnly)};
 }
+// One request's already collected, independent public pages. The callback
+// exists only on the trusted synthetic transport, never the browser or GPT.
+// No new fetch, no ingestion from an uncommitted response, and no retry on
+// recovery: the private archive and trip remain authoritative.
+function nativeLibraryIntake(libraryIndex,enabled){
+ if(!enabled||!libraryIndex)return null;
+ let pages;
+ return {
+  capture(value){
+   try{pages=structuredClone(value)}catch{pages=undefined}
+  },
+  complete(state){
+   if(pages===undefined||!state?.result)return;
+   ingestTravelerAnswerPublicPlaces({snapshot:state.snapshot,raw:state.result.response,publicSourcePages:pages,libraryIndex});
+  }
+ };
+}
 function ownerAccess(records,policy){
  const {model,rates,testOnly,transport,travelerAnswer,libraryIndex}=policy;
  const publicView=(state,snapshot)=>view(state,policy,snapshot,isTravelerAnswerSnapshot(state.snapshot)&&state.result?records.answerResult(state.requestId):null);
@@ -83,7 +101,8 @@ function ownerAccess(records,policy){
  }
  async function execute({state,claimToken,preserve}){
   const id=state.requestId;
-  let diagnostic=null,archived=false,persisted=false,usageAttemptId=null;
+  let diagnostic=null,archived=false,completion=null,usageAttemptId=null;
+  const intake=nativeLibraryIntake(libraryIndex,testOnly&&isTravelerAnswerSnapshot(state.snapshot));
   // No diagnostic/result database write before the exact complete response
   // is archived. The initial claim and financial reservation precede dispatch.
   const onDiagnostic=value=>{diagnostic={outcome:value.outcome,providerRequestId:value.providerRequestId??null,httpStatus:value.httpStatus??null,
@@ -97,11 +116,12 @@ function ownerAccess(records,policy){
     if(!testOnly)throw fail('GENERAL_OPERATOR_ARCHIVE_INVALID');
     onRawResponse(Buffer.from(JSON.stringify(raw),'utf8'),diagnostic);
    }
-   records.complete(id,claimToken,raw);persisted=true;
+   completion=records.complete(id,claimToken,raw);
   };
   try{
-   const raw=await transport(state.snapshot.requestBody,{receipt:state.receipt,onDiagnostic,onRawResponse,onResponse,onMeterAttempt});
-   if(!persisted)onResponse(raw);
+   const raw=await transport(state.snapshot.requestBody,{receipt:state.receipt,onDiagnostic,onRawResponse,onResponse,onMeterAttempt,
+    ...(intake?{onPublicSourcePages:intake.capture}:{})});
+   if(!completion)onResponse(raw);
    const measured=reportedOpenAIUsage(raw,rates,'discovery');
    const budgetOverrun=measured.estimatedUsd!==null&&measured.estimatedUsd>state.receipt.estimate.estimatedUsd;
    records.diagnostic(id,claimToken,{...(diagnostic??{outcome:testOnly?'synthetic_response':'response_received',providerRequestId:null,httpStatus:null}),
@@ -112,6 +132,7 @@ function ownerAccess(records,policy){
    records.diagnostic(id,claimToken,{...(diagnostic??{outcome:'execution_unknown',providerRequestId:null,httpStatus:null}),...(usageAttemptId?{usageAttemptId}:{}),billingReviewRequired:true,
     errorCode:typeof error?.code==='string'&&/^[A-Z_]{1,80}$/.test(error.code)?error.code:'GENERAL_OPERATOR_EXECUTION_UNKNOWN'});
   }
+  intake?.complete(completion);
   return publicView(records.recover(id));
  }
  async function run(id,expected){
@@ -152,4 +173,5 @@ export function openGeneralOperatorAccess(directory,{testOnly=false,liveEnabled=
  const policy={model,grant,rates,testOnly,transport,travelerAnswer,libraryIndex};
  return Object.freeze({forOwner:owner=>ownerAccess(ledger.forOwner(owner),policy),close:()=>ledger.close()});
 }
+
 

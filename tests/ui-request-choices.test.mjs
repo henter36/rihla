@@ -227,3 +227,30 @@ test('a stay in a city can be confirmed without choosing a year or mistaking res
   assert.equal(fields.infer({},text).destinationHint,null,text);
  }
 });
+
+test('deselecting a booking removes its claim from the request and keeps the editable draft',()=>{
+ const draft={choices:true,destination:'مدريد',preferences:'أفضّل وسط المدينة',flightNote:'XY',hotelNote:'ABC'};
+ const selected=booked=>fields.manual(draft,'booked',{booked});
+ const input=form=>flexibleRequest(fields.forSubmission(form),'id').travelerScenario.preferences;
+ assert.equal(input(draft),draft.preferences+'\nطيران محجوز · XY\nفندق محجوز · ABC');
+ const none=selected([]);
+ assert.equal(input(none),draft.preferences);
+ assert.equal(fields.bookingSummary(none),'');
+ assert.equal(none.flightNote,'XY');
+ assert.equal(none.hotelNote,'ABC');
+ assert.equal(fields.forSubmission(none).flightNote,undefined);
+ assert.equal(fields.forSubmission(none).hotelNote,undefined);
+ assert.equal(input(selected(['طيران'])),draft.preferences+'\nطيران محجوز · XY');
+ assert.equal(input(selected(['فندق'])),draft.preferences+'\nفندق محجوز · ABC');
+ assert.equal(fields.bookingSummary(selected(['فندق'])),'فندق');
+ assert.equal(fields.bookingSummary({...selected(['طيران']),flightNote:'  '}),'');
+ assert.equal(input(fields.manual(none,'booked',{booked:['طيران','فندق']})),input(draft));
+});
+test('the fixed appointment stays in the summary and payload until explicitly removed',()=>{
+ const form={choices:true,destination:'مدريد',booked:[],fixed:[
+  {date:'2027-05-05',title:'Museum',place:'Museum',start:'10:00',duration:60}]};
+ assert.equal(fields.bookingSummary(form),'موعد ثابت · 1');
+ assert.deepEqual(flexibleRequest(fields.forSubmission(form),'id').fixedAppointments,
+  [{date:'2027-05-05',title:'Museum',place:'Museum',start:600,duration:60}]);
+ assert.equal(fields.bookingSummary({...form,fixed:[]}), '');
+});
