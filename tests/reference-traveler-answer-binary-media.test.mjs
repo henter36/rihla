@@ -41,12 +41,12 @@ function answer(){
  }
  return value;
 }
-function setup(t,{reuse=true}={}){
+function setup(t,{reuse=true,aliases={}}={}){
  const dir=mkdtempSync(join(tmpdir(),'rihla-binary-subject-')),file=join(dir,'index.sqlite'),imagePolicy={version:1,grants:[{...grant,reuse}]};
  let clock=now,index=openFixturePublicIndex(file,policy,{imagePolicy,clock:()=>clock});
  t.after(()=>{index.close();rmSync(dir,{recursive:true,force:true})});
  const add=rows=>index.importBatch({version:1,venues:rows,sessions:[]}).venues;
- const ids=add(names.map(([name,key])=>venue(name,key))),imageIds=[];
+ const ids=add(names.map(([name,key])=>venue(name,key,{aliases:aliases[key]??[]}))),imageIds=[];
  function addImage(itemId,key,content,quality=4,store=true){
   const imageId=index.proposeImage(editor,{itemId,grantId:'photo',url:photo(key),sourceUrl:'https://photos.example.org/public/'+key,
    attribution:'Synthetic photographer',quality,dossierRef:'dossier-'+randomUUID(),expiresAt:'2027-01-10T00:00:00Z'}).id;
@@ -120,13 +120,14 @@ test('binary storage alone is not reuse, even with an exact approved subject',t=
 
 
 test('authenticated owner access re-reads current saved revision before resolving a subject; no arbitrary view or bytes',async t=>{
- const h=setup(t),directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-owned-binary-')));
+ const h=setup(t,{aliases:{museum:['المتحف']}}),directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-owned-binary-')));
  const config=generalOperatorLaunchOptions(['--test-answer',directory],{CHROME_BIN:'/unused'});
  let calls=0,receipt,original;
  const options={...config.options,testTransport:async(body,callbacks)=>{
   calls++;
   const raw=syntheticTravelerAnswer(body);
-  raw.output[0].content[0].text=JSON.stringify(answer());
+  const value=answer();value.days[0].schedule[0].place.name='المتحف (Museum)';
+  raw.output[0].content[0].text=JSON.stringify(value);
   original=Buffer.from(JSON.stringify(raw,null,2));receipt=structuredClone(callbacks.receipt);
   callbacks.onRawResponse(original,{httpStatus:200,providerRequestId:null});return raw;
  }};
@@ -215,4 +216,44 @@ test('metadata enumeration cannot turn storage-only rights or ambiguous identity
  const noReuse=setup(t,{reuse:false});
  assert.deepEqual(describeTravelerAnswerBinaryMedia(view,subject,noReuse.index),[]);
  assert.deepEqual(describeTravelerAnswerBinaryMedia(view,{...subject,imageId:h.imageIds[0]},h.index),[]);
+});
+
+
+test('compound place labels resolve only when both names belong to the same evidenced observation',t=>{
+ const aliases={museum:['المتحف'],'hotel-a':['فندق ألف']};
+ const h=setup(t,{aliases}),value=answer(),view=projectTravelerAnswer(value,context).view;
+ const [visit,,hotel]=subjects(view),place=view.days[0].schedule[0].place,option=view.lodging[0].options[0];
+ const original=structuredClone(value),fetch=t.mock.method(globalThis,'fetch',()=>{throw new Error('unexpected network')});
+ const describe=subject=>describeTravelerAnswerBinaryMedia(view,subject,h.index).map(x=>x.imageId);
+ for(const label of ['المتحف (Museum)','Museum (المتحف)','المتحف','Museum']){
+  place.name=label;
+  assert.deepEqual(describe(visit),[h.imageIds[0]]);
+  assert.deepEqual(readTravelerAnswerBinaryMedia(view,visit,h.index).bytes,bytes[0]);
+ }
+ option.name='فندق ألف (Hotel A)';
+ assert.deepEqual(describe(hotel),[h.imageIds[2]]);
+ assert.deepEqual(readTravelerAnswerBinaryMedia(view,hotel,h.index).bytes,bytes[2]);
+ for(const label of ['Museum (Gallery)','Museum (Other branch)','Museum (المتحف) (Annex)','Museum ( )']){
+  place.name=label;
+  assert.deepEqual(describe(visit),[]);
+ }
+ place.name='المتحف (Museum)';
+ place.evidence=[claim('gallery')];assert.deepEqual(describe(visit),[]);
+ place.evidence=[claim('museum')];
+ place.country='FR';assert.deepEqual(describe(visit),[]);place.country='ES';
+ place.city='Another city';assert.deepEqual(describe(visit),[]);place.city='City';
+ const noReuse=setup(t,{reuse:false,aliases});
+ assert.deepEqual(describeTravelerAnswerBinaryMedia(view,visit,noReuse.index),[]);
+ // A shared name alone must not conflate a different observation or branch.
+ h.add([venue('Museum','another-museum',{aliases:['متحف آخر']})]);
+ assert.deepEqual(describe(visit),[h.imageIds[0]]);
+ h.add([venue('Museum','same-pair-other-branch',{aliases:['المتحف']})]);
+ assert.deepEqual(describe(visit),[]);
+ assert.equal(readTravelerAnswerBinaryMedia(view,visit,h.index),null);
+ const [combined]=h.add([venue('فندق ألف (Hotel A)','explicit-compound-branch')]);
+ h.addImage(combined,'explicit-compound',bytes[3]);
+ assert.deepEqual(describe(hotel),[]); // Exact compound and composed alias conflict.
+ option.evidence=[claim('explicit-compound-branch')];assert.deepEqual(describe(hotel),[]);
+ assert.deepEqual(value,original);
+ assert.equal(fetch.mock.callCount(),0);
 });
