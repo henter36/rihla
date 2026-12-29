@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 9382e2a851151d0c3cd3a9f6cde65a844353818a
+          ref: 44515b993e648c2ec8fee84fc1216295f03a210d
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -26,7 +26,7 @@ jobs:
       - name: Verify checkout
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = 9382e2a851151d0c3cd3a9f6cde65a844353818a
+          test "$(git rev-parse HEAD)" = 44515b993e648c2ec8fee84fc1216295f03a210d
           git rev-parse HEAD
           npm --prefix core ci --no-audit --no-fund
           npm --prefix mobile ci --no-audit --no-fund
