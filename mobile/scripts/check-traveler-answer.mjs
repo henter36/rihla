@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {ownerSession} from './general-owner.mjs';
-import {openTestAnswerOperator,checkPhoto,source,testLibrary,testPhoto} from './test-answer-library.mjs';
+import {openTestAnswerOperator} from './test-answer-library.mjs';
 import {startGeneralOperator,enterTravelerWeb} from './general-browser.mjs';
 import {openGeneralOperatorArchive} from '../../server/reference-general-operator-archive.mjs';
 import {jsonHash} from '../../server/reference-general-rehearsal-record.mjs';
@@ -17,7 +17,14 @@ const supportsOptions=!process.argv.includes('--legacy-server');
 const exerciseOptions=supportsOptions&&!official;
 const activities=exerciseOptions&&process.argv.includes('--activities');
 const edits=(exerciseOptions?3:1)+(activities?3:0);
-const withLibrary=activities&&process.argv.includes('--library');
+const stored=process.argv.includes('--stored-prado');
+const broken=process.argv.includes('--broken-photo');
+if(broken&&!stored)throw new Error('--broken-photo requires --stored-prado');
+if(stored&&!activities)throw new Error('--stored-prado requires --activities');
+const withLibrary=stored||activities&&process.argv.includes('--library');
+const photos=stored?await import('./test-stored-prado.mjs'):await import('./test-answer-library.mjs');
+const {source,testLibrary,testPhoto,checkPhoto}=photos;
+const museumName=stored?photos.venueName:'Fixed museum';
 const wishes=activities?'أسبوع في مدريد من 4 إلى 8 مايو':'رحلة عائلية هادئة مع متاحف';
 const evidence=[{claim:'Private evidence claim',basis:'published',url:withLibrary?source:'https://example.test/price',excerpt:'Private evidence excerpt',observedAt:'2026-12-25'}];
 const origin={city:'الرياض',country:'السعودية',zone:'Asia/Riyadh'};
@@ -36,7 +43,7 @@ function segment(from,to,carrier,alternative,departure,arrival){
  return {from,to,recommended:common,alternatives:[other],note:null};
 }
 function sample(){
- const hotel=location('Hotel A'),museum=location('Fixed museum'),park=location('Park');
+ const hotel=location('Hotel A'),museum=location(museumName),park=location('Park');
  const nightly={currency:'EUR',amount:100,basis:'estimate',unit:'للغرفة في الليلة',observedAt:'2026-12-25',evidence};
  const options=['Hotel A','Hotel B'].map((name,index)=>({name,recommended:index===0,pricePerNight:{...nightly,amount:index===0?100:125},
   area:'وسط المدينة',address:null,room:'غرفة عائلية',note:null,bookingUrl:null,evidence}));
@@ -65,9 +72,9 @@ function sample(){
    schedule,optionalIdeas,note:null}],
   unresolved:['أسعار الطيران غير محسومة'],notes:['No confirmed booking']};
 }
-const model='gpt-test-only',owner='web-owner';
+const model='gpt-test-only';
 const rates={inputUsdPerMillion:1,cachedUsdPerMillion:0.1,outputUsdPerMillion:2,searchUsdPerCall:0.01};
-function operator(directory,libraryIndex){
+function operator(directory,libraryIndex,owner){
  const now=Date.now();
  const response={id:'web-synthetic',status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(sample())}]}],
   usage:{input_tokens:100,output_tokens:200,input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:20}}};
@@ -166,7 +173,7 @@ async function submit(page,click){
  await page.getByText(/عمر الطفل 1 · ؟/).waitFor();
  await click('موعد ثابت');
  await click('+ أضف موعدًا ثابتًا');
- await fill('اسم الموعد','Fixed museum');await fill('المكان','Fixed museum');
+ await fill('اسم الموعد','Fixed museum');await fill('المكان',museumName);
  await click(page.getByText(/^اليوم 2 ·/));
  await click(page.getByRole('radiogroup',{name:'الوقت: الساعة',exact:true}).getByRole('radio',{name:'الساعة 10',exact:true}));
  await click('أضفه');
@@ -212,10 +219,10 @@ async function checkClock(page){
  }));
  assert.ok(ordered,'clock direction or wrapping');
 }
-async function exercise(browser,loss,viewport){
+async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,afterOpen}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-answer-'));
- const libraryIndex=withLibrary?testLibrary(root,madrid.city,madrid.country):undefined;
- const fixture=operator(root,libraryIndex);
+ const libraryIndex=sharedIndex??(withLibrary?testLibrary(root,madrid.city,madrid.country):undefined);
+ const fixture=operator(root,libraryIndex,owner);
  let settings=fixture.settings,access=settings.access,requestId,available=withLibrary;
  const launches=[],writes=[],inputs=[];
  let page,web,submittedAt,clicks=0;
@@ -403,6 +410,7 @@ async function exercise(browser,loss,viewport){
   // A failed library on restart must not prevent reading the edited trip.
   if(withLibrary&&loss){libraryIndex.close();available=false}
   await launch();await click('افتح البرنامج');await check(exerciseOptions);
+  if(stored&&available&&!broken&&!sharedIndex)await photos.checkRevoked(page,libraryIndex);
   await page.getByText(changed).first().waitFor();
   await page.getByText(/10:00\u2069 — \u206611:00/).waitFor();
   if(exerciseOptions){
@@ -444,19 +452,35 @@ async function exercise(browser,loss,viewport){
  try{
   const {ms,throughSubmit}=await checkDraft();
   await saveAndOpen();
+  if(afterOpen)await afterOpen(page,libraryIndex);
+  const prior=stored&&!broken?await photos.currentPhoto(page):null;
   const changed=await editSaved();
+  if(prior)await photos.checkRetired(page,prior);
   await checkReopened(changed);
   checkWrites();
-  console.log({official,withLibrary,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:2+edits,edits,syntheticCalls:1,paidCalls:0,unchanged:true});
+  console.log({official,withLibrary,stored,broken,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:2+edits,edits,syntheticCalls:1,paidCalls:0,unchanged:true});
  }catch(error){
   console.error(await page?.locator('body').innerText().then(t=>t.slice(0,350)).catch(()=>''));throw error;
  }finally{
   await page?.close();
   for(const host of launches)await host.close();
   access?.close();
-  if(available)libraryIndex.close();
+  if(available&&!sharedIndex)libraryIndex.close();
   rmSync(root,{recursive:true,force:true});
  }
 }
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
-try{for(const viewport of [{width:360,height:800},{width:390,height:844},{width:320,height:740}])for(const loss of [false,true])await exercise(browser,loss,viewport)}finally{await browser.close()}
+try{
+ if(process.argv.includes('--shared-photo')){
+  assert.ok(stored&&!broken,'Shared check requires --activities --stored-prado with a valid photo');
+  await exercise(browser,false,{width:360,height:800},{
+   afterOpen:(first,sharedIndex)=>exercise(browser,false,{width:390,height:844},{
+    owner:'second-traveler',sharedIndex,afterOpen:second=>photos.checkIsolation(first,second)
+   })
+  });
+ }else{
+  for(const viewport of [{width:360,height:800},{width:390,height:844},{width:320,height:740}]){
+   for(const loss of [false,true])await exercise(browser,loss,viewport);
+  }
+ }
+}finally{await browser.close()}

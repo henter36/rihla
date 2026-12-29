@@ -19,16 +19,7 @@ const credit='Test museum photographer';
 const alternate='https://photos.example.org/public/alternate.png';
 const alternateCredit='Other photographer';
 export function testLibrary(root,city,country){
- const now=Date.now();
- const expiry=days=>new Date(now+days*86400000).toISOString().slice(0,19)+'Z';
- const approvedUntil=expiry(7);
- const policy={version:1,policies:[{id:'venue',host:'example.org',pathPrefix:'/places',
-  permission:'operator_reviewed_storage_allowed',permissionBasis:'test only',approvedUntil,
-  venueDays:30,sessionDays:2,allowSearchHints:true}]};
- const imagePolicy={version:1,grants:[{id:'photos',host:'photos.example.org',pathPrefix:'/public',
-  licenseLabel:'Test license',permissionBasis:'test only',approvedUntil,
-  metadataStorage:true,remoteDisplay:true,binaryStorage:false,reuse:false}]};
- const index=openFixturePublicIndex(join(root,'test-library.sqlite'),policy,{imagePolicy});
+ const {index,now,expiry}=museumCatalog(root,'Test license',false);
  try{
   const venue={policyId:'venue',sourceKey:'museum',destination:city,name:'Fixed museum',aliases:[],
    city,country,sourceUrl:source,checkedAt:new Date(now).toISOString()};
@@ -63,4 +54,20 @@ export async function checkPhoto(page,available,failFirst=false){
   assert.equal(await card.getAttribute('src'),expected);
   await card.evaluate(node=>node.decode());
  }
+}
+
+export function museumCatalog(root,licenseLabel,stored,alternative=false){
+ const now=Date.now();
+ const expiry=days=>new Date(now+days*86400000).toISOString().slice(0,19)+'Z';
+ const approvedUntil=expiry(7);
+ const policy={version:1,policies:[{id:'venue',host:'example.org',pathPrefix:'/places',
+  permission:'operator_reviewed_storage_allowed',permissionBasis:'test only',approvedUntil,
+  venueDays:30,sessionDays:2,allowSearchHints:true}]};
+ const imagePolicy={version:1,grants:[{id:'photos',host:'photos.example.org',pathPrefix:'/public',
+  licenseLabel,permissionBasis:'test only',approvedUntil,
+  metadataStorage:true,remoteDisplay:!stored,binaryStorage:stored,reuse:stored}]};
+ if(alternative)imagePolicy.grants.push({...imagePolicy.grants[0],id:'alternate',host:'alt.example.org',
+  remoteDisplay:true,binaryStorage:false,reuse:false,licenseLabel:'Alternative license'});
+ const index=openFixturePublicIndex(join(root,'test-library.sqlite'),policy,{imagePolicy});
+ return {index,now,expiry};
 }
