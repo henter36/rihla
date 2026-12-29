@@ -96,6 +96,17 @@ export function validateIndexPolicy(raw){
  }
  return out;
 }
+// Preflight the same canonical source grant before a trusted public reader
+// sends a GET. Prefer the narrowest applicable grant; equal specificity is
+// left unresolved rather than choosing a storage identity arbitrarily.
+export function publicIndexSourcePolicy(rawUrl,policy,now){
+ if(!clock(now))throw fail('INDEX_CLOCK_INVALID');
+ if(typeof rawUrl!=='string'||!rawUrl)return null;
+ const matches=[...validateIndexPolicy(policy).values()].filter(p=>p.until>now&&permittedURL(rawUrl,p)===rawUrl)
+  .sort((a,b)=>b.pathPrefix.length-a.pathPrefix.length);
+ if(!matches.length||matches[0].pathPrefix.length===matches[1]?.pathPrefix.length)return null;
+ return matches[0].id;
+}
 function validateBatch(raw,policies,now){
  if(!only(raw,['version','venues','sessions'])||raw.version!==1||!Array.isArray(raw.venues)||raw.venues.length>200||!Array.isArray(raw.sessions)||raw.sessions.length>500)throw fail('INDEX_BATCH_INVALID');
  const seen=new Set();
@@ -968,3 +979,4 @@ export function configuredIndexLookup(env=process.env){
  };
 }
 export function indexPath(env=process.env){return env.RIHLA_INDEX_DB||fallback}
+
