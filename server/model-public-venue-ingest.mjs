@@ -69,6 +69,16 @@ function nativeCandidates(answer){
  const hotels=answer.lodging.flatMap(stay=>stay.options.map(option=>nativeCandidate(option,stay.city,nativeCountry(answer.stops,stay.city),[])));
  return [...days,...hotels].filter(Boolean);
 }
+// Candidate URLs for an independent post-answer source read. The original
+// private place filter applies before any network access, not only storage.
+export function nativePublicPlaceSourceUrls(snapshot,raw){
+ const privateLocation=protectedLocationMatcher(snapshot);
+ const candidates=nativeCandidates(readTravelerAnswer(snapshot,raw));
+ const protectedCandidate=candidate=>privateLocation(candidate.name)||privateLocation(candidate.address);
+ const privateUrls=new Set(candidates.filter(candidate=>protectedCandidate(candidate)).flatMap(candidate=>[...candidate.urls]));
+ return [...new Set(candidates.filter(candidate=>!protectedCandidate(candidate)).flatMap(candidate=>[...candidate.urls]))]
+  .filter(url=>!privateUrls.has(url));
+}
 function publicEvidence(row){
  return row?.kind==='public_venue'&&[row.policyId,row.sourceKey,row.sourceUrl,row.name,row.city,row.country,row.checkedAt].every(value=>label(value))&&
   Array.isArray(row.aliases)&&row.aliases.every(value=>label(value))&&(row.address===null||label(row.address));
@@ -157,3 +167,4 @@ export function ingestTravelerAnswerPublicPlaces({snapshot,raw,publicPlaceObserv
  }catch{return {...empty}}
  return writeVenues(libraryIndex,candidates,venues);
 }
+
