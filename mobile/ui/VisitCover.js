@@ -1,5 +1,5 @@
 import LocalPhoto from './LocalPhoto';
-import React,{createContext,useContext,useEffect,useState} from 'react';
+import React,{createContext,useContext,useEffect,useReducer,useState} from 'react';
 import {Platform,StyleSheet,View} from 'react-native';
 import Svg,{Circle,Path} from 'react-native-svg';
 import {Txt} from './components';
@@ -36,12 +36,12 @@ export default function VisitCover({media,compact=false}){
  const [local,setLocal]=useState(()=>new Set());
  const {failed,setFailed}=useContext(FailedPhotos)??{failed:local,setFailed:setLocal};
  const {city}=media;
- const [,refresh]=useState(0);
+ const [,refresh]=useReducer(n=>n+1,0);
  const photo=cover(useContext(VisitMediaContext),media,Date.now(),failed);
  const expires=photo?.validUntil;
  useEffect(()=>{
   if(!expires)return undefined;
-  const timer=setTimeout(()=>refresh(n=>n+1),Math.min(2147483647,Math.max(1,Date.parse(expires)-Date.now()+1)));
+  const timer=setTimeout(refresh,Math.min(2147483647,Math.max(1,Date.parse(expires)-Date.now()+1)));
   return ()=>clearTimeout(timer);
  });
  if(Platform.OS!=='web'||!photo){

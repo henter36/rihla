@@ -3,7 +3,7 @@
 const item=/^(venue|session):[a-f0-9]{64}$/;
 const nonempty=value=>typeof value==='string'&&value.trim()!=='';
 function approved(image,now){
- if(!image||image.delivery!=='remote_only'||image.referrerPolicy!=='no-referrer')return false;
+ if(image?.delivery!=='remote_only'||image.referrerPolicy!=='no-referrer')return false;
  if(!nonempty(image.attribution)||!nonempty(image.licenseLabel))return false;
  const expires=Date.parse(image.validUntil);
  if(!Number.isFinite(expires)||expires<=now)return false;
@@ -12,7 +12,7 @@ function approved(image,now){
   return url.protocol==='https:'&&!url.username&&!url.password&&!url.search&&!url.hash;
  }catch{return false}
 }
-function cover(media,subject,now=Date.now(),failed){
+function cover(media,subject,now=Date.now(),failed=null){
  if(!Array.isArray(media))return null;
  const matches=media.filter(m=>{
   if(!m)return false;
