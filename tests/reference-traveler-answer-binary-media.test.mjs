@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,realpathSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {openFixturePublicIndex} from '../server/public-index.mjs';
 import {projectTravelerAnswer} from '../server/reference-traveler-answer-projection.mjs';
 import {syntheticTravelerAnswer} from '../scripts/research-general-traveler-answer-fixture.mjs';
-import {readTravelerAnswerBinaryMedia,travelerAnswerMedia} from '../server/reference-traveler-answer-media.mjs';
+import {generalOperatorLaunchOptions} from '../scripts/research-general-operator-web.mjs';
+import {openGeneralOperatorAccess} from '../server/reference-general-operator-access.mjs';
+import {openGeneralOperatorArchive} from '../server/reference-general-operator-archive.mjs';
+import {readTravelerAnswerBinaryMedia,readOwnedTravelerAnswerBinaryMedia,travelerAnswerMedia} from '../server/reference-traveler-answer-media.mjs';
 
 const now=Date.parse('2027-01-03T12:00:00Z'),day=86400000;
 const bytes=[
@@ -112,4 +115,52 @@ test('quality fallback stays within the verified place; revocation, expiry and u
 test('binary storage alone is not reuse, even with an exact approved subject',t=>{
  const h=setup(t,{reuse:false}),view=projectTravelerAnswer(answer(),context).view;
  for(const subject of subjects(view))assert.equal(readTravelerAnswerBinaryMedia(view,subject,h.index),null);
+});
+
+
+test('authenticated owner access re-reads current saved revision before resolving a subject; no arbitrary view or bytes',async t=>{
+ const h=setup(t),directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-owned-binary-')));
+ const config=generalOperatorLaunchOptions(['--test-answer',directory],{CHROME_BIN:'/unused'});
+ let calls=0,receipt,original;
+ const options={...config.options,testTransport:async(body,callbacks)=>{
+  calls++;
+  const raw=syntheticTravelerAnswer(body);
+  raw.output[0].content[0].text=JSON.stringify(answer());
+  original=Buffer.from(JSON.stringify(raw,null,2));receipt=structuredClone(callbacks.receipt);
+  callbacks.onRawResponse(original,{httpStatus:200,providerRequestId:null});return raw;
+ }};
+ let access=openGeneralOperatorAccess(directory,options);
+ t.after(()=>{access.close();rmSync(directory,{recursive:true,force:true})});
+ let api=access.forOwner(config.owner);
+ const {requestId}=api.createSession(),input={destination:'City',destinationCountry:'ES',startDate:context.startDate,endDate:context.endDate,
+  planning:{zone:'Europe/Madrid'},requestId};
+ const unavailable={requestId,revision:1,subject:{dayId:'day-1',visitId:'day-1-entry-1'}};
+ assert.equal(readOwnedTravelerAnswerBinaryMedia(api,unavailable,h.index),null);
+ const locked=api.finalize(input,api.preview(input).binding),done=await api.run(requestId,locked.binding);
+ assert.equal(done.status,'completed');
+ const draft=api.result(requestId).travelerAnswer,[subject,alternative]=subjects(draft.view);
+ const draftKey={requestId,revision:1,subject};
+ const read=(key,owner=api)=>readOwnedTravelerAnswerBinaryMedia(owner,key,h.index);
+ assert.deepEqual(read(draftKey).bytes,bytes[0]);
+ const saved=api.trips.save(requestId,done.binding,'draft').trip;
+ const savedKey={...draftKey,tripId:saved.id,revision:saved.revision};
+ assert.deepEqual(read(savedKey).bytes,bytes[0]);
+ for(const key of [draftKey,savedKey])assert.equal(read(key,access.forOwner('another-owner')),null);
+ for(const key of [{...savedKey,requestId:randomUUID()},{...savedKey,tripId:randomUUID()},{...savedKey,revision:1},
+  {...savedKey,view:draft.view},{...savedKey,imageId:h.imageIds[0]},{...savedKey,subject:{...subject,url:photo('museum')}}, {...draftKey,revision:2}])
+  assert.equal(read(key),null);
+ const replacement={tripId:saved.id,baseRevision:saved.revision,kind:'replace_activity',activityId:subject.visitId,optionId:alternative.visitId};
+ const preview=api.trips.previewEdit(replacement),edited=api.trips.approveEdit(replacement,preview.previewFingerprint);
+ const currentKey={...savedKey,revision:edited.trip.revision};
+ assert.equal(read(savedKey),null);
+ assert.deepEqual(read(currentKey).bytes,bytes[1]);
+ assert.equal(read({...currentKey,subject:alternative}),null);
+ assert.equal(read(currentKey).attribution,'Synthetic photographer');
+ access.close();access=openGeneralOperatorAccess(directory,{...options,reopen:true});api=access.forOwner(config.owner);
+ assert.deepEqual(read(currentKey).bytes,bytes[1]);
+ h.index.revokeImage(approver,h.imageIds[1]);
+ assert.equal(read(currentKey),null);
+ assert.equal(api.trips.get(saved.id).revision,currentKey.revision);
+ assert.deepEqual(openGeneralOperatorArchive(directory).read(receipt).bytes,original);
+ assert.equal(calls,1);
 });

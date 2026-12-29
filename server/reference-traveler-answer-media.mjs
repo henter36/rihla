@@ -1,6 +1,8 @@
 // Display-time decoration of the trusted native view only. Slot IDs are not
 // public place IDs; the existing licensed index resolves independent venue
 // observations and current image rights. Never modify or persist the view.
+import {uuid} from './reference-general-rehearsal-record.mjs';
+
 const label=value=>typeof value==='string'&&Boolean(value.trim());
 const normalized=value=>label(value)?value.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase():null;
 
@@ -36,9 +38,11 @@ export function travelerAnswerMedia(view,libraryIndex){
   return candidates.flatMap(({subject},i)=>matches[i]?[{...subject,...matches[i],identityVerified:true}]:[]);
  }catch{return []} // An unavailable image must not block the trip.
 }
+function exactKeys(value,keys){
+ return value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
+}
 function exactSubject(subject,keys){
- return subject!==null&&typeof subject==='object'&&!Array.isArray(subject)&&Object.keys(subject).length===keys.length&&
-  keys.every(key=>Object.hasOwn(subject,key)&&label(subject[key]));
+ return exactKeys(subject,keys)&&keys.every(key=>label(subject[key]));
 }
 function unique(rows,id){
  const matches=rows.filter(row=>row.id===id);
@@ -66,5 +70,23 @@ export function readTravelerAnswerBinaryMedia(view,subject,libraryIndex){
   if(!binding)return null;
   const payload=libraryIndex.readVenueBinaryMedia(binding.request);
   return payload?{...binding.subject,...payload,identityVerified:true}:null;
+ }catch{return null}
+}
+
+
+// The caller supplies an authenticated, already owner-scoped operator
+// access object, not an owner identifier, a browser-provided view or an
+// image ID. Re-read the current saved revision on every media access.
+// The original unsaved preview is a separate revision-1 surface.
+export function readOwnedTravelerAnswerBinaryMedia(ownerAccess,locator,libraryIndex){
+ try{
+  const saved=exactKeys(locator,['requestId','tripId','revision','subject']);
+  if(!saved&&!exactKeys(locator,['requestId','revision','subject']))return null;
+  const {requestId,tripId,revision,subject}=locator;
+  if(!uuid(requestId)||!Number.isSafeInteger(revision)||(saved?(!uuid(tripId)||revision<2):revision!==1))return null;
+  const model=saved?ownerAccess.trips.get(tripId):ownerAccess.result(requestId).travelerAnswer;
+  if(model?.status!=='projected'||model.requestId!==requestId||model.revision!==revision||saved&&model.id!==tripId)return null;
+  const payload=readTravelerAnswerBinaryMedia(model.view,subject,libraryIndex);
+  return payload?{requestId,revision,...(saved?{tripId}:{}),...payload}:null;
  }catch{return null}
 }
