@@ -6,6 +6,7 @@ import {museumCatalog,source} from './test-answer-library.mjs';
 
 export const venueName='متحف برادو';
 const broken=process.argv.includes('--broken-photo');
+const damagedFirst=process.argv.includes('--damaged-first');
 const alternative='https://alt.example.org/public/second.png';
 const rejected=new WeakSet();
 const grants=new WeakMap();
@@ -27,11 +28,20 @@ export function testLibrary(root,city,country){
   index.decideImage(reviewer,id,{decision:'approve',confirmRights:true,confirmIdentity:true});
   index.storeTrustedPublicImageBinary({imageId:id,url:image,mimeType:'image/jpeg',bytes:broken?original.subarray(0,24):original});
   if(broken)addAlternative(index,itemId,expiry(1));
+  if(damagedFirst)addDamagedFirst(index,itemId,expiry(1));
   grants.set(index,id);
   return index;
  }catch(error){index.close();throw error}
 }
 
+function addDamagedFirst(index,itemId,expiresAt){
+ const url='https://photos.example.org/public/damaged.jpg';
+ const {id}=index.proposeImage({id:'editor',roles:['image_editor']},{itemId,grantId:'photos',url,
+  sourceUrl:'https://photos.example.org/public/damaged',attribution:'Damaged candidate',
+  dossierRef:'dossier-'+randomUUID(),quality:5,expiresAt});
+ index.decideImage(reviewer,id,{decision:'approve',confirmRights:true,confirmIdentity:true});
+ index.storeTrustedPublicImageBinary({imageId:id,url,mimeType:'image/jpeg',bytes:original.subarray(0,24)});
+}
 function addAlternative(index,itemId,expiresAt){
  const {id}=index.proposeImage({id:'editor',roles:['image_editor']},{itemId,grantId:'alternate',url:alternative,
   sourceUrl:'https://alt.example.org/public/museum',attribution:'Second photographer',
@@ -40,10 +50,12 @@ function addAlternative(index,itemId,expiresAt){
 }
 const remote=new WeakSet();
 export async function testPhoto(page){
- if(broken){
+ if(broken||damagedFirst){
   page.on('response',response=>{
    if(response.url().includes('/general/test-photo/')&&response.status()===404)rejected.add(page);
   });
+ }
+ if(broken){
   await page.route(alternative,route=>route.fulfill({contentType:'image/png',
    body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')}));
  }
@@ -100,6 +112,14 @@ async function checkAlternative(page,photo){
 export async function checkPhoto(page,available){
  const photo=page.getByTestId('visit-photo');
  if(broken&&available)await checkAlternative(page,photo);
+ if(damagedFirst&&available){
+  await page.waitForFunction(()=>{
+   const nodes=document.querySelectorAll('img[data-testid="visit-photo"]');
+   return nodes.length===2&&Array.from(nodes).every(node=>node.naturalWidth>1);
+  });
+  assert.ok(rejected.has(page));
+  assert.equal(await page.getByText(/Damaged candidate/).count(),0);
+ }
  const titles=await photo.evaluateAll(nodes=>nodes.map(node=>node.alt).sort());
  assert.deepEqual(titles,available?['Clash','Fixed museum']:[]);
  const content=await page.getByTestId('traveler-program').innerText();
