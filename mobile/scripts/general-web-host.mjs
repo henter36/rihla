@@ -61,6 +61,16 @@ function send(res,status,data){
  res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
  res.end(JSON.stringify(data));
 }
+async function serveRead(req,res,api,authenticated){
+ if(!api.readPhoto||!req.url.startsWith('/general/test-photo/'))return send(res,200,await api.get(req.url));
+ if(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')throw denied(403);
+ const png=await api.readPhoto(req.url);
+ if(!png)throw denied(404);
+ if(!authenticated())throw denied(401);
+ res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+  'Cross-Origin-Resource-Policy':'same-origin','Referrer-Policy':'no-referrer'});
+ res.end(png);
+}
 function lossStage(path,body){
  if(path.endsWith('/approve-draft'))return 'promote';
  if(path==='/general/finalize')return 'finalize';
@@ -114,16 +124,7 @@ async function serve(directory,open,dropStages){
    }
    const token=/(?:^|; )rihla_rehearsal=([^;]+)/.exec(req.headers.cookie??'')?.[1];
    if(!token||sessions.resolve(token)?.id!==ownerId)throw denied(401);
-   if(req.method==='GET'&&api.readPhoto&&req.url.startsWith('/general/test-photo/')){
-    if(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')throw denied(403);
-    const png=await api.readPhoto(req.url);
-    if(!png)throw denied(404);
-    if(sessions.resolve(token)?.id!==ownerId)throw denied(401);
-    res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
-     'Cross-Origin-Resource-Policy':'same-origin','Referrer-Policy':'no-referrer'});
-    res.end(png);return;
-   }
-   if(req.method==='GET')return send(res,200,await api.get(req.url));
+   if(req.method==='GET')return await serveRead(req,res,api,()=>sessions.resolve(token)?.id===ownerId);
    if(req.method!=='POST'||req.headers.origin!==base)throw denied(403);
    const body=await payload(req);
    if(sessions.resolve(token)?.id!==ownerId)throw denied(401);
