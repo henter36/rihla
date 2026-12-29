@@ -107,3 +107,31 @@ export async function checkPhoto(page,available){
  if(!broken)for(const card of await photo.all())await checkResponse(page,card);
  assert.equal(remote.has(page),false);
 }
+
+async function savedSession(page){
+ const url=new URL(await currentPhoto(page));
+ const {trips}=await (await page.request.get(new URL('/me/trips',url).href)).json();
+ assert.equal(trips.length,1);
+ const {id,requestId}=trips[0];
+ assert.ok(id&&requestId);
+ const response=await page.request.get(url.href);
+ assert.equal(response.status(),200);
+ return {url,id,requestId,pixels:digest(await response.body())};
+}
+async function denyOther(page,own,other){
+ assert.equal((await page.request.get(other.url.href)).status(),401);
+ await checkRetired(page,new URL(other.url.pathname,own.url).href);
+ const result=await page.request.get(new URL('/trips/'+other.id+'/model',own.url).href);
+ assert.ok([403,404,409,422].includes(result.status()));
+ assert.ok(!(await result.text()).includes(other.requestId));
+}
+export async function checkIsolation(first,second){
+ const a=await savedSession(first),b=await savedSession(second);
+ assert.notEqual(a.requestId,b.requestId);
+ assert.notEqual(a.id,b.id);
+ assert.notEqual(a.url.pathname,b.url.pathname);
+ assert.equal(a.pixels,b.pixels);
+ await denyOther(first,a,b);
+ await denyOther(second,b,a);
+ console.log('Two distinct saved trips, one shared public photo, private links refused both ways');
+}

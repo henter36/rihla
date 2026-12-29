@@ -72,9 +72,9 @@ function sample(){
    schedule,optionalIdeas,note:null}],
   unresolved:['أسعار الطيران غير محسومة'],notes:['No confirmed booking']};
 }
-const model='gpt-test-only',owner='web-owner';
+const model='gpt-test-only';
 const rates={inputUsdPerMillion:1,cachedUsdPerMillion:0.1,outputUsdPerMillion:2,searchUsdPerCall:0.01};
-function operator(directory,libraryIndex){
+function operator(directory,libraryIndex,owner){
  const now=Date.now();
  const response={id:'web-synthetic',status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(sample())}]}],
   usage:{input_tokens:100,output_tokens:200,input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:20}}};
@@ -219,10 +219,10 @@ async function checkClock(page){
  }));
  assert.ok(ordered,'clock direction or wrapping');
 }
-async function exercise(browser,loss,viewport){
+async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,afterOpen}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-answer-'));
- const libraryIndex=withLibrary?testLibrary(root,madrid.city,madrid.country):undefined;
- const fixture=operator(root,libraryIndex);
+ const libraryIndex=sharedIndex??(withLibrary?testLibrary(root,madrid.city,madrid.country):undefined);
+ const fixture=operator(root,libraryIndex,owner);
  let settings=fixture.settings,access=settings.access,requestId,available=withLibrary;
  const launches=[],writes=[],inputs=[];
  let page,web,submittedAt,clicks=0;
@@ -410,7 +410,7 @@ async function exercise(browser,loss,viewport){
   // A failed library on restart must not prevent reading the edited trip.
   if(withLibrary&&loss){libraryIndex.close();available=false}
   await launch();await click('افتح البرنامج');await check(exerciseOptions);
-  if(stored&&available&&!broken)await photos.checkRevoked(page,libraryIndex);
+  if(stored&&available&&!broken&&!sharedIndex)await photos.checkRevoked(page,libraryIndex);
   await page.getByText(changed).first().waitFor();
   await page.getByText(/10:00\u2069 — \u206611:00/).waitFor();
   if(exerciseOptions){
@@ -452,6 +452,7 @@ async function exercise(browser,loss,viewport){
  try{
   const {ms,throughSubmit}=await checkDraft();
   await saveAndOpen();
+  if(afterOpen)await afterOpen(page,libraryIndex);
   const prior=stored&&!broken?await photos.currentPhoto(page):null;
   const changed=await editSaved();
   if(prior)await photos.checkRetired(page,prior);
@@ -464,9 +465,22 @@ async function exercise(browser,loss,viewport){
   await page?.close();
   for(const host of launches)await host.close();
   access?.close();
-  if(available)libraryIndex.close();
+  if(available&&!sharedIndex)libraryIndex.close();
   rmSync(root,{recursive:true,force:true});
  }
 }
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
-try{for(const viewport of [{width:360,height:800},{width:390,height:844},{width:320,height:740}])for(const loss of [false,true])await exercise(browser,loss,viewport)}finally{await browser.close()}
+try{
+ if(process.argv.includes('--shared-photo')){
+  assert.ok(stored&&!broken,'Shared check requires --activities --stored-prado with a valid photo');
+  await exercise(browser,false,{width:360,height:800},{
+   afterOpen:(first,sharedIndex)=>exercise(browser,false,{width:390,height:844},{
+    owner:'second-traveler',sharedIndex,afterOpen:second=>photos.checkIsolation(first,second)
+   })
+  });
+ }else{
+  for(const viewport of [{width:360,height:800},{width:390,height:844},{width:320,height:740}]){
+   for(const loss of [false,true])await exercise(browser,loss,viewport);
+  }
+ }
+}finally{await browser.close()}
