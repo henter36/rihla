@@ -103,7 +103,7 @@ test('missing, corrupt and ineligible optional catalog never blocks a native lau
 test('launcher closes the catalog and access when browser startup fails',async t=>{
  const dir=directory(t);seed(dir);let handle,access;
  await assert.rejects(launch(setup(dir,async()=>assert.fail('startup must not dispatch')),async(_path,settings)=>{
-  handle=settings.libraryIndex;access=settings.access;assert.ok(handle);throw Error('browser unavailable');
+  handle=settings.libraryIndex;access=settings.access;assert.ok(handle);throw new Error('browser unavailable');
  }),/browser unavailable/);
  assert.throws(()=>handle.modelPlaceKnowledge({destination:'City'}));
  assert.throws(()=>access.forOwner('general-test-owner').createSession());
