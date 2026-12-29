@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [isolated, combined]
+        variant: [isolated, combined, transfer]
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     env:
@@ -27,6 +27,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.23.5'
+      - name: Check transfer branch alone
+        if: matrix.variant == 'transfer'
+        run: git checkout --detach 198bb5b40b95e98224bb4240e2654bbf3e1c3a78
       - name: Combine pending work in temporary checkout
         if: matrix.variant == 'combined'
         run: |
@@ -38,7 +41,7 @@ jobs:
           grep -F 'failed?.has(row.url)' mobile/ui/visit-media.cjs
           grep -F "delivery==='test_local'" mobile/ui/visit-media.cjs
           grep -F 'failFirst?alternate:image' mobile/scripts/test-answer-library.mjs
-          git -c user.name=Test -c user.email=test@example.org merge --no-ff --no-edit -X ours fd58b3a1c77acf505e23f000f727d1f25a3042fe
+          git -c user.name=Test -c user.email=test@example.org merge --no-ff --no-edit -X ours 198bb5b40b95e98224bb4240e2654bbf3e1c3a78
           git rev-parse HEAD^{tree}
       - name: Verify checkout
         run: |
@@ -57,7 +60,7 @@ jobs:
           export CHROME_BIN="$(which google-chrome)"
           google-chrome --version
           node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --test-answer
-          if [ "${{ matrix.variant }}" = isolated ]; then
+          if [ "${{ matrix.variant }}" != combined ]; then
             node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --activities --library
             exit 0
           fi
