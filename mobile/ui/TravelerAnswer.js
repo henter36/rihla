@@ -10,7 +10,12 @@ const basis={published:'منشور',estimate:'تقديري',traveler:'من ال�
 const kinds={activity:'نشاط',transport:'انتقال',meal:'وجبة',rest:'راحة',other:'فقرة'};
 const join=(...parts)=>parts.filter(Boolean).join(' · ');
 const endpoint=p=>join(p?.city,p?.country);
-const timing=e=>!e.start&&!e.end&&e.durationMinutes==null?'التوقيت غير محدد':join(span(e.start,e.end),duration(e.durationMinutes));
+function timing(e){
+ if(!e.start&&!e.end&&e.durationMinutes==null)return 'التوقيت غير محدد';
+ const range=span(e.start,e.end);
+ // Keep the two clock values together in chronological order inside RTL text.
+ return join(e.start&&e.end?'\u2066'+range+'\u2069':range,duration(e.durationMinutes));
+}
 const duration=n=>n===null?'المدة غير محددة':n+' دقيقة';
 const span=(a,b)=>[localText(a)||'غير محدد',localText(b)||'غير محدد'].join(' — ');
 // Inline attribution remains in the surrounding narrative. Cards keep only
@@ -93,7 +98,8 @@ function Stay({stay,controls}){
 }
 function Entry({entry:e,day,editing,controls,testID,mediaId=e.id}){
  if(e.kind==='transport')return <Card testID={testID} style={s.leg}>
-  <Line>{join(modeLabel(e.mode),e.title,timing(e))}</Line>
+  <Line>{join(modeLabel(e.mode),e.title)}</Line>
+  <Line>{timing(e)}</Line>
   <TransferEnds from={e.from} to={e.to}/>
   <Place item={e.place} title={e.title}/>
   <Line>{e.description}</Line><Details item={e} price={e.price}/>

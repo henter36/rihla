@@ -157,6 +157,25 @@ async function submit(page,click){
  await click('اقترح البرنامج');
  return start;
 }
+async function checkTransferClock(card){
+ const ordered=await card.evaluate(node=>{
+  const text=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
+  const range=document.createRange();
+  function position(part){
+   text.currentNode=node;
+   while(text.nextNode()){
+    const start=text.currentNode.data.indexOf(part);
+    if(start<0)continue;
+    range.setStart(text.currentNode,start);
+    range.setEnd(text.currentNode,start+part.length);
+    return range.getBoundingClientRect();
+   }
+  }
+  const first=position('09:30'),last=position('10:00');
+  return first&&last&&first.top===last.top&&first.right<last.left;
+ });
+ assert.ok(ordered,'transfer clock direction or wrapping');
+}
 async function checkClock(page){
  const clocks=page.getByTestId('travel-clock');
  const expected=['04:00 (UTC+03:00)','09:00 (UTC+02:00)','10:00 (UTC+02:00)','17:00 (UTC+03:00)'];
@@ -269,6 +288,7 @@ async function exercise(browser,loss,viewport){
    for(const label of ['Fixed museum','زيارة مرنة تجريبية','ناقل تجريبي أ','مبيت تجريبي ب'])assert.ok(content.includes(label),label);
    return;
   }
+  await checkTransferClock(program.getByTestId('schedule-entry').first());
   const leg=await program.getByTestId('schedule-entry').first().innerText();
   assert.ok(leg.includes('من · Hotel A · North door · مدريد · إسبانيا'));
   assert.ok(leg.includes('إلى · Fixed museum · Gate B · مدريد · إسبانيا'));
