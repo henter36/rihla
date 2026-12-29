@@ -1,6 +1,7 @@
-// Public image metadata and independent license review. No binary downloads,
-// proxying, remote requests or provider photo identifier persistence.
+// Public image metadata, independent license review and trusted original
+// bytes when permitted. No binary downloads, proxying or remote requests.
 import {randomUUID,createHash} from 'node:crypto';
+import {createPublicImagePayloads} from './public-image-payloads.mjs';
 const DAY=86400000,MAX=10000;
 const fail=code=>Object.assign(Error(code),{code});
 const only=(x,keys)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).every(k=>keys.includes(k));
@@ -56,6 +57,7 @@ export function createPublicImages({db,policy,current,transaction,purge,itemRow,
  CREATE TRIGGER IF NOT EXISTS public_images_invalidate_update BEFORE UPDATE ON public_index_items
  WHEN OLD.body<>NEW.body OR OLD.policy_fingerprint<>NEW.policy_fingerprint OR OLD.expires_at<>NEW.expires_at
  BEGIN DELETE FROM public_images WHERE item_id=OLD.id; END;`);
+ const payloads=createPublicImagePayloads(db);
  function clean(now){
   purge(now);
   db.prepare('DELETE FROM public_images WHERE expires_at<=?').run(now);
@@ -66,6 +68,11 @@ export function createPublicImages({db,policy,current,transaction,purge,itemRow,
   }
  }
  function configured(){if(!grants)throw fail('IMAGE_POLICY_UNAVAILABLE')}
+ function approvedPayloadRow(imageId,now){
+  const r=db.prepare("SELECT * FROM public_images WHERE id=? AND status='approved'").get(imageId);
+  const item=r&&itemRow(r.item_id),grant=r&&grants?.get(r.grant_id);
+  return item&&grant&&grant.binaryStorage&&r.snapshot===snapshot(item)&&!excluded(item,now)?{r,grant}:null;
+ }
  function admin(p){if(!role(p,'image_editor')&&!role(p,'image_approver'))throw fail('IMAGE_FORBIDDEN');configured()}
  function view(r){const g=grants.get(r.grant_id);return {id:r.id,itemId:r.item_id,sourceUrl:r.source_url,url:r.url,attribution:r.attribution,licenseLabel:g.licenseLabel,rights:{remoteDisplay:g.remoteDisplay,binaryStorage:g.binaryStorage,reuse:g.reuse},quality:r.quality,expiresAt:new Date(r.expires_at).toISOString(),status:r.status,dossierRef:r.dossier_ref,editorId:r.editor}}
  function displayForItemsInTransaction(itemIds,now){
@@ -94,14 +101,16 @@ export function createPublicImages({db,policy,current,transaction,purge,itemRow,
    const grant=grants.get(row.grant_id);
    return grant&&grant.until>now&&grant.fingerprint===row.fingerprint;
   });
-  const result=write();
-  if(!eligible.length)return result;
-  const updated=itemRow(next.id),updatedSnapshot=snapshot(updated);
-  const restore=db.prepare('INSERT INTO public_images(id,item_id,snapshot,grant_id,fingerprint,url,source_url,attribution,dossier_ref,quality,editor,expires_at,status,approver) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
-  for(const row of eligible){
-   restore.run(row.id,row.item_id,updatedSnapshot,row.grant_id,row.fingerprint,row.url,row.source_url,row.attribution,row.dossier_ref,row.quality,row.editor,Math.min(row.expires_at,updated.expires_at),row.status,row.approver);
-  }
-  return result;
+  return payloads.preserve(eligible.map(row=>row.id),()=>{
+   const result=write();
+   if(!eligible.length)return result;
+   const updated=itemRow(next.id),updatedSnapshot=snapshot(updated);
+   const restore=db.prepare('INSERT INTO public_images(id,item_id,snapshot,grant_id,fingerprint,url,source_url,attribution,dossier_ref,quality,editor,expires_at,status,approver) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+   for(const row of eligible){
+    restore.run(row.id,row.item_id,updatedSnapshot,row.grant_id,row.fingerprint,row.url,row.source_url,row.attribution,row.dossier_ref,row.quality,row.editor,Math.min(row.expires_at,updated.expires_at),row.status,row.approver);
+   }
+   return result;
+  });
  }
  return Object.freeze({
   writePreservingApprovedVenueImages,
@@ -179,6 +188,31 @@ export function createPublicImages({db,policy,current,transaction,purge,itemRow,
    if(!grants)return [];
    const now=current();
    return transaction(()=>displayForItemsInTransaction([itemId],now).get(itemId)??[]);
+  },
+  // Trusted server-side source adapter only, never browser/HTTP/model input.
+  // Retention and reuse are separate rights; no extra approval per payload.
+  storeTrustedPublicImageBinary({imageId,url,mimeType,bytes}={}){
+   configured();
+   if(typeof imageId!=='string'||typeof url!=='string')throw fail('IMAGE_BINARY_INVALID');
+   const now=current();
+   return transaction(()=>{
+    clean(now);
+    const approved=approvedPayloadRow(imageId,now);
+    if(!approved||url!==approved.r.url)throw fail('IMAGE_BINARY_RIGHTS_UNAVAILABLE');
+    return payloads.store(imageId,bytes,mimeType,now);
+   });
+  },
+  readReusablePublicImageBinary(imageId){
+   if(!grants||typeof imageId!=='string')return null;
+   const now=current();
+   return transaction(()=>{
+    clean(now);
+    const approved=approvedPayloadRow(imageId,now);
+    if(!approved?.grant.reuse)return null;
+    const payload=payloads.read(imageId);
+    return payload?{...payload,imageId,itemId:approved.r.item_id,url:approved.r.url,sourceUrl:approved.r.source_url,
+     attribution:approved.r.attribution,licenseLabel:approved.grant.licenseLabel,validUntil:new Date(approved.r.expires_at).toISOString()}:null;
+   });
   },
   purgeImages(){configured();return transaction(()=>{clean(current());return {status:'purged'}})}
  });
