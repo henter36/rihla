@@ -15,7 +15,7 @@ const landmarks=[
  ['aligre','paris',["Marché d'Aligre",'سوق أليغر'],["Place d'Aligre","Rue d'Aligre et Place d'Aligre"],'75012']
 ];
 function norm(text){
- return String(text??'').normalize('NFC').trim().toLowerCase().replaceAll('’',"'").replaceAll('–','-').replaceAll(',',' ').split(/\s+/u).join(' ');
+ return String(text??'').normalize('NFC').trim().toLowerCase().replaceAll('’',"'").replaceAll('–','-').replaceAll(',',' ').replaceAll(/\s+/gu,' ');
 }
 function cityArt(city,zone){
  const cityRow=cities.find(([,tz,aliases])=>tz===zone&&aliases.some(name=>norm(name)===norm(city)));
@@ -23,11 +23,11 @@ function cityArt(city,zone){
 }
 function matchesName(place,names){
  const label=norm(place);
- const aliases=names.map(name=>norm(name));
- if(aliases.includes(label))return true;
+ const aliases=new Set(names.map(name=>norm(name)));
+ if(aliases.has(label))return true;
  // Require both names to identify this exact landmark. Never discard a qualifier.
  const pair=/^([^()]+)\(([^()]+)\)$/u.exec(label);
- return Boolean(pair&&aliases.includes(pair[1].trim())&&aliases.includes(pair[2].trim()));
+ return Boolean(pair&&aliases.has(pair[1].trim())&&aliases.has(pair[2].trim()));
 }
 function placeArt({city,zone,place,address}){
  const key=cityArt(city,zone);
