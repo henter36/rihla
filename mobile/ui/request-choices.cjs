@@ -9,8 +9,8 @@ function destinationHint(words,hits){
  if(hits.length!==1)return null;
  const index=words.indexOf(normal(hits[0]));
  const before=words.slice(0,index);
- if(before.some(word=>['لا','ولا','ما','مو','ليس','غير','بدون','باستثناء','عدا','ساكن','اسكن','اقيم'].includes(word)))return null;
- const intent=['الى','ابغى','اريد','اسافر','نسافر','زيارة','ازور','نزور','رحلة','وجهتي'];
+ if(before.some(word=>['لا','ولا','ما','مو','ليس','غير','بدون','باستثناء','عدا','ساكن','ساكنة','اسكن','نسكن','سكني','اقيم','نقيم','مقيم','مقيمة','اعيش','نعيش'].includes(word)))return null;
+ const intent=['في','الى','ابغى','اريد','اسافر','نسافر','زيارة','ازور','نزور','رحلة','وجهتي'];
  return index===0||intent.includes(words[index-1])?hits[0]:null;
 }
 function confirmDestination(form){
