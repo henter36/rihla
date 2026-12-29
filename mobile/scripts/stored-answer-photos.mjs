@@ -1,0 +1,72 @@
+// Local test operator only. Never persist these handles in a trip or answer.
+import {randomUUID} from 'node:crypto';
+
+function* subjects(view){
+ for(const day of view.days){
+  for(const entry of [...day.schedule,...day.optionalIdeas]){
+   if(entry.place&&['activity','meal'].includes(entry.kind))yield {dayId:day.id,visitId:entry.id};
+  }
+ }
+ for(const group of view.lodging){
+  for(const option of group.options)yield {groupId:group.id,optionId:option.id};
+ }
+}
+function key(row){
+ return JSON.stringify(row.dayId?[row.dayId,row.visitId,'visit']:[row.groupId,row.optionId,'stay']);
+}
+function signature(row){
+ if(row?.identityVerified!==true||!row.imageId||!row.sha256||!(Date.parse(row.validUntil)>Date.now()))return null;
+ return JSON.stringify([row.itemId,row.imageId,row.sha256,row.mimeType,row.attribution,row.licenseLabel,row.validUntil]);
+}
+export function photoSession(session,index,readers,render){
+ const owner={result:session.result,trips:{get:session.trips.detail}};
+ const handles=new Map();
+ function decorate(model,remote){
+  const {requestId,revision,id}=model;
+  if(!id&&requestId!==session.id)return remote;
+  const local=new Map();
+  const next=new Map();
+  for(const subject of subjects(model.view)){
+   const row=readers.readTravelerAnswerBinaryMedia(model.view,subject,index);
+   const expected=signature(row);
+   if(!expected)continue;
+   const locator={requestId,revision,subject,...(id?{tripId:id}:{})};
+   const url='/general/test-photo/'+randomUUID();
+   next.set(url,{locator,expected});
+   const {itemId,attribution,licenseLabel,validUntil}=row;
+   local.set(key(subject),{...subject,itemId,identityVerified:true,displayImages:[
+    {delivery:'test_local',url,referrerPolicy:'no-referrer',attribution,licenseLabel,validUntil}
+   ]});
+  }
+  // One active program per local window. Replacing it retires previous links.
+  handles.clear();
+  for(const [url,value] of next)handles.set(url,value);
+  return [...local.values(),...remote.filter(row=>!local.has(key(row)))];
+ }
+ async function read(url){
+  const handle=handles.get(url);
+  if(!handle)return null;
+  const current=()=>readers.readOwnedTravelerAnswerBinaryMedia(owner,handle.locator,index);
+  try{
+   const row=current();
+   if(signature(row)!==handle.expected)return null;
+   const png=await render(row.bytes,row.mimeType);
+   return handles.get(url)===handle&&signature(current())===handle.expected?png:null;
+  }catch{return null}
+ }
+ return {decorate,read};
+}
+export async function openStoredPhotos(session,index){
+ if(typeof index?.readVenueBinaryMedia!=='function')return null;
+ try{
+  const readers=await import('../../server/reference-traveler-answer-media.mjs');
+  if(typeof readers.readOwnedTravelerAnswerBinaryMedia!=='function')return null;
+  const {default:sharp}=await import('sharp');
+  return photoSession(session,index,readers,async(bytes,mime)=>{
+   const raster=sharp(bytes,{failOn:'warning'});
+   const {format}=await raster.metadata();
+   if(!['jpeg','png','gif','webp'].includes(format)||mime!=='image/'+format)return null;
+   return raster.rotate().resize({width:1080,height:1080,fit:'inside',withoutEnlargement:true}).png().toBuffer();
+  });
+ }catch{return null} // Optional test dependencies. Text remains usable.
+}

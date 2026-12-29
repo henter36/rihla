@@ -1,3 +1,4 @@
+import {openStoredPhotos} from './stored-answer-photos.mjs';
 import {optionEdit} from './traveler-answer-session.mjs';
 // Authenticated loopback only. The launcher supplies the owner session.
 import {createServer} from 'node:http';
@@ -47,7 +48,7 @@ function travelerApi(host){
   if(path==='/general/run')return present(await host.run(body));
   throw denied(404);
  }
- return {get,post,executions:host.executions,close:host.close};
+ return {get,post,readPhoto:host.photos?.read,executions:host.executions,close:host.close};
 }
 async function payload(req){
  if(req.headers['content-type']?.split(';')[0]!=='application/json')throw denied(415);
@@ -79,8 +80,11 @@ async function libraryMedia(view,index){
 export function openGeneralOperatorWeb(directory,session,{dropStages=[],recoveryOnly=false,testOnly=false,answerEntry=false,libraryIndex}={}){
  // The trusted test launcher owns the optional public index and its lifetime.
  // Never read image bindings, database paths or credentials from the browser.
- const media=testOnly&&answerEntry&&libraryIndex?{libraryIndex,travelerAnswerMedia:libraryMedia}:{};
- return serve(directory,async()=>Object.assign(await operatorSession(session),{recoveryOnly,testOnly,answerEntry},media),dropStages);
+ const media=testOnly===true&&answerEntry===true&&libraryIndex?{libraryIndex,travelerAnswerMedia:libraryMedia}:{};
+ return serve(directory,async()=>{
+  const photos=await openStoredPhotos(session,media.libraryIndex);
+  return Object.assign(await operatorSession(session),{recoveryOnly,testOnly,answerEntry,photos},media);
+ },dropStages);
 }
 export function openGeneralWeb(directory,{loseResponse=false}={}){
  return serve(directory,async(root,ownerId)=>{
@@ -110,6 +114,15 @@ async function serve(directory,open,dropStages){
    }
    const token=/(?:^|; )rihla_rehearsal=([^;]+)/.exec(req.headers.cookie??'')?.[1];
    if(!token||sessions.resolve(token)?.id!==ownerId)throw denied(401);
+   if(req.method==='GET'&&api.readPhoto&&req.url.startsWith('/general/test-photo/')){
+    if(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')throw denied(403);
+    const png=await api.readPhoto(req.url);
+    if(!png)throw denied(404);
+    if(sessions.resolve(token)?.id!==ownerId)throw denied(401);
+    res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+     'Cross-Origin-Resource-Policy':'same-origin','Referrer-Policy':'no-referrer'});
+    res.end(png);return;
+   }
    if(req.method==='GET')return send(res,200,await api.get(req.url));
    if(req.method!=='POST'||req.headers.origin!==base)throw denied(403);
    const body=await payload(req);

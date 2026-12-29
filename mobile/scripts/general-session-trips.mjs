@@ -46,7 +46,8 @@ async function displayed(host,model){
  delete output.activityMedia;
  if(model.status!=='projected'||!host.libraryIndex||!host.travelerAnswerMedia)return output;
  try{
-  const rows=await host.travelerAnswerMedia(structuredClone(model.view),host.libraryIndex);
+  let rows=await host.travelerAnswerMedia(structuredClone(model.view),host.libraryIndex);
+  if(host.photos)rows=host.photos.decorate(model,rows);
   if(Array.isArray(rows)&&rows.length)output.activityMedia=rows;
  }catch{
   // Photos are optional. Keep the text and the verified save snapshot intact.
