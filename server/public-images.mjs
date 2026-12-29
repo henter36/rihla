@@ -101,9 +101,9 @@ export function createPublicImages({db,policy,current,transaction,purge,itemRow,
    const grant=grants.get(row.grant_id);
    return grant&&grant.until>now&&grant.fingerprint===row.fingerprint;
   });
+  if(!eligible.length)return write();
   return payloads.preserve(eligible.map(row=>row.id),()=>{
    const result=write();
-   if(!eligible.length)return result;
    const updated=itemRow(next.id),updatedSnapshot=snapshot(updated);
    const restore=db.prepare('INSERT INTO public_images(id,item_id,snapshot,grant_id,fingerprint,url,source_url,attribution,dossier_ref,quality,editor,expires_at,status,approver) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
    for(const row of eligible){
