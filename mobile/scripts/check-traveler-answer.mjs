@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {ownerSession} from './general-owner.mjs';
-import {openTestAnswerOperator,checkPhoto,source,testLibrary,testPhoto} from './test-answer-library.mjs';
+import {openTestAnswerOperator} from './test-answer-library.mjs';
 import {startGeneralOperator,enterTravelerWeb} from './general-browser.mjs';
 import {openGeneralOperatorArchive} from '../../server/reference-general-operator-archive.mjs';
 import {jsonHash} from '../../server/reference-general-rehearsal-record.mjs';
@@ -17,7 +17,12 @@ const supportsOptions=!process.argv.includes('--legacy-server');
 const exerciseOptions=supportsOptions&&!official;
 const activities=exerciseOptions&&process.argv.includes('--activities');
 const edits=(exerciseOptions?3:1)+(activities?3:0);
-const withLibrary=activities&&process.argv.includes('--library');
+const stored=process.argv.includes('--stored-prado');
+if(stored&&!activities)throw new Error('--stored-prado requires --activities');
+const withLibrary=stored||activities&&process.argv.includes('--library');
+const photos=stored?await import('./test-stored-prado.mjs'):await import('./test-answer-library.mjs');
+const {source,testLibrary,testPhoto,checkPhoto}=photos;
+const museumName=stored?photos.venueName:'Fixed museum';
 const wishes=activities?'أسبوع في مدريد من 4 إلى 8 مايو':'رحلة عائلية هادئة مع متاحف';
 const evidence=[{claim:'Private evidence claim',basis:'published',url:withLibrary?source:'https://example.test/price',excerpt:'Private evidence excerpt',observedAt:'2026-12-25'}];
 const origin={city:'الرياض',country:'السعودية',zone:'Asia/Riyadh'};
@@ -32,7 +37,7 @@ function segment(from,to,carrier,alternative,departure,arrival){
  return {from,to,recommended:common,alternatives:[other],note:null};
 }
 function sample(){
- const hotel=location('Hotel A'),museum=location('Fixed museum'),park=location('Park');
+ const hotel=location('Hotel A'),museum=location(museumName),park=location('Park');
  const nightly={currency:'EUR',amount:100,basis:'estimate',unit:'للغرفة في الليلة',observedAt:'2026-12-25',evidence};
  const options=['Hotel A','Hotel B'].map((name,index)=>({name,recommended:index===0,pricePerNight:{...nightly,amount:index===0?100:125},
   area:'وسط المدينة',address:null,room:'غرفة عائلية',note:null,bookingUrl:null,evidence}));
@@ -142,7 +147,7 @@ async function submit(page,click){
  await page.getByText(/عمر الطفل 1 · ؟/).waitFor();
  await click('موعد ثابت');
  await click('+ أضف موعدًا ثابتًا');
- await fill('اسم الموعد','Fixed museum');await fill('المكان','Fixed museum');
+ await fill('اسم الموعد','Fixed museum');await fill('المكان',museumName);
  await click(page.getByText(/^اليوم 2 ·/));
  await click(page.getByRole('radiogroup',{name:'الوقت: الساعة',exact:true}).getByRole('radio',{name:'الساعة 10',exact:true}));
  await click('أضفه');
@@ -347,6 +352,7 @@ async function exercise(browser,loss,viewport){
   // A failed library on restart must not prevent reading the edited trip.
   if(withLibrary&&loss){libraryIndex.close();available=false}
   await launch();await click('افتح البرنامج');await check(exerciseOptions);
+  if(stored&&available)await photos.checkRevoked(page,libraryIndex);
   await page.getByText(changed).first().waitFor();
   await page.getByText(/10:00\u2069 — \u206611:00/).waitFor();
   if(exerciseOptions){
@@ -388,10 +394,12 @@ async function exercise(browser,loss,viewport){
  try{
   const {ms,throughSubmit}=await checkDraft();
   await saveAndOpen();
+  const prior=stored?await photos.currentPhoto(page):null;
   const changed=await editSaved();
+  if(stored)await photos.checkRetired(page,prior);
   await checkReopened(changed);
   checkWrites();
-  console.log({official,withLibrary,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:2+edits,edits,syntheticCalls:1,paidCalls:0,unchanged:true});
+  console.log({official,withLibrary,stored,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:2+edits,edits,syntheticCalls:1,paidCalls:0,unchanged:true});
  }catch(error){
   console.error(await page?.locator('body').innerText().then(t=>t.slice(0,350)).catch(()=>''));throw error;
  }finally{
