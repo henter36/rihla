@@ -1,8 +1,7 @@
 // Real V32 asset, synthetic trip and isolated catalog. No network source.
 import {readFileSync} from 'node:fs';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {openFixturePublicIndex} from '../../server/public-index.mjs';
 
