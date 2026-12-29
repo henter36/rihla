@@ -6,8 +6,8 @@ import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {ownerSession} from './general-owner.mjs';
-import {startGeneralOperator,enterTravelerWeb} from './general-browser.mjs';
-import {openGeneralOperatorAccess} from '../../server/reference-general-operator-access.mjs';
+import {checkPhoto,source,testLibrary,testPhoto} from './test-answer-library.mjs';
+import {openTestAnswerOperator,startGeneralOperator,enterTravelerWeb} from './general-browser.mjs';
 import {openGeneralOperatorArchive} from '../../server/reference-general-operator-archive.mjs';
 import {jsonHash} from '../../server/reference-general-rehearsal-record.mjs';
 import {generalOperatorLaunchOptions} from '../../scripts/research-general-operator-web.mjs';
@@ -17,8 +17,9 @@ const supportsOptions=!process.argv.includes('--legacy-server');
 const exerciseOptions=supportsOptions&&!official;
 const activities=exerciseOptions&&process.argv.includes('--activities');
 const edits=(exerciseOptions?3:1)+(activities?3:0);
+const withLibrary=activities&&process.argv.includes('--library');
 const wishes=activities?'أسبوع في مدريد من 4 إلى 8 مايو':'رحلة عائلية هادئة مع متاحف';
-const evidence=[{claim:'Private evidence claim',basis:'published',url:'https://example.test/price',excerpt:'Private evidence excerpt',observedAt:'2026-12-25'}];
+const evidence=[{claim:'Private evidence claim',basis:'published',url:withLibrary?source:'https://example.test/price',excerpt:'Private evidence excerpt',observedAt:'2026-12-25'}];
 const origin={city:'الرياض',country:'السعودية',zone:'Asia/Riyadh'};
 const madrid={city:'مدريد',country:'إسبانيا',zone:'Europe/Madrid'};
 const location=name=>({name,city:madrid.city,country:madrid.country,address:null,evidence});
@@ -61,7 +62,7 @@ function sample(){
 }
 const model='gpt-test-only',owner='web-owner';
 const rates={inputUsdPerMillion:1,cachedUsdPerMillion:0.1,outputUsdPerMillion:2,searchUsdPerCall:0.01};
-function operator(directory){
+function operator(directory,libraryIndex){
  const now=Date.now();
  const response={id:'web-synthetic',status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(sample())}]}],
   usage:{input_tokens:100,output_tokens:200,input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:20}}};
@@ -71,7 +72,7 @@ function operator(directory){
   ratesFingerprint:jsonHash(rates),approvedAt:now-10000,expiresAt:now+3600000,maxRequests:1,perRequestMicros:10000000,
   totalMicros:10000000,timeoutMs:900000,requestFingerprints:null,inputTokenAllowance:500000};
  const setup=official?generalOperatorLaunchOptions(['--test-answer',directory],{CHROME_BIN:process.env.CHROME_BIN,RIHLA_GENERAL_OWNER_ID:owner}):null;
- const access=openGeneralOperatorAccess(directory,{model,testOnly:true,travelerAnswer:true,grant,
+ const settings=openTestAnswerOperator(directory,{libraryIndex,model,testOnly:true,travelerAnswer:true,grant,
   env:{RIHLA_OPENAI_RATES_JSON:JSON.stringify({[model]:rates})},
   ...setup?.options,
   testTransport:async(body,callbacks)=>{
@@ -85,7 +86,7 @@ function operator(directory){
    callbacks.onRawResponse(bytes,{httpStatus:200,providerRequestId:null});
    return response;
   }});
- return {access,verify(requestId){
+ return {settings,verify(requestId){
   assert.equal(calls,1);
   const database=new DatabaseSync(join(directory,'general-operator-test.sqlite'),{readOnly:true});
   try{
@@ -169,8 +170,9 @@ async function checkClock(page){
 }
 async function exercise(browser,loss,viewport){
  const root=mkdtempSync(join(tmpdir(),'rihla-answer-'));
- const fixture=operator(root);
- let access=fixture.access,requestId;
+ const libraryIndex=withLibrary?testLibrary(root,madrid.city,madrid.country):undefined;
+ const fixture=operator(root,libraryIndex);
+ let settings=fixture.settings,access=settings.access,requestId,available=withLibrary;
  const launches=[],writes=[],inputs=[];
  let page,web,submittedAt,clicks=0;
  const button=name=>page.getByRole('button',{name,exact:true});
@@ -181,10 +183,14 @@ async function exercise(browser,loss,viewport){
   clicks++;
  }
  async function launch(){
-  if(requestId)access=openGeneralOperatorAccess(root,{testOnly:true,model,reopen:true,recoveryOnly:true});
-  web=await startGeneralOperator(process.argv[2],{access,owner,requestId,testOnly:true,travelerAnswer:true,recoveryOnly:!!requestId},
+  if(requestId){
+   settings=openTestAnswerOperator(root,{testOnly:true,travelerAnswer:true,model,reopen:true,recoveryOnly:true,libraryIndex});
+   access=settings.access;
+  }
+  web=await startGeneralOperator(process.argv[2],{...settings,owner,requestId,recoveryOnly:!!requestId},
    {dropStages:loss?['run','save','edit','option','remove_activity','replace_activity']:[]});
   page=await browser.newPage({serviceWorkers:'block',viewport});
+  if(withLibrary)await testPhoto(page);
   page.setDefaultTimeout(9000);
   page.on('pageerror',e=>console.error(e.message.slice(0,150)));
   page.on('request',r=>{
@@ -248,6 +254,7 @@ async function exercise(browser,loss,viewport){
   await click(official?'عرض اليوم 2':'عرض اليوم 1');
   assert.equal(await page.getByTestId('travel-option').count(),0);
   assert.equal(await page.getByRole('button',{name:/^(تعديل|احذف|استبدل) Fixed museum/}).count(),0);
+  if(withLibrary)await checkPhoto(page,available);
   const content=summary+' '+await program.innerText();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(official){
@@ -269,6 +276,7 @@ async function exercise(browser,loss,viewport){
   const throughSubmit=clicks;
   assert.equal(inputs.length,1);
   assert.equal(inputs[0].travelerScenario.preferences,wishes);
+  assert.equal(inputs[0].libraryKnowledge,undefined);
   assert.equal(inputs[0].destination,madrid.city);
   if(activities){assert.equal(inputs[0].durationDays,undefined);assert.equal(inputs[0].endDate,'2027-05-08')}
   assert.equal(inputs[0].travelers.children,1);
@@ -336,6 +344,8 @@ async function exercise(browser,loss,viewport){
   if(activities)expected.push('replace_activity','remove_activity');
   assert.deepEqual(web.dropped(),loss?expected:[]);
   await page.close();await web.close();launches.pop();access.close();access=null;
+  // A failed library on restart must not prevent reading the edited trip.
+  if(withLibrary&&loss){libraryIndex.close();available=false}
   await launch();await click('افتح البرنامج');await check(exerciseOptions);
   await page.getByText(changed).first().waitFor();
   await page.getByText(/10:00\u2069 — \u206611:00/).waitFor();
@@ -381,13 +391,14 @@ async function exercise(browser,loss,viewport){
   const changed=await editSaved();
   await checkReopened(changed);
   checkWrites();
-  console.log({official,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:2+edits,edits,syntheticCalls:1,paidCalls:0,unchanged:true});
+  console.log({official,withLibrary,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:2+edits,edits,syntheticCalls:1,paidCalls:0,unchanged:true});
  }catch(error){
   console.error(await page?.locator('body').innerText().then(t=>t.slice(0,350)).catch(()=>''));throw error;
  }finally{
   await page?.close();
   for(const host of launches)await host.close();
   access?.close();
+  if(available)libraryIndex.close();
   rmSync(root,{recursive:true,force:true});
  }
 }
