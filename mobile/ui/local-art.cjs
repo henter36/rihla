@@ -21,12 +21,20 @@ function cityArt(city,zone){
  const cityRow=cities.find(([,tz,aliases])=>tz===zone&&aliases.some(name=>norm(name)===norm(city)));
  return cityRow?String(cityRow[0]):null;
 }
+function matchesName(place,names){
+ const label=norm(place);
+ const aliases=names.map(norm);
+ if(aliases.includes(label))return true;
+ // Require both names to identify this exact landmark. Never discard a qualifier.
+ const pair=/^([^()]+)\(([^()]+)\)$/u.exec(label);
+ return Boolean(pair&&aliases.includes(pair[1].trim())&&aliases.includes(pair[2].trim()));
+}
 function placeArt({city,zone,place,address}){
  const key=cityArt(city,zone);
  if(!key||!address||!place)return null;
  const name=cities.find(([id])=>id===key)[2][1];
  const country=key==='paris'?'France':'Spain';
- const match=landmarks.find(([,id,names,streets,zip])=>id===key&&names.some(n=>norm(n)===norm(place))&&
+ const match=landmarks.find(([,id,names,streets,zip])=>id===key&&matchesName(place,names)&&
   streets.some(street=>['',name,zip+' '+name,zip+' '+name+' '+country,...(key==='paris'?[]:[zip+' '+name+' España'])].some(suffix=>
    norm(street+' '+suffix)===norm(address))));
  return match?String(match[0]):null;

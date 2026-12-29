@@ -70,3 +70,16 @@ test('alternatives do not inherit flight evidence or overwrite the proposed stay
  assert.equal(saved.read(),null);
  assert.deepEqual(j,before);
 });
+
+test('V32 accepts two exact names for one landmark only with the original location checks',()=>{
+ const visit={city:'مدريد',zone:'Europe/Madrid',place:'متحف برادو (Museo Nacional del Prado)',address:'Paseo del Prado s/n, 28014 Madrid'};
+ assert.equal(placeArt(visit),'prado');
+ assert.equal(placeArt({...visit,place:'Museo del Prado (متحف البرادو)'}),'prado');
+ for(const place of ['متحف برادو (Plaza Mayor)','المقهى (Museo del Prado)','متحف برادو (Museo del Prado) الفرع الثاني',
+  'متحف برادو ((Museo del Prado))','متحف برادو (Museo del Prado) (Plaza Mayor)','متحف برادو ()']){
+  assert.equal(placeArt({...visit,place}),null);
+ }
+ for(const patch of [{address:null},{address:'Paseo del Prado s/n, 28014 Madrid Annex'},{city:'برشلونة'},{zone:'Europe/Paris'}]){
+  assert.equal(placeArt({...visit,...patch}),null);
+ }
+});
