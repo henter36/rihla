@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 003bcd3e8bfa0479b1812785dab8839e5c3e81d6
+          ref: 696960467fff4ccf51d5676e13e088791b3c2d6f
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -97,4 +97,17 @@ jobs:
             await page.getByText(/10:""")
           p.with_name('stored-proof.mjs').write_text(s)
           PY
+          node --input-type=module <<'JS'
+          import {openStoredPhotos} from './mobile/scripts/stored-answer-photos.mjs';
+          import assert from 'node:assert/strict';
+          const row={itemId:'test',imageId:'test',sha256:'test',validUntil:new Date(Date.now()+60000).toISOString(),
+            mimeType:'image/png',bytes:Buffer.from('89504e470d0a1a0a000011','hex')};
+          const view={days:[{id:'day',schedule:[{id:'slot',kind:'activity',place:{name:'test',evidence:[]},evidence:[{basis:'published',url:'https://example.org'}]}],optionalIdeas:[],city:'city'}],lodging:[],stops:[]};
+          const requestId='76539966-5fe8-46b9-87ef-b2f0c81d6e6b';
+          const model={requestId,status:'projected',revision:1,view};
+          const photos=await openStoredPhotos({id:requestId,result:()=>({travelerAnswer:model}),trips:{}},{readVenueBinaryMedia:()=>row});
+          const [{displayImages}]=photos.decorate(model,[]);
+          assert.equal(await photos.read(displayImages[0].url),null);
+          console.log('damaged raster rejected');
+          JS
           node mobile/scripts/stored-proof.mjs "$RUNNER_TEMP/out" --activities --library
