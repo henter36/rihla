@@ -2,28 +2,18 @@
 import {readFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
-import {join} from 'node:path';
-import {openFixturePublicIndex} from '../../server/public-index.mjs';
+import {museumCatalog,source} from './test-answer-library.mjs';
 
 export const venueName='متحف برادو';
 const grants=new WeakMap();
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const original=readFileSync(new URL('../assets/v32/prado.jpg',import.meta.url));
 const reviewer={id:'reviewer',roles:['image_approver']};
-export const source='https://example.org/places/museum';
+export {source};
 const image='https://photos.example.org/public/prado.jpg';
 const credit='Emilio J. Rodríguez Posada';
 export function testLibrary(root,city,country){
- const now=Date.now();
- const expiry=days=>new Date(now+days*86400000).toISOString().slice(0,19)+'Z';
- const approvedUntil=expiry(7);
- const policy={version:1,policies:[{id:'venue',host:'example.org',pathPrefix:'/places',
-  permission:'operator_reviewed_storage_allowed',permissionBasis:'test only',approvedUntil,
-  venueDays:30,sessionDays:2,allowSearchHints:true}]};
- const imagePolicy={version:1,grants:[{id:'photos',host:'photos.example.org',pathPrefix:'/public',
-  licenseLabel:'CC BY-SA 2.0',permissionBasis:'test only',approvedUntil,
-  metadataStorage:true,remoteDisplay:false,binaryStorage:true,reuse:true}]};
- const index=openFixturePublicIndex(join(root,'test-library.sqlite'),policy,{imagePolicy});
+ const {index,now,expiry}=museumCatalog(root,'CC BY-SA 2.0',true);
  try{
   const venue={policyId:'venue',sourceKey:'museum',destination:city,name:venueName,aliases:[],
    city,country,sourceUrl:source,checkedAt:new Date(now).toISOString()};
