@@ -3,11 +3,12 @@
 // submits a traveler request, or passes provider credentials to Expo/Chrome.
 import {spawnSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {existsSync,lstatSync,mkdtempSync,realpathSync,rmSync} from 'node:fs';
+import {existsSync,lstatSync,mkdtempSync,readFileSync,realpathSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {isAbsolute,join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {openGeneralOperatorAccess} from '../server/reference-general-operator-access.mjs';
+import {openPublicIndex} from '../server/public-index.mjs';
 import {liveGeneralOperatorConfiguration} from '../server/reference-general-operator-approval.mjs';
 import {generalOperatorGrant,generalOperatorRates,requireGeneralOperatorTaskGrant} from '../server/reference-general-operator-budget.mjs';
 import {fail,jsonHash,uuid} from '../server/reference-general-rehearsal-record.mjs';
@@ -19,7 +20,9 @@ const usage='node scripts/research-general-operator-web.mjs --test /absolute/pri
  'node scripts/research-general-operator-web.mjs --test-answer /absolute/private-test-store [requestId]\n'+
  'node --env-file-if-exists=.env scripts/research-general-operator-web.mjs --live /absolute/private-store [requestId]\n'+
  'node --env-file-if-exists=.env scripts/research-general-operator-web.mjs --live-answer /absolute/existing-private-store [requestId]\n'+
- 'node scripts/research-general-operator-web.mjs --recover /absolute/private-store requestId\nSee docs/GENERAL_OPERATOR_LIVE_ar.md. No approval or dispatch on startup.';
+ 'node scripts/research-general-operator-web.mjs --recover /absolute/private-store requestId\n'+
+ 'Optional --test-answer library: existing public-index-test.sqlite and public-index-test-policy.json in the private test store; public-index-test-images.json optional. Synthetic example domains only.\n'+
+ 'See docs/GENERAL_OPERATOR_LIVE_ar.md. No approval or dispatch on startup.';
 const invalid=()=>fail('GENERAL_OPERATOR_LAUNCH_INVALID');
 const label=value=>typeof value==='string'&&value.trim().length>0;
 const desktopEnv=['PATH','HOME','TMPDIR','TEMP','TMP','SystemRoot','USERPROFILE','USER','LOGNAME','SHELL','LANG','LC_ALL','LC_CTYPE','DISPLAY','XAUTHORITY','WAYLAND_DISPLAY','XDG_RUNTIME_DIR','DBUS_SESSION_BUS_ADDRESS'];
@@ -83,21 +86,52 @@ export function generalOperatorLaunchOptions(args,source=process.env){
  const recoveryOnly=mode==='--recover';
  return {directory,owner,requestId,executablePath:env.CHROME_BIN,recoveryOnly,options:{liveEnabled:true,reopen,recoveryOnly,model,env,travelerAnswer}};
 }
+function testLibraryFile(directory,name){
+ const path=join(directory,name),info=lstatSync(path);
+ if(!info.isFile()||info.nlink!==1||realpathSync(path)!==path)throw invalid();
+ return path;
+}
+const exampleHost=value=>typeof value==='string'&&/(?:^|\.)example\.(?:org|com|net)$/.test(value);
+// Only the operator's separate, already-created synthetic catalog. Do not
+// use the production index configuration, create a catalog or import rows.
+export function openOwnerTestLibrary(setup){
+ if(setup.testOnly!==true||setup.options?.testOnly!==true||setup.options.travelerAnswer!==true||setup.recoveryOnly)return undefined;
+ try{
+  checkDirectory(setup.directory);
+  const db=testLibraryFile(setup.directory,'public-index-test.sqlite');
+  const policy=JSON.parse(readFileSync(testLibraryFile(setup.directory,'public-index-test-policy.json'),'utf8'));
+  const imageFile=join(setup.directory,'public-index-test-images.json');
+  const imagePolicy=existsSync(imageFile)?JSON.parse(readFileSync(testLibraryFile(setup.directory,'public-index-test-images.json'),'utf8')):undefined;
+  if(!Array.isArray(policy.policies)||!policy.policies.every(p=>exampleHost(p.host))||
+   imagePolicy!==undefined&&(!Array.isArray(imagePolicy.grants)||!imagePolicy.grants.every(g=>exampleHost(g.host))))return undefined;
+  return openPublicIndex(db,policy,{imagePolicy});
+ }catch{return undefined}
+}
 // Injectable only by trusted Node tests. Every CLI mode uses the real Astra
 // launcher; --test has only the isolated trusted synthetic transport.
-export async function launchOwnerGeneralWeb(access,{owner,requestId,executablePath,recoveryOnly=false,testOnly=false},{exportSite=exportGeneralOperatorWeb,launch,report=console.log}){
+export async function launchOwnerGeneralWeb(access,{owner,requestId,executablePath,recoveryOnly=false,testOnly=false,libraryIndex},
+ {exportSite=exportGeneralOperatorWeb,launch,report=console.log,prepareDesktop=()=>{}}){
  let directory;
  try{
+  prepareDesktop();
   directory=mkdtempSync(join(tmpdir(),'rihla-owner-web-'));
   await exportSite(directory);
   const api=access.forOwner(owner);
   const state=requestId===undefined?api.createSession():api.recover(requestId);
   if(state.mode!=='operator'||!uuid(state.requestId))throw invalid();
   report('RIHLA requestId (private recovery): '+state.requestId);
-  await launch(directory,{access,owner,requestId:state.requestId,executablePath,recoveryOnly,testOnly});
+  await launch(directory,{access,owner,requestId:state.requestId,executablePath,recoveryOnly,testOnly,...(libraryIndex?{libraryIndex}:{})});
  }finally{
   try{await access.close()}finally{if(directory)rmSync(directory,{recursive:true,force:true})}
  }
+}
+export async function launchConfiguredOwnerGeneralWeb(setup,dependencies){
+ const libraryIndex=openOwnerTestLibrary(setup);
+ try{
+  const options=libraryIndex?{...setup.options,libraryIndex}:setup.options;
+  const access=openGeneralOperatorAccess(setup.directory,options);
+  await launchOwnerGeneralWeb(access,{...setup,libraryIndex},dependencies);
+ }finally{libraryIndex?.close()}
 }
 function prerequisites(executablePath){
  if(!existsSync(browserModule))throw fail('GENERAL_OPERATOR_WEB_INTEGRATION_REQUIRED');
@@ -119,9 +153,7 @@ async function main(args){
   if(typeof testOperatorResponse!=='function')throw fail('GENERAL_OPERATOR_WEB_INTEGRATION_REQUIRED');
   setup.options.testTransport=async body=>testOperatorResponse(body);
  }
- const access=openGeneralOperatorAccess(setup.directory,setup.options);
- restrictDesktopEnvironment(process.env);
- await launchOwnerGeneralWeb(access,setup,{launch:launchGeneralOperator});
+ await launchConfiguredOwnerGeneralWeb(setup,{launch:launchGeneralOperator,prepareDesktop:()=>restrictDesktopEnvironment(process.env)});
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{await main(process.argv.slice(2))}catch(error){
