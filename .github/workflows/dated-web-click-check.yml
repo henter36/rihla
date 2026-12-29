@@ -1,0 +1,44 @@
+name: Chrome Madrid offline build
+on:
+  push:
+    branches: ['ui/603-madrid-offline-check']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ab339d8a15b7e3c962b75c74726ca2a63bf6ef2d
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Verify checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = ab339d8a15b7e3c962b75c74726ca2a63bf6ef2d
+          git rev-parse HEAD
+          npm --prefix core ci --no-audit --no-fund
+          npm --prefix mobile ci --no-audit --no-fund
+          npm run build
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4
+          EXPO_PUBLIC_RIHLA_APP_MODE=dev ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/web"
+          cd ..
+          tar -czf "$RUNNER_TEMP/replay.tgz" scripts/device-fixture.mjs tests/madrid_report_web_603.py server core/dist core/package.json contracts -C "$RUNNER_TEMP" web
+          sha256sum "$RUNNER_TEMP/replay.tgz"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: madrid-offline
+          path: ${{ runner.temp }}/replay.tgz
+          retention-days: 1
