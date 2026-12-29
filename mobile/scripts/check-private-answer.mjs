@@ -1,5 +1,5 @@
 // Stop the original host first. Local only, never upload the screenshots.
-// RIHLA_GENERAL_OWNER_ID and CHROME_BIN must be set. Arguments: store requestId archiveSha256.
+// RIHLA_GENERAL_OWNER_ID and CHROME_BIN must be set. Arguments: store requestId archiveSha256 or --all store.
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {homedir,tmpdir} from 'node:os';
@@ -10,6 +10,7 @@ import {enterTravelerWeb,startGeneralOperator} from './general-browser.mjs';
 import {exportGeneralOperatorWeb,restrictDesktopEnvironment} from '../../scripts/research-general-operator-web.mjs';
 import {canSave,noNewConflicts} from '../ui/traveler-answer.cjs';
 
+import {runArchiveChecks,viewports} from './private-archive-batch.mjs';
 import {checkDay,checkSummary,journeyStatus} from './private-answer-cards.mjs';
 
 const open='افتح البرنامج';
@@ -189,7 +190,7 @@ export async function checkArchive(options){
 // Each case starts from its own verified copy, even after a successful edit.
 export async function checkArchiveMatrix(options,evidenceRoot){
  const results=[];
- for(const viewport of [{width:320,height:740},{width:360,height:800},{width:390,height:844}]){
+ for(const viewport of viewports){
   for(const lost of [false,true]){
    const evidence=mkdtempSync(join(evidenceRoot,viewport.width+(lost?'-loss-':'-normal-')));
    const result=await checkArchive({...options,viewport,lost,evidence});
@@ -201,12 +202,26 @@ export async function checkArchiveMatrix(options,evidenceRoot){
  }
  return results;
 }
+export async function checkAllArchives(options,evidenceRoot){
+ const {readGeneralOperatorStore}=await import('../../scripts/research-general-operator-readback.mjs');
+ const {store,owner,testOnly=false}=options;
+ const read=()=>readGeneralOperatorStore(store,owner,{testOnly}).claims;
+ const summary=await runArchiveChecks(read,(ordinal,requestId,digest)=>{
+  const directory=mkdtempSync(join(evidenceRoot,'trip-'+ordinal+'-'));
+  return checkArchiveMatrix({...options,requestId,digest},directory);
+ });
+ writeFileSync(join(evidenceRoot,'summary.json'),JSON.stringify(summary,null,2),{flag:'wx',mode:0o600});
+ return summary;
+}
 async function main(){
  process.umask(0o077);
  const {RIHLA_GENERAL_OWNER_ID:owner,CHROME_BIN:executablePath}=process.env;
- const [store,requestId,digest]=process.argv.slice(2);
+ const args=process.argv.slice(2);
+ const all=args[0]==='--all';
+ const [store,requestId,digest]=all?args.slice(1):args;
  restrictDesktopEnvironment(process.env);
- assert.ok(owner&&executablePath&&digest&&process.argv.length===5);
+ assert.ok(owner&&executablePath&&store);
+ assert.equal(args.length,all?2:3);
  const root=mkdtempSync(join(tmpdir(),'rihla-private-'));
  let browser;
  try{
@@ -214,6 +229,12 @@ async function main(){
   exportGeneralOperatorWeb(site);
   browser=await chromium.launch({executablePath,headless:true});
   const evidenceRoot=mkdtempSync(join(homedir(),'RIHLA-Chrome-'));
+  if(all){
+   const summary=await checkAllArchives({browser,site,store,owner},evidenceRoot);
+   console.log(JSON.stringify(summary));
+   if(summary.status!=='passed')process.exitCode=1;
+   return;
+  }
   const results=await checkArchiveMatrix({browser,site,store,owner,requestId,digest},evidenceRoot);
   for(const result of results){
    console.log(JSON.stringify(result));
