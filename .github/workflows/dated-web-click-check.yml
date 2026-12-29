@@ -1,0 +1,59 @@
+name: Chrome stored photos
+on:
+  push:
+    branches: ['ui/603-integrated-names-chrome']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 224f8d7e41dfc595db91b0d8a16e7175162e1860
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Verify checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = 224f8d7e41dfc595db91b0d8a16e7175162e1860
+          git -c user.name=Check -c user.email=check@example.org merge --no-ff --no-edit 661adc7a572a2d582d4fd66a2e71bee90f1842dc
+          git rev-parse HEAD^{tree}
+          npm --prefix core ci --no-audit --no-fund
+          npm --prefix mobile ci --no-audit --no-fund
+          npm test
+          node scripts/check-contract.mjs
+      - name: Verify stored images in Chrome
+        run: |
+          set -eu
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.56.1 sharp@0.34.5
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
+          cd ..
+          export CHROME_BIN="$(which google-chrome)"
+          google-chrome --version
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('mobile/scripts/test-stored-prado.mjs')
+          s=p.read_text().replace("name:venueName,aliases:[]","name:venueName,aliases:['Museo Nacional del Prado']")
+          p.with_name('proof-catalog.mjs').write_text(s)
+          p=p.with_name('check-traveler-answer.mjs')
+          s=p.read_text().replace('./test-stored-prado.mjs','./proof-catalog.mjs')
+          s=s.replace('const museumName=bilingual?',"""const mismatch=process.argv.includes('--mismatch');
+          const museumName=mismatch?'متحف برادو (Plaza Mayor)':stored?'متحف برادو (Museo Nacional del Prado)':bilingual?""")
+          s=s.replace('await checkPhoto(page,available,loss)','await checkPhoto(page,available&&!mismatch,loss)').replace('if(stored&&available','if(!mismatch&&stored&&available').replace('const prior=stored','const prior=!mismatch&&stored').replace('console.log({official','console.log({mismatch,official')
+          p.with_name('proof-bilingual.mjs').write_text(s)
+          PY
+          for flags in '' '--mismatch' '--damaged-first' '--broken-photo' '--shared-photo'; do
+            node mobile/scripts/proof-bilingual.mjs "$RUNNER_TEMP/out" --activities --stored-prado $flags
+          done
