@@ -22,7 +22,16 @@ const input={origin:'PRIVATE ORIGIN',destination:'PRIVATE DESTINATION',startDate
  travelers:{adults:2,children:0},planning:{zone:'Europe/Madrid'},travelerScenario:{returnCity:'PRIVATE ORIGIN'},
  fixedAppointments:[{date:'2027-06-01',title:'PRIVATE FIXED',place:'PRIVATE MUSEUM',start:600,duration:60}]};
 const contents=dir=>Object.fromEntries(readdirSync(dir).filter(n=>!n.endsWith('-shm')).sort((a,b)=>a.localeCompare(b)).map(name=>[name,readFileSync(join(dir,name))]));
-async function setup(t,{saved=false,form=input,other=false,badFirst=false,foreign=false}={}){
+function initialEdit(trip,replacement){
+ if(replacement){
+  const choice=trip.activityChoices.find(item=>item.optionIds.length);
+  assert.ok(choice);
+  return {tripId:trip.id,baseRevision:trip.revision,kind:'replace_activity',activityId:choice.activityId,optionId:choice.optionIds[0]};
+ }
+ const choice=trip.choices[0];
+ return {tripId:trip.id,baseRevision:trip.revision,activityId:choice.id,proposedStart:choice.proposedStart};
+}
+async function setup(t,{saved=false,form=input,other=false,badFirst=false,foreign=false,alterAnswer=null,savedReplacement=false}={}){
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'native-replay-test-')));
  t.after(()=>rmSync(directory,{recursive:true,force:true}));
  const now=Date.now(),grant={grantId:randomUUID(),scope:'operator_test',storageDirectory:directory,ownerId:owner,decisionRef:'synthetic-only',
@@ -38,6 +47,12 @@ async function setup(t,{saved=false,form=input,other=false,badFirst=false,foreig
     callbacks.onRawResponse(Buffer.from(JSON.stringify(raw)),{httpStatus:200,providerRequestId:null});
     return raw;
    }
+   if(alterAnswer){
+    const raw=syntheticTravelerAnswer(body),part=raw.output[0].content[0],answer=JSON.parse(part.text);
+    alterAnswer(answer);part.text=JSON.stringify(answer);
+    callbacks.onRawResponse(Buffer.from(JSON.stringify(raw,null,2)),{httpStatus:200,providerRequestId:null});
+    return raw;
+   }
    return syntheticTravelerAnswerTransport(body,callbacks);
   }});
  let requestId,trip=null,otherTrip=null;
@@ -48,10 +63,9 @@ async function setup(t,{saved=false,form=input,other=false,badFirst=false,foreig
   api.finalize(value,preview.binding);
   const state=await api.run(requestId,preview.binding);
   assert.equal(state.status,'completed');
-  if(saved){
+  if(saved||savedReplacement){
    const written=api.trips.save(requestId,state.binding,'draft');
-   const first=api.trips.get(written.trip.id),choice=first.choices[0];
-   const command={tripId:first.id,baseRevision:first.revision,activityId:choice.id,proposedStart:choice.proposedStart};
+   const first=api.trips.get(written.trip.id),command=initialEdit(first,savedReplacement);
    const edit=api.trips.previewEdit(command);
    api.trips.approveEdit(command,edit.previewFingerprint);
    trip=api.trips.get(first.id);
@@ -93,10 +107,11 @@ test('native archive replay saves a draft and exercises alternatives, fixed visi
  const proof=await replay(f);
  assert.equal(proof.status,'passed');assert.equal(proof.source,'synthetic_archive');
  assert.equal(proof.savedPreviously,false);assert.equal(proof.initialRevision,2);
- assert.equal(proof.finalRevision,5);assert.equal(proof.days,3);
+ assert.equal(proof.finalRevision,6);assert.equal(proof.days,3);
  assert.equal(proof.travel.status,'saved');assert.equal(proof.lodging.status,'saved');assert.equal(proof.visitTime.status,'saved');
- assert.deepEqual(proof.appointments,{owned:1,represented:1,rejected:1,unresolved:0});
- assert.equal(proof.exactReplays,3);assert.equal(proof.reopened,true);
+ assert.deepEqual(proof.appointments,{owned:1,represented:1,rejected:1,structuralRejected:1,unresolved:0});
+ assert.equal(proof.activityEdit.status,'saved');assert.equal(proof.activityEdit.kind,'remove_activity');
+ assert.equal(proof.exactReplays,4);assert.equal(proof.reopened,true);
  assert.equal(proof.archiveUnchanged,true);assert.equal(proof.sourceUnchanged,true);assert.equal(proof.claimLedgerUnchanged,true);
  assert.equal(proof.networkRequests,0);assert.equal(fetch.mock.callCount(),0);assert.equal(f.calls(),1);
  assert.deepEqual(contents(f.directory),before);
@@ -119,8 +134,47 @@ test('destination only, no flight/lodging alternatives and no dated visit are re
  const f=await setup(t,{form:{destination:'PRIVATE DESTINATION'}}),proof=await replay(f);
  assert.equal(proof.days,0);assert.equal(proof.travel.status,'no_candidate');
  assert.equal(proof.lodging.status,'no_candidate');assert.equal(proof.visitTime.status,'no_candidate');
+ assert.equal(proof.activityEdit.status,'no_candidate');assert.equal(proof.activityEdit.kind,null);
  assert.equal(proof.exactReplays,0);assert.equal(proof.initialRevision,proof.finalRevision);
  assert.equal(proof.sourceUnchanged,true);assert.equal(f.calls(),1);
+});
+
+test('archive with unknown visit times exercises a stored structural alternative without inventing time or moving the fixed appointment',async t=>{
+ const f=await setup(t,{alterAnswer:answer=>{
+  for(const day of answer.days){
+   for(const entry of day.schedule){
+    if(entry.title!=='PRIVATE FIXED'){entry.start=null;entry.end=null;entry.durationMinutes=null}
+   }
+  }
+  const day=answer.days[0],flexible=day.schedule.find(entry=>entry.title!=='PRIVATE FIXED');
+  day.optionalIdeas.push({...structuredClone(flexible),title:'PRIVATE OVERLAPPING IDEA',start:'10:30',end:'11:30',durationMinutes:60},
+   {...structuredClone(flexible),title:'PRIVATE UNKNOWN IDEA'});
+ }}),before=contents(f.directory);
+ const fetch=t.mock.method(globalThis,'fetch',()=>{throw new Error('network forbidden')});
+ const proof=await replay(f);
+ assert.equal(proof.visitTime.status,'no_candidate');
+ assert.equal(proof.activityEdit.status,'saved');assert.equal(proof.activityEdit.kind,'replace_activity');
+ assert.ok(proof.activityEdit.blocked>=1);
+ assert.deepEqual(proof.appointments,{owned:1,represented:1,rejected:1,structuralRejected:2,unresolved:0});
+ assert.equal(proof.exactReplays,3);assert.equal(proof.reopened,true);
+ assert.doesNotMatch(JSON.stringify(proof),/PRIVATE|[a-f0-9]{64}/);
+ assert.deepEqual(contents(f.directory),before);
+ assert.equal(fetch.mock.callCount(),0);assert.equal(f.calls(),1);
+});
+
+test('archive already saved with a replacement keeps the source revision and restores the unused original idea in the copy',async t=>{
+ const f=await setup(t,{form:{...input,endDate:input.startDate},savedReplacement:true,alterAnswer:answer=>{
+  const day=answer.days[0],flexible=day.schedule.find(entry=>entry.title!=='PRIVATE FIXED');
+  flexible.start=null;flexible.end=null;flexible.durationMinutes=null;
+  day.optionalIdeas.push({...structuredClone(flexible),title:'PRIVATE FIRST IDEA'},
+   {...structuredClone(flexible),title:'PRIVATE SECOND IDEA'});
+ }}),before=contents(f.directory);
+ assert.equal(f.trip.revision,3);assert.equal(f.trip.view.days[0].optionalIdeas.length,1);
+ const proof=await replay(f);
+ assert.equal(proof.initialRevision,3);assert.equal(proof.activityEdit.kind,'replace_activity');
+ assert.equal(proof.activityEdit.status,'saved');assert.equal(proof.visitTime.status,'no_candidate');
+ assert.equal(proof.finalRevision,3+proof.exactReplays);assert.equal(proof.reopened,true);
+ assert.deepEqual(contents(f.directory),before);assert.equal(f.calls(),1);
 });
 
 test('batch replays only the selected owner receipts, with independent copies and no private content in the report',async t=>{
@@ -188,7 +242,7 @@ test('owner CLI path consumes a live-shaped archive without a grant or provider,
  const before=contents(directory),fetch=t.mock.method(globalThis,'fetch',()=>{throw new Error('network forbidden')});
  const proof=await replayNativeTravelerArchive(directory,owner,requestId,row.original.sha256);
  assert.equal(proof.source,'provider_archive'); // denotes storage scope, not an actual provider call in this fixture
- assert.equal(proof.exactReplays,3);assert.equal(proof.sourceUnchanged,true);
+ assert.equal(proof.exactReplays,4);assert.equal(proof.sourceUnchanged,true);
  assert.deepEqual(contents(directory),before);assert.equal(fetch.mock.callCount(),0);
  assert.equal(existsSync(join(directory,'general-operator-usage.sqlite')),false);
  assert.equal(existsSync(join(directory,'general-operator-operations.sqlite')),false);

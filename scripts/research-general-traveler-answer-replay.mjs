@@ -75,16 +75,25 @@ function appointmentEntries(trip,appointments){
 }
 function protection(trips,trip,appointments){
  const matches=appointmentEntries(trip,appointments),unique=matches.filter(m=>m.length===1);
- let rejected=0;
+ let rejected=0,structuralRejected=0;
  for(const [i,items] of matches.entries()){
   if(items.length!==1)continue;
   const at=appointments[i].start;
   assert.throws(()=>trips.previewEdit({tripId:trip.id,baseRevision:trip.revision,
    activityId:items[0].entry.id,proposedStart:at<1425?at+15:at-15}),{code:'REFERENCE_EDIT_PROTECTED'});
   rejected++;
+  const {day,entry}=items[0];
+  const structural={tripId:trip.id,baseRevision:trip.revision,activityId:entry.id};
+  assert.throws(()=>trips.previewEdit({...structural,kind:'remove_activity'}),{code:'REFERENCE_EDIT_PROTECTED'});
+  structuralRejected++;
+  const idea=day.optionalIdeas.find(option=>option.kind==='activity');
+  if(idea){
+   assert.throws(()=>trips.previewEdit({...structural,kind:'replace_activity',optionId:idea.id}),{code:'REFERENCE_EDIT_PROTECTED'});
+   structuralRejected++;
+  }
  }
  assert.equal(rejected,unique.length);
- return {owned:appointments.length,represented:unique.length,rejected,unresolved:appointments.length-unique.length};
+ return {owned:appointments.length,represented:unique.length,rejected,structuralRejected,unresolved:appointments.length-unique.length};
 }
 const travel=trip=>[trip.view.outbound,...trip.view.intercity,trip.view.return].filter(Boolean);
 function optionCommands(trip,kind){
@@ -97,6 +106,14 @@ function optionCommands(trip,kind){
 }
 function visitCommands(trip){
  return trip.choices.map(choice=>({tripId:trip.id,baseRevision:trip.revision,activityId:choice.id,proposedStart:choice.proposedStart}));
+}
+// A valid draft may offer a structural edit but no movable time. Prefer
+// a stored model alternative, falling back to removal of a flexible entry.
+function activityCommands(trip){
+ const base={tripId:trip.id,baseRevision:trip.revision};
+ const replacements=trip.activityChoices.flatMap(choice=>choice.optionIds.map(optionId=>({...base,kind:'replace_activity',activityId:choice.activityId,optionId})));
+ const removals=trip.activityChoices.filter(choice=>choice.canRemove).map(choice=>({...base,kind:'remove_activity',activityId:choice.activityId}));
+ return [...replacements,...removals];
 }
 function stamp(minute){return String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0')}
 function choiceCatalog(trip){
@@ -121,6 +138,31 @@ function verifyOption(before,after,command){
  target.selectedOptionId=command.optionId;
  assert.deepEqual(choiceCatalog(after),expected);
  assert.deepEqual(schedule(after),schedule(before));
+}
+function verifyActivity(before,after,command,originalView){
+ const expected=structuredClone(before.view),actual=structuredClone(after.view);
+ const day=expected.days.find(d=>d.schedule.some(e=>e.id===command.activityId));
+ assert.ok(day);
+ const index=day.schedule.findIndex(e=>e.id===command.activityId);
+ const neighbours=new Set([day.schedule[index-1],day.schedule[index+1]].filter(e=>e?.kind==='transport').map(e=>e.id));
+ if(command.kind==='replace_activity'){
+  const idea=day.optionalIdeas.find(option=>option.id===command.optionId);
+  assert.ok(idea);
+  day.schedule[index]={...idea,id:command.activityId,replacementOptionId:idea.id};
+ }else day.schedule.splice(index,1);
+ // A previously used idea can return to its original position; keep the
+ // archival order rather than reconstructing a list from the edited view.
+ const used=new Set(day.schedule.map(entry=>entry.replacementOptionId));
+ day.optionalIdeas=originalView.days.find(d=>d.id===day.id).optionalIdeas.filter(idea=>!used.has(idea.id));
+ // Only adjacent transport links and the computed cost may be affected.
+ // Preserve every transport's supplied fields and every other day's view.
+ for(const d of [day,actual.days.find(d=>d.id===day.id)]){
+  for(const entry of d.schedule)if(neighbours.has(entry.id))delete entry.links;
+ }
+ delete actual.costSummary;delete expected.costSummary;
+ assert.deepEqual(actual,expected);
+ const conflicts=new Set(before.review.conflicts.map(jsonHash));
+ assert.ok(after.review.conflicts.every(item=>conflicts.has(jsonHash(item))));
 }
 function exercise(trips,trip,commands,verify){
  let blocked=0;
@@ -199,11 +241,13 @@ function runCopy({access,owner,reopen},initial,row){
   const travelEdit=exercise(api.trips,first,optionCommands(first,'select_travel'),verifyOption);
   const lodgingEdit=exercise(api.trips,travelEdit.after,optionCommands(travelEdit.after,'select_lodging'),verifyOption);
   const timeEdit=exercise(api.trips,lodgingEdit.after,visitCommands(lodgingEdit.after),verifyVisit);
-  const final=timeEdit.after;
+  const activityEdit=exercise(api.trips,timeEdit.after,activityCommands(timeEdit.after),
+  (before,after,command)=>verifyActivity(before,after,command,raw.travelerAnswer.view));
+ const final=activityEdit.after;
   assert.deepEqual(appointmentEntries(final,initial.appointments??[]).map(m=>m.map(x=>x.entry)),
    appointmentEntries(first,initial.appointments??[]).map(m=>m.map(x=>x.entry)));
   reopen();
-  const reopened=access.forOwner(owner),edits=[travelEdit,lodgingEdit,timeEdit];
+  const reopened=access.forOwner(owner),edits=[travelEdit,lodgingEdit,timeEdit,activityEdit];
   assert.deepEqual(reopened.trips.get(first.id),final);
   for(const {replay} of edits)if(replay)assert.deepEqual(
    reopened.trips.approveEdit(replay.command,replay.fingerprint),replay.saved);
@@ -213,7 +257,8 @@ function runCopy({access,owner,reopen},initial,row){
   assert.equal(reopened.trips.save(row.requestId,state.binding,'draft').trip.id,first.id);
   return {savedPreviously:initial.saved!==null,initialRevision:first.revision,finalRevision:final.revision,
    days:final.view.days.length,entries:entries(final).length,
-   travel:travelEdit.proof,lodging:lodgingEdit.proof,visitTime:timeEdit.proof,appointments:fixed,
+   travel:travelEdit.proof,lodging:lodgingEdit.proof,visitTime:timeEdit.proof,
+   activityEdit:{...activityEdit.proof,kind:activityEdit.replay?.command.kind??null},appointments:fixed,
    conflicts:codes(final.review.conflicts),unresolved:codes(final.review.unresolved),
    exactReplays:edits.filter(e=>e.replay).length,reopened:true};
 }
