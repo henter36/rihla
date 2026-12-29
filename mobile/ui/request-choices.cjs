@@ -62,13 +62,29 @@ function manual(form,key,value){
  if(key==='origin')reset.originCountry='';
  return {...form,...reset,...value,manual:{...form.manual,[key]:true}};
 }
+function bookingChoices(form){
+ // Older drafts can have notes without a separate selection.
+ if(Array.isArray(form.booked))return form.booked;
+ return [form.flightNote?.trim()&&'طيران',form.hotelNote?.trim()&&'فندق',form.fixed?.length&&'موعد ثابت'].filter(Boolean);
+}
+function bookingSummary(form){
+ const choices=bookingChoices(form);
+ const labels=[];
+ if(form.fixed?.length)labels.push('موعد ثابت · '+form.fixed.length);
+ if(choices.includes('طيران')&&form.flightNote?.trim())labels.push('طيران');
+ if(choices.includes('فندق')&&form.hotelNote?.trim())labels.push('فندق');
+ return labels.join('، ');
+}
 function forSubmission(form,zone){
  const next={...form,appointmentZone:form.appointmentZone||zone||undefined};
  const ages=(form.ages??[]).slice(0,form.children);
  const extras=[];
+ const choices=bookingChoices(form);
+ if(!choices.includes('طيران'))delete next.flightNote;
+ if(!choices.includes('فندق'))delete next.hotelNote;
  if(form.month)extras.push('شهر السفر المطلوب '+form.month);
- if(form.flightNote?.trim())extras.push('طيران محجوز · '+form.flightNote.trim());
- if(form.hotelNote?.trim())extras.push('فندق محجوز · '+form.hotelNote.trim());
+ if(next.flightNote?.trim())extras.push('طيران محجوز · '+next.flightNote.trim());
+ if(next.hotelNote?.trim())extras.push('فندق محجوز · '+next.hotelNote.trim());
  if(form.suggestCity&&!form.destination)extras.push('اقترح وجهة مناسبة');
  if(form.partySelected&&form.party==='أصدقاء')extras.push('رحلة أصدقاء');
  if(form.children&&ages.length===form.children&&ages.every(age=>Number.isInteger(age)))next.childAges=ages;
@@ -79,4 +95,4 @@ function forSubmission(form,zone){
  next.preferences=[form.preferences,...extras].filter(Boolean).join('\n');
  return next;
 }
-module.exports={confirmDestination,confirmRoute,infer,manual,search,interests,forSubmission};
+module.exports={bookingChoices,bookingSummary,confirmDestination,confirmRoute,infer,manual,search,interests,forSubmission};
