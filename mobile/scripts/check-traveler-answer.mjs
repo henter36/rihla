@@ -24,7 +24,9 @@ if(stored&&!activities)throw new Error('--stored-prado requires --activities');
 const withLibrary=stored||activities&&process.argv.includes('--library');
 const photos=stored?await import('./test-stored-prado.mjs'):await import('./test-answer-library.mjs');
 const {source,testLibrary,testPhoto,checkPhoto}=photos;
-const museumName=stored?photos.venueName:'Fixed museum';
+const bilingual=process.argv.includes('--bilingual-landmark');
+if(bilingual&&(!activities||withLibrary))throw new Error('Use --activities alone with --bilingual-landmark');
+const museumName=bilingual?'متحف برادو (Museo Nacional del Prado)':(photos.venueName??'Fixed museum');
 const wishes=activities?'أسبوع في مدريد من 4 إلى 8 مايو':'رحلة عائلية هادئة مع متاحف';
 const evidence=[{claim:'Private evidence claim',basis:'published',url:withLibrary?source:'https://example.test/price',excerpt:'Private evidence excerpt',observedAt:'2026-12-25'}];
 const origin={city:'الرياض',country:'السعودية',zone:'Asia/Riyadh'};
@@ -44,6 +46,7 @@ function segment(from,to,carrier,alternative,departure,arrival){
 }
 function sample(){
  const hotel=location('Hotel A'),museum=location(museumName),park=location('Park');
+ if(bilingual)museum.address='Paseo del Prado s/n, 28014 Madrid';
  const nightly={currency:'EUR',amount:100,basis:'estimate',unit:'للغرفة في الليلة',observedAt:'2026-12-25',evidence};
  const options=['Hotel A','Hotel B'].map((name,index)=>({name,recommended:index===0,pricePerNight:{...nightly,amount:index===0?100:125},
   area:'وسط المدينة',address:null,room:'غرفة عائلية',note:null,bookingUrl:null,evidence}));
@@ -219,6 +222,15 @@ async function checkClock(page){
  }));
  assert.ok(ordered,'clock direction or wrapping');
 }
+async function checkLandmark(program){
+ const photosInDay=program.getByTestId('v32-photo-prado');
+ await photosInDay.first().waitFor();
+ assert.equal(await photosInDay.count(),2);
+ for(const card of await photosInDay.all()){
+  assert.ok((await card.innerText()).includes('Emilio J. Rodríguez Posada'));
+  await card.locator('img').evaluate(node=>node.decode());
+ }
+}
 async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,afterOpen}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-answer-'));
  const libraryIndex=sharedIndex??(withLibrary?testLibrary(root,madrid.city,madrid.country):undefined);
@@ -309,6 +321,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   assert.equal(await page.getByTestId('travel-option').count(),0);
   assert.equal(await page.getByRole('button',{name:/^(تعديل|احذف|استبدل) Fixed museum/}).count(),0);
   if(withLibrary)await checkPhoto(page,available,loss);
+  if(bilingual)await checkLandmark(program);
   const content=summary+' '+await program.innerText();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(official){
@@ -458,7 +471,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   if(prior)await photos.checkRetired(page,prior);
   await checkReopened(changed);
   checkWrites();
-  console.log({official,withLibrary,stored,broken,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:2+edits,edits,syntheticCalls:1,paidCalls:0,unchanged:true});
+  console.log({official,withLibrary,stored,broken,bilingual,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:2+edits,edits,syntheticCalls:1,paidCalls:0,unchanged:true});
  }catch(error){
   console.error(await page?.locator('body').innerText().then(t=>t.slice(0,350)).catch(()=>''));throw error;
  }finally{
