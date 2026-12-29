@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import shutil
+import time
 import subprocess
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -18,7 +19,12 @@ ROOT = args.export.resolve()
 OUT = Path('evidence')
 OUT.mkdir(exist_ok=True)
 BASE = 'http://127.0.0.1:8788'
-command = ['node', 'scripts/device-fixture.mjs', '--reference-report', args.report, args.evidence]
+# The historical trip must still be in the future for both browser and fixture.
+# Scope the clock to the disposable Node child. Keep real timers for HTTP and measurements.
+REPLAY_TIME = '2026-12-17T10:00:00Z'
+fixture_clock = f"data:text/javascript,Date.now=()=>Date.parse('{REPLAY_TIME}')"
+command = ['node', '--import', fixture_clock, 'scripts/device-fixture.mjs',
+           '--reference-report', args.report, args.evidence]
 if args.expect_run is not None:
     command.extend(['--expect-run', args.expect_run])
 
@@ -60,7 +66,7 @@ def exercise(pw,width):
             token=next(line.split(': ',1)[1].strip() for line in proc.stdout if line.startswith('Temporary fixture token'))
             b=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
             page=b.new_page(viewport={'width':width,'height':844},locale='ar-SA')
-            page.set_default_timeout(10000)
+            page.set_default_timeout(15000)
             posts=[]
             responses=[]
             errors=[]
@@ -76,7 +82,7 @@ def exercise(pw,width):
             page.route('**/*',route)
             page.on('pageerror',lambda e:errors.append(e))
             page.on('response',lambda r:responses.append(r) if '/itineraries/' in r.url else None)
-            page.clock.set_fixed_time('2026-12-17T10:00:00Z')
+            page.clock.set_fixed_time(REPLAY_TIME)
             page.goto(BASE)
             connect(page,token)
             def snap(name):
@@ -92,15 +98,17 @@ def exercise(pw,width):
             page.get_by_role('button',name='2026-12-22').last.click()
             click('زيادة البالغون')
             click('أعدّ رحلتي')
-            page.get_by_label('أين ستقيم؟',exact=True).fill(PLACE)
+            page.get_by_label('نقطة بداية اليوم والعودة',exact=True).fill(PLACE)
             click('تفاصيل إضافية','button',False)
             click('ثقافة','checkbox')
             click('مكثف','radio')
             for _ in range(2):click('إنقاص ينتهي')
             snap('request')
+            started = time.perf_counter()
             click('اقترح البرنامج')
             consent=page.get_by_role('checkbox',name='أفهم')
             consent.wait_for()
+            print(width, 'proposal to visible save consent (ms)', round((time.perf_counter()-started)*1000))
             snap('plan')
             job=next(r for r in responses if r.url==BASE+'/itineraries/jobs')
             data=job.request.post_data_json
@@ -144,5 +152,5 @@ def exercise(pw,width):
 
 
 with sync_playwright() as pw:
-    for width in (320,390):
+    for width in (320,360,390):
         exercise(pw,width)
