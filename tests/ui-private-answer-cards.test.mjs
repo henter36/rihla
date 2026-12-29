@@ -59,3 +59,23 @@ test('a hotel address cannot be supplied by a different card',async()=>{
  const hotel={...view,lodging:[{options:[{name:'Inn',address:'Old Street',room:'Suite'}]}]};
  await assert.rejects(checkSummary(program({'lodging-option':[card('Inn Suite')]}),hotel));
 });
+
+test('transfer addresses and meeting point must appear in the right card',async()=>{
+ const from={name:'Hotel',address:'North door',city:'Madrid',country:'Spain'};
+ const to={name:'Gallery',address:'Gate B',city:'Toledo',country:'Spain'};
+ const place={name:'Meeting desk',address:'Hall 1'};
+ const day={schedule:[{kind:'transport',title:'Transfer',mode:'bus',from,to,place}]};
+ const render=text=>program({'schedule-entry':[card(text)]});
+ const text='Transfer حافلة Meeting desk Hall 1 Hotel North door Madrid Spain Gallery Gate B Toledo Spain';
+ await checkDay(render(text),day);
+ for(const field of ['Meeting desk','Hall 1','North door','Gate B','Madrid','Toledo','Spain']){
+  await assert.rejects(checkDay(render(text.replaceAll(field,'')),day),/Missing card/);
+ }
+});
+test('a flight cannot borrow its terminal or city from another option',async()=>{
+ const option=address=>({mode:'flight',connections:[],departurePlace:{name:'Airport',address,city:'Madrid'},arrivalPlace:{name:'Paris'}});
+ const trip={...view,lodging:[],outbound:{recommended:option('Terminal 1'),alternatives:[option('Terminal 2')]}};
+ const render=(a,b)=>program({'travel-option':[a,b].map(value=>card('طيران Airport Madrid Paris '+value))},'العودة · غير محدد المبيت غير محدد سعر مجهول');
+ await checkSummary(render('Terminal 1','Terminal 2'),trip);
+ await assert.rejects(checkSummary(render('Terminal 2','Terminal 1'),trip),/Missing card/);
+});

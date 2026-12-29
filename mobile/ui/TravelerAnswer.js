@@ -45,7 +45,16 @@ function FlightTime({label,value}){
  </View>;
 }
 function Place({label,item,title}){
- return item?<Line>{join(label,item.name!==title&&item.name,item.address!==item.name&&item.address!==title&&item.address)}</Line>:null;
+ if(!item)return null;
+ const parts=[...new Set([item.name,item.address,item.city,item.country])].filter(value=>value&&value!==title);
+ return parts.length?<Line>{join(label,...parts)}</Line>:null;
+}
+function TransferEnds({from,to}){
+ if(!from&&!to)return null;
+ return <>
+  {from?<Place label="من" item={from}/>:<Line>من · غير محدد</Line>}
+  {to?<Place label="إلى" item={to}/>:<Line>إلى · غير محدد</Line>}
+ </>;
 }
 function Details({item,price,required}){
  return <>
@@ -85,7 +94,8 @@ function Stay({stay,controls}){
 function Entry({entry:e,day,editing,controls,testID,mediaId=e.id}){
  if(e.kind==='transport')return <Card testID={testID} style={s.leg}>
   <Line>{join(modeLabel(e.mode),e.title,timing(e))}</Line>
-  {(e.from||e.to)&&<Line>{span(e.from?.name,e.to?.name)}</Line>}
+  <TransferEnds from={e.from} to={e.to}/>
+  <Place item={e.place} title={e.title}/>
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
  </Card>;
  return <Card testID={testID} style={s.card}>

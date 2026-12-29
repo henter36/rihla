@@ -11,16 +11,19 @@ function dateFields(value){
  const {date,clock}=localStamp(value);
  return [date,clock];
 }
+function placeFields(item){
+ return item?[item.name,item.address,item.city,item.country]:[];
+}
 function travelFields(item){
  return [modeLabel(item.mode),item.carrier,item.serviceNumber,...dateFields(item.departure),
-  ...dateFields(item.arrival),...item.connections];
+  ...dateFields(item.arrival),...item.connections,...placeFields(item.departurePlace),...placeFields(item.arrivalPlace)];
 }
 function lodgingFields(item){
  return [item.name,item.area,item.address,item.room||'غير محددة'];
 }
 function entryFields(item){
- const fields=[item.title,item.description];
- if(item.kind==='transport')fields.push(modeLabel(item.mode),item.from?.name,item.to?.name);
+ const fields=[item.title,item.description,...placeFields(item.place),...placeFields(item.from),...placeFields(item.to)];
+ if(item.kind==='transport')fields.push(modeLabel(item.mode));
  if(item.start&&item.end)fields.push(localText(item.start)+' — '+localText(item.end));
  else fields.push(localText(item.start),localText(item.end));
  return fields;

@@ -26,6 +26,10 @@ const location=name=>({name,city:madrid.city,country:madrid.country,address:null
 function segment(from,to,carrier,alternative,departure,arrival){
  const common={mode:'flight',carrier,serviceNumber:'XY 402',departurePlace:null,arrivalPlace:null,
   departure,arrival,durationMinutes:null,connections:[],price:null,bookingUrl:'https://example.test/book',note:null,evidence};
+ if(carrier==='Carrier A'){
+  common.departurePlace={name:'Airport',address:'Terminal 3',city:from.city,country:from.country,evidence};
+  common.arrivalPlace={name:'Arrival airport',address:'Terminal 4',city:to.city,country:to.country,evidence};
+ }
  const other={...common,carrier:alternative,departure:null,arrival:null,serviceNumber:null};
  if(exerciseOptions&&alternative==='Carrier B')other.arrival='2027-05-05T10:30+02:00';
  if(exerciseOptions&&alternative==='Carrier D')other.price={currency:'SAR',amount:90,basis:'estimate',unit:'للشخص',observedAt:'2026-12-25',evidence};
@@ -39,7 +43,8 @@ function sample(){
  const entry=(title,start,end,place,details={})=>({title,start,end,place,kind:'activity',description:null,note:null,
   evidence,price:null,from:null,to:null,durationMinutes:null,mode:null,bookingUrl:null,...details});
  const schedule=[
-  entry('إلى المتحف','09:30','10:00',null,{kind:'transport',from:hotel,to:museum,mode:'walk'}),
+  entry('إلى المتحف','09:30','10:00',location('Meeting desk'),{kind:'transport',
+   from:{...hotel,address:'North door'},to:{...museum,address:'Gate B'},mode:'walk'}),
   entry('Fixed museum','10:00','11:00',museum),
   entry('Rest','11:00','11:30',museum,{kind:'rest'}),
   entry('To park','11:30','12:00',null,{kind:'transport',from:museum,to:park}),
@@ -250,6 +255,9 @@ async function exercise(browser,loss,viewport){
   if(!official){
    await checkClock(page);
    assert.ok(summary.includes('360 دقيقة'));
+   const flight=await program.getByTestId('travel-option').first().innerText();
+   assert.ok(flight.includes('من · Airport · Terminal 3 · الرياض · السعودية'));
+   assert.ok(flight.includes('إلى · Arrival airport · Terminal 4 · مدريد · إسبانيا'));
   }
   await click(official?'عرض اليوم 2':'عرض اليوم 1');
   assert.equal(await page.getByTestId('travel-option').count(),0);
@@ -261,6 +269,10 @@ async function exercise(browser,loss,viewport){
    for(const label of ['Fixed museum','زيارة مرنة تجريبية','ناقل تجريبي أ','مبيت تجريبي ب'])assert.ok(content.includes(label),label);
    return;
   }
+  const leg=await program.getByTestId('schedule-entry').first().innerText();
+  assert.ok(leg.includes('من · Hotel A · North door · مدريد · إسبانيا'));
+  assert.ok(leg.includes('إلى · Fixed museum · Gate B · مدريد · إسبانيا'));
+  assert.ok(leg.includes('Meeting desk'));
   for(const text of ['رحلة عائلية إلى مدريد','Carrier A','Carrier B','Carrier C','Carrier D','Hotel A','Hotel B','100 EUR','للغرفة في الليلة','تقديري','25 ديسمبر 2026',
    'Fixed museum','10:00','11:00','Rest','To park','Unconfirmed event','أسعار الطيران غير محسومة','No confirmed booking',
    'لم يرد برنامج لهذه الفترة · 6 مايو 2027 · '+(returnUnknown?'8':'7')+' مايو 2027','وسيلة التنقل غير محددة','4 مايو 2027','8 مايو 2027','مشي','طيران','رابط الحجز'])assert.ok(content.includes(text),text);
