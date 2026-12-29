@@ -16,37 +16,47 @@ export function openTestAnswerOperator(directory,options){
 export const source='https://example.org/places/museum';
 const image='https://photos.example.org/public/museum.png';
 const credit='Test museum photographer';
+const alternate='https://photos.example.org/public/alternate.png';
+const alternateCredit='Other photographer';
 export function testLibrary(root,city,country){
  const {index,now,expiry}=museumCatalog(root,'Test license',false);
  try{
   const venue={policyId:'venue',sourceKey:'museum',destination:city,name:'Fixed museum',aliases:[],
    city,country,sourceUrl:source,checkedAt:new Date(now).toISOString()};
   const [itemId]=index.importBatch({version:1,venues:[venue],sessions:[]}).venues;
-  const {id}=index.proposeImage({id:'editor',roles:['image_editor']},{itemId,grantId:'photos',url:image,
-   sourceUrl:'https://photos.example.org/public/museum',attribution:credit,dossierRef:'dossier-'+randomUUID(),quality:4,
-   expiresAt:expiry(1)});
-  index.decideImage({id:'reviewer',roles:['image_approver']},id,{decision:'approve',confirmRights:true,confirmIdentity:true});
+  for(const [url,attribution,quality] of [[image,credit,4],[alternate,alternateCredit,3]]){
+   const {id}=index.proposeImage({id:'editor',roles:['image_editor']},{itemId,grantId:'photos',url,
+    sourceUrl:'https://photos.example.org/public/museum',attribution,dossierRef:'dossier-'+randomUUID(),quality,
+    expiresAt:expiry(1)});
+   index.decideImage({id:'reviewer',roles:['image_approver']},id,{decision:'approve',confirmRights:true,confirmIdentity:true});
+  }
   return index;
  }catch(error){index.close();throw error}
 }
-export async function testPhoto(page){
+export async function testPhoto(page,failFirst=false){
  // Fulfil only the image bytes. Matching, rights and attribution come from SQLite.
- await page.route(image,route=>route.fulfill({contentType:'image/png',
-  body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')}));
+ const deliver=route=>route.fulfill({contentType:'image/png',
+  body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')});
+ await page.route(image,failFirst?route=>route.abort():deliver);
+ await page.route(alternate,deliver);
 }
-export async function checkPhoto(page,available){
+export async function checkPhoto(page,available,failFirst=false){
+ const expected=failFirst?alternate:image;
+ if(available)await page.locator(`img[data-testid="visit-photo"][src="${expected}"]`).first().waitFor();
  const photo=page.getByTestId('visit-photo');
  // The fixed visit and the conflicting alternative share the museum.
  const titles=await photo.evaluateAll(nodes=>nodes.map(node=>node.alt).sort());
  assert.deepEqual(titles,available?['Clash','Fixed museum']:[]);
- assert.equal((await page.getByTestId('traveler-program').innerText()).includes(credit),available);
+ const content=await page.getByTestId('traveler-program').innerText();
+ assert.equal(content.includes(credit),available&&!failFirst);
+ assert.equal(content.includes(alternateCredit),available&&failFirst);
  for(const card of await photo.all()){
-  assert.equal(await card.getAttribute('src'),image);
+  assert.equal(await card.getAttribute('src'),expected);
   await card.evaluate(node=>node.decode());
  }
 }
 
-export function museumCatalog(root,licenseLabel,stored){
+export function museumCatalog(root,licenseLabel,stored,alternative=false){
  const now=Date.now();
  const expiry=days=>new Date(now+days*86400000).toISOString().slice(0,19)+'Z';
  const approvedUntil=expiry(7);
@@ -56,6 +66,8 @@ export function museumCatalog(root,licenseLabel,stored){
  const imagePolicy={version:1,grants:[{id:'photos',host:'photos.example.org',pathPrefix:'/public',
   licenseLabel,permissionBasis:'test only',approvedUntil,
   metadataStorage:true,remoteDisplay:!stored,binaryStorage:stored,reuse:stored}]};
+ if(alternative)imagePolicy.grants.push({...imagePolicy.grants[0],id:'alternate',host:'alt.example.org',
+  remoteDisplay:true,binaryStorage:false,reuse:false,licenseLabel:'Alternative license'});
  const index=openFixturePublicIndex(join(root,'test-library.sqlite'),policy,{imagePolicy});
  return {index,now,expiry};
 }

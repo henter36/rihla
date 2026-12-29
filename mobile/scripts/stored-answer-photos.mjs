@@ -14,6 +14,20 @@ function* subjects(view){
 function key(row){
  return JSON.stringify(row.dayId?[row.dayId,row.visitId,'visit']:[row.groupId,row.optionId,'stay']);
 }
+function alternatives(remote,subject,stored){
+ const matches=remote.filter(candidate=>key(candidate)===key(subject));
+ if(matches.length!==1)return [];
+ const [binding]=matches;
+ if(binding.identityVerified!==true||binding.itemId!==stored.itemId||!Array.isArray(binding.displayImages))return [];
+ if(subject.dayId?binding.groupId||binding.optionId:binding.dayId||binding.visitId)return [];
+ const seen=new Set([stored.url]);
+ return binding.displayImages.filter(image=>{
+  if(image?.delivery!=='remote_only'||seen.has(image.url))return false;
+  seen.add(image.url);
+  return true;
+ }).map(({url,delivery,referrerPolicy,attribution,licenseLabel,validUntil})=>
+  ({url,delivery,referrerPolicy,attribution,licenseLabel,validUntil}));
+}
 function signature(row){
  const expiry=Date.parse(row?.validUntil);
  if(!Number.isFinite(expiry)||expiry<=Date.now())return null;
@@ -37,7 +51,8 @@ export function photoSession(session,index,readers,render){
    next.set(url,{locator,expected});
    const {itemId,attribution,licenseLabel,validUntil}=row;
    local.set(key(subject),{...subject,itemId,identityVerified:true,displayImages:[
-    {delivery:'test_local',url,referrerPolicy:'no-referrer',attribution,licenseLabel,validUntil}
+    {delivery:'test_local',url,referrerPolicy:'no-referrer',attribution,licenseLabel,validUntil},
+    ...alternatives(remote,subject,row)
    ]});
   }
   // One active program per local window. Replacing it retires previous links.

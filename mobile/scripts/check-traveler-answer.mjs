@@ -18,6 +18,8 @@ const exerciseOptions=supportsOptions&&!official;
 const activities=exerciseOptions&&process.argv.includes('--activities');
 const edits=(exerciseOptions?3:1)+(activities?3:0);
 const stored=process.argv.includes('--stored-prado');
+const broken=process.argv.includes('--broken-photo');
+if(broken&&!stored)throw new Error('--broken-photo requires --stored-prado');
 if(stored&&!activities)throw new Error('--stored-prado requires --activities');
 const withLibrary=stored||activities&&process.argv.includes('--library');
 const photos=stored?await import('./test-stored-prado.mjs'):await import('./test-answer-library.mjs');
@@ -31,6 +33,10 @@ const location=name=>({name,city:madrid.city,country:madrid.country,address:null
 function segment(from,to,carrier,alternative,departure,arrival){
  const common={mode:'flight',carrier,serviceNumber:'XY 402',departurePlace:null,arrivalPlace:null,
   departure,arrival,durationMinutes:null,connections:[],price:null,bookingUrl:'https://example.test/book',note:null,evidence};
+ if(carrier==='Carrier A'){
+  common.departurePlace={name:'Airport',address:'Terminal 3',city:from.city,country:from.country,evidence};
+  common.arrivalPlace={name:'Arrival airport',address:'Terminal 4',city:to.city,country:to.country,evidence};
+ }
  const other={...common,carrier:alternative,departure:null,arrival:null,serviceNumber:null};
  if(exerciseOptions&&alternative==='Carrier B')other.arrival='2027-05-05T10:30+02:00';
  if(exerciseOptions&&alternative==='Carrier D')other.price={currency:'SAR',amount:90,basis:'estimate',unit:'للشخص',observedAt:'2026-12-25',evidence};
@@ -44,7 +50,8 @@ function sample(){
  const entry=(title,start,end,place,details={})=>({title,start,end,place,kind:'activity',description:null,note:null,
   evidence,price:null,from:null,to:null,durationMinutes:null,mode:null,bookingUrl:null,...details});
  const schedule=[
-  entry('إلى المتحف','09:30','10:00',null,{kind:'transport',from:hotel,to:museum,mode:'walk'}),
+  entry('إلى المتحف','09:30','10:00',location('Meeting desk'),{kind:'transport',
+   from:{...hotel,address:'North door'},to:{...museum,address:'Gate B'},mode:'walk'}),
   entry('Fixed museum','10:00','11:00',museum),
   entry('Rest','11:00','11:30',museum,{kind:'rest'}),
   entry('To park','11:30','12:00',null,{kind:'transport',from:museum,to:park}),
@@ -105,6 +112,25 @@ function operator(directory,libraryIndex){
   }finally{database.close()}
  }};
 }
+async function checkBookingSelection(page,click){
+ for(const [choice,label,note] of [['طيران','تفاصيل الطيران المحجوز','XY'],['فندق','تفاصيل الفندق المحجوز','ABC']]){
+  const field=page.getByRole('textbox',{name:label,exact:true});
+  await click(choice);
+  await click(field,note);
+  await click(choice);
+  await field.waitFor({state:'hidden'});
+  await click(choice);
+  assert.equal(await field.inputValue(),note);
+  await click(choice);
+  await field.waitFor({state:'hidden'});
+ }
+ await click('موعد ثابت');
+ await click('أكتب');
+ const summary=page.getByRole('button',{name:/عندك شيء محجوز.*موعد ثابت/});
+ await summary.waitFor();
+ assert.doesNotMatch(await summary.innerText(),/طيران|فندق/);
+ await click('أختار');
+}
 async function submit(page,click){
  const fill=(name,value)=>click(page.getByRole('textbox',{name,exact:true}),value);
  await click('ابدأ');
@@ -151,11 +177,31 @@ async function submit(page,click){
  await click(page.getByText(/^اليوم 2 ·/));
  await click(page.getByRole('radiogroup',{name:'الوقت: الساعة',exact:true}).getByRole('radio',{name:'الساعة 10',exact:true}));
  await click('أضفه');
+ if(activities)await checkBookingSelection(page,click);
  const last=await suggest.boundingBox();
  assert.ok(last.y>=0&&last.y+last.height<=page.viewportSize().height);
  const start=performance.now();
  await click('اقترح البرنامج');
  return start;
+}
+async function checkTransferClock(card){
+ const ordered=await card.evaluate(node=>{
+  const text=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
+  const range=document.createRange();
+  function position(part){
+   text.currentNode=node;
+   while(text.nextNode()){
+    const start=text.currentNode.data.indexOf(part);
+    if(start<0)continue;
+    range.setStart(text.currentNode,start);
+    range.setEnd(text.currentNode,start+part.length);
+    return range.getBoundingClientRect();
+   }
+  }
+  const first=position('09:30'),last=position('10:00');
+  return first?.right<last?.left&&first.top===last.top;
+ });
+ assert.ok(ordered,'transfer clock direction or wrapping');
 }
 async function checkClock(page){
  const clocks=page.getByTestId('travel-clock');
@@ -195,7 +241,7 @@ async function exercise(browser,loss,viewport){
   web=await startGeneralOperator(process.argv[2],{...settings,owner,requestId,recoveryOnly:!!requestId},
    {dropStages:loss?['run','save','edit','option','remove_activity','replace_activity']:[]});
   page=await browser.newPage({serviceWorkers:'block',viewport});
-  if(withLibrary)await testPhoto(page);
+  if(withLibrary)await testPhoto(page,loss);
   page.setDefaultTimeout(9000);
   page.on('pageerror',e=>console.error(e.message.slice(0,150)));
   page.on('request',r=>{
@@ -255,17 +301,29 @@ async function exercise(browser,loss,viewport){
   if(!official){
    await checkClock(page);
    assert.ok(summary.includes('360 دقيقة'));
+   const flight=await program.getByTestId('travel-option').first().innerText();
+   assert.ok(flight.includes('من · Airport · Terminal 3 · الرياض · السعودية'));
+   assert.ok(flight.includes('إلى · Arrival airport · Terminal 4 · مدريد · إسبانيا'));
   }
   await click(official?'عرض اليوم 2':'عرض اليوم 1');
   assert.equal(await page.getByTestId('travel-option').count(),0);
   assert.equal(await page.getByRole('button',{name:/^(تعديل|احذف|استبدل) Fixed museum/}).count(),0);
-  if(withLibrary)await checkPhoto(page,available);
+  if(withLibrary)await checkPhoto(page,available,loss);
   const content=summary+' '+await program.innerText();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(official){
    for(const label of ['Fixed museum','زيارة مرنة تجريبية','ناقل تجريبي أ','مبيت تجريبي ب'])assert.ok(content.includes(label),label);
    return;
   }
+  await checkTransferClock(program.getByTestId('schedule-entry').first());
+  const leg=await program.getByTestId('schedule-entry').first().innerText();
+  assert.ok(leg.includes('من · Hotel A · North door · مدريد · إسبانيا'));
+  const museum=sample().days[0].schedule[1].place.name;
+  assert.ok(leg.includes('إلى · '+museum+' · Gate B · مدريد · إسبانيا'));
+  const fixedCard=await program.getByTestId('schedule-entry').nth(1).innerText();
+  assert.ok(fixedCard.includes('Fixed museum'));
+  assert.doesNotMatch(fixedCard,/المدة غير محددة/);
+  assert.ok(leg.includes('Meeting desk'));
   for(const text of ['رحلة عائلية إلى مدريد','Carrier A','Carrier B','Carrier C','Carrier D','Hotel A','Hotel B','100 EUR','للغرفة في الليلة','تقديري','25 ديسمبر 2026',
    'Fixed museum','10:00','11:00','Rest','To park','Unconfirmed event','أسعار الطيران غير محسومة','No confirmed booking',
    'لم يرد برنامج لهذه الفترة · 6 مايو 2027 · '+(returnUnknown?'8':'7')+' مايو 2027','وسيلة التنقل غير محددة','4 مايو 2027','8 مايو 2027','مشي','طيران','رابط الحجز'])assert.ok(content.includes(text),text);
@@ -352,7 +410,7 @@ async function exercise(browser,loss,viewport){
   // A failed library on restart must not prevent reading the edited trip.
   if(withLibrary&&loss){libraryIndex.close();available=false}
   await launch();await click('افتح البرنامج');await check(exerciseOptions);
-  if(stored&&available)await photos.checkRevoked(page,libraryIndex);
+  if(stored&&available&&!broken)await photos.checkRevoked(page,libraryIndex);
   await page.getByText(changed).first().waitFor();
   await page.getByText(/10:00\u2069 — \u206611:00/).waitFor();
   if(exerciseOptions){
@@ -394,12 +452,12 @@ async function exercise(browser,loss,viewport){
  try{
   const {ms,throughSubmit}=await checkDraft();
   await saveAndOpen();
-  const prior=stored?await photos.currentPhoto(page):null;
+  const prior=stored&&!broken?await photos.currentPhoto(page):null;
   const changed=await editSaved();
-  if(stored)await photos.checkRetired(page,prior);
+  if(prior)await photos.checkRetired(page,prior);
   await checkReopened(changed);
   checkWrites();
-  console.log({official,withLibrary,stored,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:2+edits,edits,syntheticCalls:1,paidCalls:0,unchanged:true});
+  console.log({official,withLibrary,stored,broken,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:2+edits,edits,syntheticCalls:1,paidCalls:0,unchanged:true});
  }catch(error){
   console.error(await page?.locator('body').innerText().then(t=>t.slice(0,350)).catch(()=>''));throw error;
  }finally{

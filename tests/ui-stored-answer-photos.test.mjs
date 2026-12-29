@@ -56,3 +56,27 @@ test('expired or invalid grants cannot issue or serve handles',async()=>{
   assert.deepEqual(photos.decorate(model,[]),[]);
  }
 });
+
+test('a failed local cover keeps a unique licensed alternative for the same venue only',async()=>{
+ const {photos,row,model,visit,stay}=setup();
+ const second={url:'https://example.org/second.jpg',delivery:'remote_only',referrerPolicy:'no-referrer',
+  attribution:'Second artist',licenseLabel:'Second license',validUntil:row.validUntil};
+ const binding={...visit,itemId:row.itemId,identityVerified:true,displayImages:[
+  {...second,url:row.url},{...second,delivery:'test_local'},second,second
+ ]};
+ const rows=photos.decorate(model,[binding]);
+ const first=media.cover(rows,visit);
+ assert.match(first.uri,/^\/general\/test-photo\//);
+ row.identityVerified=false;
+ assert.equal(await photos.read(first.uri),null);
+ const fallback=media.cover(rows,visit,Date.now(),new Set([first.uri]));
+ assert.equal(fallback?.uri,second.url);
+ assert.equal(fallback.credit,'Second artist · Second license');
+ assert.equal(rows[0].displayImages.length,2);
+ assert.equal(media.cover(rows,visit,Date.parse(second.validUntil)),null);
+ row.identityVerified=true;
+ const wrong={...binding,itemId:'venue:'+'b'.repeat(64)};
+ for(const candidates of [[wrong],[binding,binding],[{...binding,identityVerified:false}],[{...binding,...stay}]]){
+  assert.equal(photos.decorate(model,candidates)[0].displayImages.length,1);
+ }
+});

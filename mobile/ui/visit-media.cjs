@@ -15,7 +15,7 @@ function approved(image,now){
   return url.protocol==='https:'&&!url.username&&!url.password&&!url.search&&!url.hash;
  }catch{return false}
 }
-function cover(media,subject,now=Date.now()){
+function cover(media,subject,now=Date.now(),failed=null){
  if(!Array.isArray(media))return null;
  const matches=media.filter(m=>{
   if(!m)return false;
@@ -25,7 +25,7 @@ function cover(media,subject,now=Date.now()){
  if(matches.length!==1)return null;
  const [binding]=matches;
  if(binding.identityVerified!==true||!item.test(binding.itemId)||!Array.isArray(binding.displayImages))return null;
- const image=binding.displayImages.find(row=>approved(row,now));
+ const image=binding.displayImages.find(row=>approved(row,now)&&!failed?.has(row.url));
  if(!image)return null;
  return {uri:image.url,validUntil:image.validUntil,credit:image.attribution+' · '+image.licenseLabel};
 }

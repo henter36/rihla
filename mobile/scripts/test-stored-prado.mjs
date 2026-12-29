@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import {museumCatalog,source} from './test-answer-library.mjs';
 
 export const venueName='متحف برادو';
+const broken=process.argv.includes('--broken-photo');
+const alternative='https://alt.example.org/public/second.png';
+const rejected=new WeakSet();
 const grants=new WeakMap();
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const original=readFileSync(new URL('../assets/v32/prado.jpg',import.meta.url));
@@ -13,7 +16,7 @@ export {source};
 const image='https://photos.example.org/public/prado.jpg';
 const credit='Emilio J. Rodríguez Posada';
 export function testLibrary(root,city,country){
- const {index,now,expiry}=museumCatalog(root,'CC BY-SA 2.0',true);
+ const {index,now,expiry}=museumCatalog(root,'CC BY-SA 2.0',true,broken);
  try{
   const venue={policyId:'venue',sourceKey:'museum',destination:city,name:venueName,aliases:[],
    city,country,sourceUrl:source,checkedAt:new Date(now).toISOString()};
@@ -22,14 +25,28 @@ export function testLibrary(root,city,country){
    sourceUrl:'https://photos.example.org/public/museum',attribution:credit,dossierRef:'dossier-'+randomUUID(),quality:4,
    expiresAt:expiry(1)});
   index.decideImage(reviewer,id,{decision:'approve',confirmRights:true,confirmIdentity:true});
-  index.storeTrustedPublicImageBinary({imageId:id,url:image,mimeType:'image/jpeg',bytes:original});
+  index.storeTrustedPublicImageBinary({imageId:id,url:image,mimeType:'image/jpeg',bytes:broken?original.subarray(0,24):original});
+  if(broken)addAlternative(index,itemId,expiry(1));
   grants.set(index,id);
   return index;
  }catch(error){index.close();throw error}
 }
 
+function addAlternative(index,itemId,expiresAt){
+ const {id}=index.proposeImage({id:'editor',roles:['image_editor']},{itemId,grantId:'alternate',url:alternative,
+  sourceUrl:'https://alt.example.org/public/museum',attribution:'Second photographer',
+  dossierRef:'dossier-'+randomUUID(),quality:3,expiresAt});
+ index.decideImage(reviewer,id,{decision:'approve',confirmRights:true,confirmIdentity:true});
+}
 const remote=new WeakSet();
 export async function testPhoto(page){
+ if(broken){
+  page.on('response',response=>{
+   if(response.url().includes('/general/test-photo/')&&response.status()===404)rejected.add(page);
+  });
+  await page.route(alternative,route=>route.fulfill({contentType:'image/png',
+   body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')}));
+ }
  await page.route('https://photos.example.org/**',route=>{
   remote.add(page);
   return route.abort();
@@ -69,12 +86,24 @@ async function checkResponse(page,card){
  const displayed=await sharp(await result.body()).raw().toBuffer();
  assert.equal(digest(displayed),digest(expected));
 }
+async function checkAlternative(page,photo){
+ await page.waitForFunction(url=>{
+  const images=document.querySelectorAll('img[data-testid="visit-photo"]');
+  return images.length===2&&Array.from(images).every(node=>node.src===url&&node.naturalWidth>0);
+ },alternative);
+ assert.ok(rejected.has(page));
+ const content=await page.getByTestId('traveler-program').innerText();
+ assert.ok(content.includes('Second photographer · Alternative license'));
+ assert.ok(!content.includes(credit)&&!content.includes('alt.example.org'));
+ assert.equal(await photo.count(),2);
+}
 export async function checkPhoto(page,available){
  const photo=page.getByTestId('visit-photo');
+ if(broken&&available)await checkAlternative(page,photo);
  const titles=await photo.evaluateAll(nodes=>nodes.map(node=>node.alt).sort());
  assert.deepEqual(titles,available?['Clash','Fixed museum']:[]);
  const content=await page.getByTestId('traveler-program').innerText();
- assert.equal(content.includes(credit+' · CC BY-SA 2.0'),available);
- for(const card of await photo.all())await checkResponse(page,card);
+ assert.equal(content.includes(credit+' · CC BY-SA 2.0'),available&&!broken);
+ if(!broken)for(const card of await photo.all())await checkResponse(page,card);
  assert.equal(remote.has(page),false);
 }

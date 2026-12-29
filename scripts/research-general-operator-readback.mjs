@@ -10,6 +10,7 @@ import {openGeneralOperatorArchive} from '../server/reference-general-operator-a
 import {summarizeGeneralReadback} from './research-general-readback-diagnostics.mjs';
 import {summarizeSolCost} from './research-general-sol-cost.mjs';
 import {inputFingerprint} from '../server/reference-general-input-canonical.mjs';
+import {isTravelerAnswerSnapshot} from '../server/reference-traveler-answer-snapshot.mjs';
 import {fail,uuid} from '../server/reference-general-rehearsal-record.mjs';
 
 const invalid=()=>fail('GENERAL_OPERATOR_READBACK_INVALID');
@@ -83,13 +84,39 @@ function checkedReport(row,props){
  catch(error){return {requestId:row.request_id,status:'readback_error',errorCode:
   typeof error?.code==='string'&&/^[A-Z_]{1,80}$/.test(error.code)?error.code:'GENERAL_OPERATOR_READBACK_FAILED'}}
 }
-export function readGeneralOperatorStore(directory,owner,{testOnly=false,requestIds=[]}={}){
+function validateReadbackDirectory(directory,owner){
  if(!isAbsolute(directory)||realpathSync(directory)!==directory||!privateOwned(lstatSync(directory))||!lstatSync(directory).isDirectory()||
-  typeof owner!=='string'||!owner.trim()||!Array.isArray(requestIds)||requestIds.some(id=>!uuid(id)))throw invalid();
+  typeof owner!=='string'||!owner.trim())throw invalid();
+}
+function readOperatorDatabase(directory,testOnly){
+ const db=readDatabase(directory,testOnly?'general-operator-test.sqlite':'general-operator.sqlite');
+ try{
+  if(db.prepare('PRAGMA application_id').get().application_id!==(testOnly?0x52494754:0x5249474c))throw invalid();
+  return db;
+ }catch(error){db.close();throw error}
+}
+// Internal owner-scoped read for an independent library job. The raw answer
+// remains in-process, never printed by the readback CLI. A caller must know
+// the exact original's digest, not merely a request ID or a parsed result.
+export function readOwnedNativeArchiveForLibrary(directory,owner,requestId,sha256,{testOnly=false}={}){
+ validateReadbackDirectory(directory,owner);
+ if(typeof testOnly!=='boolean'||!uuid(requestId)||typeof sha256!=='string'||!/^[a-f0-9]{64}$/.test(sha256))throw invalid();
+ const db=readOperatorDatabase(directory,testOnly);
+ try{
+  const row=db.prepare('SELECT * FROM general_operator_requests WHERE owner_id=? AND request_id=? AND receipt IS NOT NULL AND result IS NOT NULL').get(owner,requestId);
+  if(!row)throw invalid();
+  const scope=testOnly?'single_operator_test_request':'single_live_general_request';
+  const {state,original}=auditGeneralOperatorRecord(row,scope,openGeneralOperatorArchive(directory));
+  if(state.status!=='completed'||!isTravelerAnswerSnapshot(state.snapshot)||original?.sha256!==sha256||!original.response)throw invalid();
+  return {snapshot:state.snapshot,raw:original.response};
+ }finally{db.close()}
+}
+export function readGeneralOperatorStore(directory,owner,{testOnly=false,requestIds=[]}={}){
+ validateReadbackDirectory(directory,owner);
+ if(!Array.isArray(requestIds)||requestIds.some(id=>!uuid(id)))throw invalid();
  let db,usage,operations;
  try{
-  db=readDatabase(directory,testOnly?'general-operator-test.sqlite':'general-operator.sqlite');
-  if(db.prepare('PRAGMA application_id').get().application_id!==(testOnly?0x52494754:0x5249474c))throw invalid();
+  db=readOperatorDatabase(directory,testOnly);
   usage=readDatabase(directory,'general-operator-usage.sqlite',true);
   operations=readDatabase(directory,'general-operator-operations.sqlite',true);
   const rows=db.prepare('SELECT * FROM general_operator_requests WHERE owner_id=? AND receipt IS NOT NULL ORDER BY claimed_at,request_id').all(owner);
