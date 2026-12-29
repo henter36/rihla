@@ -83,9 +83,10 @@ function read(page,path){
 }
 async function cardProof(page,stage){
  const card=page.getByTestId('schedule-visit').first();
- await card.getByTestId('visit-no-photo').waitFor();
+ await card.waitFor();
+ assert.equal(await card.getByTestId('visit-no-photo').count(),0);
  await card.getByText(/وصف تجريبي/).waitFor();
- await card.getByRole('link',{name:/مصدر النشاط/}).first().waitFor();
+ assert.equal(await card.getByRole('link',{name:/مصدر النشاط|المصدر:/}).count(),0);
  if(process.env.RIHLA_UI_PROOF)await capture(page,card,stage);
 }
 async function verifyCards(page,stage){
@@ -95,6 +96,8 @@ async function verifyCards(page,stage){
  await page.getByTestId('v32-photo-madrid').locator('img').evaluate(img=>img.decode());
  const stay=page.getByTestId('stay-option');
  assert.equal(await stay.count(),2);
+ assert.equal(await stay.getByTestId('visit-no-photo').count(),0);
+ for(const item of await stay.all())assert.doesNotMatch(await item.innerText(),/مصدر الخيار|example\.invalid/);
  const flights=page.getByTestId('travel-option');
  assert.equal(await flights.count(),2);
  for(const [i,name] of ['first','second'].entries()){
@@ -102,7 +105,7 @@ async function verifyCards(page,stage){
   await option.getByText(/طيران/).first().waitFor();
   await option.getByText('رحلة تجريبية '+name,{exact:false}).waitFor();
   await option.getByText(/السعر غير محدد/).waitFor();
-  assert.deepEqual(await option.getByRole('link').allTextContents(),['مصدر الخيار · '+name+'.example.invalid']);
+  assert.doesNotMatch(await option.innerText(),/مصدر الخيار|example\.invalid/);
  }
  const flight=flights.first();
  await stay.first().getByText('العنوان غير محدد').waitFor();
