@@ -223,7 +223,7 @@ test('compound place labels resolve only when both names belong to the same evid
  const aliases={museum:['المتحف'],'hotel-a':['فندق ألف']};
  const h=setup(t,{aliases}),value=answer(),view=projectTravelerAnswer(value,context).view;
  const [visit,,hotel]=subjects(view),place=view.days[0].schedule[0].place,option=view.lodging[0].options[0];
- const original=structuredClone(value),fetch=t.mock.method(globalThis,'fetch',()=>{throw Error('unexpected network')});
+ const original=structuredClone(value),fetch=t.mock.method(globalThis,'fetch',()=>{throw new Error('unexpected network')});
  const describe=subject=>describeTravelerAnswerBinaryMedia(view,subject,h.index).map(x=>x.imageId);
  for(const label of ['المتحف (Museum)','Museum (المتحف)','المتحف','Museum']){
   place.name=label;
