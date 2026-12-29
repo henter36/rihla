@@ -291,7 +291,11 @@ async function exercise(browser,loss,viewport){
   await checkTransferClock(program.getByTestId('schedule-entry').first());
   const leg=await program.getByTestId('schedule-entry').first().innerText();
   assert.ok(leg.includes('من · Hotel A · North door · مدريد · إسبانيا'));
-  assert.ok(leg.includes('إلى · Fixed museum · Gate B · مدريد · إسبانيا'));
+  const museum=sample().days[0].schedule[1].place.name;
+  assert.ok(leg.includes('إلى · '+museum+' · Gate B · مدريد · إسبانيا'));
+  const fixedCard=await program.getByTestId('schedule-entry').nth(1).innerText();
+  assert.ok(fixedCard.includes('Fixed museum'));
+  assert.doesNotMatch(fixedCard,/المدة غير محددة/);
   assert.ok(leg.includes('Meeting desk'));
   for(const text of ['رحلة عائلية إلى مدريد','Carrier A','Carrier B','Carrier C','Carrier D','Hotel A','Hotel B','100 EUR','للغرفة في الليلة','تقديري','25 ديسمبر 2026',
    'Fixed museum','10:00','11:00','Rest','To park','Unconfirmed event','أسعار الطيران غير محسومة','No confirmed booking',

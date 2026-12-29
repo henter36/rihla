@@ -14,7 +14,10 @@ function timing(e){
  if(!e.start&&!e.end&&e.durationMinutes==null)return 'التوقيت غير محدد';
  const range=span(e.start,e.end);
  // Keep the two clock values together in chronological order inside RTL text.
- return join(e.start&&e.end?'\u2066'+range+'\u2069':range,duration(e.durationMinutes));
+ const complete=e.start&&e.end;
+ const clock=complete?'\u2066'+range+'\u2069':range;
+ if(complete&&e.kind==='activity'&&e.durationMinutes==null)return clock;
+ return join(clock,duration(e.durationMinutes));
 }
 const duration=n=>n===null?'المدة غير محددة':n+' دقيقة';
 const span=(a,b)=>[localText(a)||'غير محدد',localText(b)||'غير محدد'].join(' — ');
