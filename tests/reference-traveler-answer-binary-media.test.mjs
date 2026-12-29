@@ -3,14 +3,15 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,realpathSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
 import {openFixturePublicIndex} from '../server/public-index.mjs';
 import {projectTravelerAnswer} from '../server/reference-traveler-answer-projection.mjs';
 import {syntheticTravelerAnswer} from '../scripts/research-general-traveler-answer-fixture.mjs';
 import {generalOperatorLaunchOptions} from '../scripts/research-general-operator-web.mjs';
 import {openGeneralOperatorAccess} from '../server/reference-general-operator-access.mjs';
 import {openGeneralOperatorArchive} from '../server/reference-general-operator-archive.mjs';
-import {readTravelerAnswerBinaryMedia,readOwnedTravelerAnswerBinaryMedia,travelerAnswerMedia} from '../server/reference-traveler-answer-media.mjs';
+import {readTravelerAnswerBinaryMedia,readOwnedTravelerAnswerBinaryMedia,describeTravelerAnswerBinaryMedia,describeOwnedTravelerAnswerBinaryMedia,readOwnedTravelerAnswerBinaryCandidate,travelerAnswerMedia} from '../server/reference-traveler-answer-media.mjs';
 
 const now=Date.parse('2027-01-03T12:00:00Z'),day=86400000;
 const bytes=[
@@ -54,7 +55,7 @@ function setup(t,{reuse=true}={}){
   return imageId;
  }
  for(const [i,[,key]] of names.entries())imageIds.push(addImage(ids[i],key,bytes[i]));
- return {get index(){return index},ids,imageIds,add,addImage,advance:ms=>clock+=ms,
+ return {file,get index(){return index},ids,imageIds,add,addImage,advance:ms=>clock+=ms,
   reopen(){index.close();index=openFixturePublicIndex(file,policy,{imagePolicy,clock:()=>clock})}};
 }
 function subjects(view){
@@ -136,6 +137,7 @@ test('authenticated owner access re-reads current saved revision before resolvin
   planning:{zone:'Europe/Madrid'},requestId};
  const unavailable={requestId,revision:1,subject:{dayId:'day-1',visitId:'day-1-entry-1'}};
  assert.equal(readOwnedTravelerAnswerBinaryMedia(api,unavailable,h.index),null);
+ assert.deepEqual(describeOwnedTravelerAnswerBinaryMedia(api,unavailable,h.index),[]);
  const locked=api.finalize(input,api.preview(input).binding),done=await api.run(requestId,locked.binding);
  assert.equal(done.status,'completed');
  const draft=api.result(requestId).travelerAnswer,[subject,alternative]=subjects(draft.view);
@@ -145,6 +147,14 @@ test('authenticated owner access re-reads current saved revision before resolvin
  const saved=api.trips.save(requestId,done.binding,'draft').trip;
  const savedKey={...draftKey,tripId:saved.id,revision:saved.revision};
  assert.deepEqual(read(savedKey).bytes,bytes[0]);
+ const describe=(key,owner=api)=>describeOwnedTravelerAnswerBinaryMedia(owner,key,h.index);
+ const issued=describe(savedKey);
+ assert.equal(issued.length,1);assert.equal(issued[0].imageId,h.imageIds[0]);
+ assert.ok(!Object.hasOwn(issued[0],'bytes'));
+ assert.deepEqual(readOwnedTravelerAnswerBinaryCandidate(api,savedKey,h.index,issued[0].imageId).bytes,bytes[0]);
+ assert.deepEqual(describe(savedKey,access.forOwner('another-owner')),[]);
+ assert.equal(readOwnedTravelerAnswerBinaryCandidate(access.forOwner('another-owner'),savedKey,h.index,issued[0].imageId),null);
+ assert.deepEqual(describe({...savedKey,imageId:issued[0].imageId}),[]);
  for(const key of [draftKey,savedKey])assert.equal(read(key,access.forOwner('another-owner')),null);
  for(const key of [{...savedKey,requestId:randomUUID()},{...savedKey,tripId:randomUUID()},{...savedKey,revision:1},
   {...savedKey,view:draft.view},{...savedKey,imageId:h.imageIds[0]},{...savedKey,subject:{...subject,url:photo('museum')}}, {...draftKey,revision:2}])
@@ -153,6 +163,10 @@ test('authenticated owner access re-reads current saved revision before resolvin
  const preview=api.trips.previewEdit(replacement),edited=api.trips.approveEdit(replacement,preview.previewFingerprint);
  const currentKey={...savedKey,revision:edited.trip.revision};
  assert.equal(read(savedKey),null);
+ assert.deepEqual(describe(savedKey),[]);
+ assert.equal(readOwnedTravelerAnswerBinaryCandidate(api,savedKey,h.index,issued[0].imageId),null);
+ assert.deepEqual(describe(currentKey).map(x=>x.imageId),[h.imageIds[1]]);
+ assert.equal(readOwnedTravelerAnswerBinaryCandidate(api,currentKey,h.index,issued[0].imageId),null);
  assert.deepEqual(read(currentKey).bytes,bytes[1]);
  assert.equal(read({...currentKey,subject:alternative}),null);
  assert.equal(read(currentKey).attribution,'Synthetic photographer');
@@ -163,4 +177,42 @@ test('authenticated owner access re-reads current saved revision before resolvin
  assert.equal(api.trips.get(saved.id).revision,currentKey.revision);
  assert.deepEqual(openGeneralOperatorArchive(directory).read(receipt).bytes,original);
  assert.equal(calls,1);
+});
+
+test('metadata-only enumeration preserves eligible ordered alternatives, never reads BLOBs, and exact delivery rejects corrupt or unrelated candidates',t=>{
+ const h=setup(t),view=projectTravelerAnswer(answer(),context).view,[subject]=subjects(view);
+ const corrupt=h.addImage(h.ids[0],'high-quality-corrupt',bytes[1],5),pending=h.addImage(h.ids[0],'no-file',bytes[2],5,false);
+ const raw=new DatabaseSync(h.file);
+ try{raw.prepare('UPDATE public_image_payloads SET bytes=? WHERE image_id=?').run(Buffer.from('corrupt'),corrupt)}finally{raw.close()}
+ const originalPrepare=DatabaseSync.prototype.prepare,sql=[];
+ t.mock.method(DatabaseSync.prototype,'prepare',function(query){sql.push(query);return originalPrepare.call(this,query)});
+ const descriptions=describeTravelerAnswerBinaryMedia(view,subject,h.index);
+ assert.deepEqual(descriptions.map(x=>x.imageId),[corrupt,h.imageIds[0]]);
+ assert.ok(descriptions.every(x=>!Object.hasOwn(x,'bytes')&&x.identityVerified===true));
+ assert.equal(descriptions[1].sha256,createHash('sha256').update(bytes[0]).digest('hex'));
+ assert.ok(sql.some(q=>q.includes('length(bytes)')));
+ assert.ok(!sql.some(q=>/SELECT\s+sha256,mime_type,received_at,bytes\s+FROM|SELECT\s+\*\s+FROM public_image_payloads/i.test(q)));
+ const model={status:'projected',id:randomUUID(),requestId:randomUUID(),revision:2,view};
+ const owner={trips:{get:()=>model}},locator={requestId:model.requestId,tripId:model.id,revision:2,subject};
+ const read=id=>readOwnedTravelerAnswerBinaryCandidate(owner,locator,h.index,id);
+ assert.equal(read(corrupt),null);
+ assert.equal(read(pending),null);
+ assert.equal(read(h.imageIds[1]),null);
+ assert.deepEqual(read(h.imageIds[0]).bytes,bytes[0]);
+ assert.equal(readTravelerAnswerBinaryMedia(view,subject,h.index).imageId,h.imageIds[0]);
+ h.index.revokeImage(approver,h.imageIds[0]);
+ assert.equal(read(h.imageIds[0]),null);
+ assert.deepEqual(describeTravelerAnswerBinaryMedia(view,subject,h.index).map(x=>x.imageId),[corrupt]);
+ h.advance(8*day);
+ assert.deepEqual(describeTravelerAnswerBinaryMedia(view,subject,h.index),[]);
+});
+
+test('metadata enumeration cannot turn storage-only rights or ambiguous identity into delivery rights',t=>{
+ const h=setup(t),view=projectTravelerAnswer(answer(),context).view,[subject]=subjects(view);
+ assert.equal(describeTravelerAnswerBinaryMedia(view,subject,h.index).length,1);
+ h.add([venue('Museum','ambiguous-branch')]);
+ assert.deepEqual(describeTravelerAnswerBinaryMedia(view,subject,h.index),[]);
+ const noReuse=setup(t,{reuse:false});
+ assert.deepEqual(describeTravelerAnswerBinaryMedia(view,subject,noReuse.index),[]);
+ assert.deepEqual(describeTravelerAnswerBinaryMedia(view,{...subject,imageId:h.imageIds[0]},h.index),[]);
 });

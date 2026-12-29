@@ -31,6 +31,12 @@ export function createPublicImagePayloads(db){
   db.prepare('INSERT INTO public_image_payloads VALUES(?,?,?,?,?)').run(imageId,sha256,mimeType,now,bytes);
   return {status:'stored',sha256,mimeType,size:bytes.length};
  }
+ // Metadata is not proof that the stored bytes still decode or match their hash.
+ function describe(imageId){
+  const row=db.prepare('SELECT sha256,mime_type,received_at,length(bytes) AS size FROM public_image_payloads WHERE image_id=? AND length(bytes) BETWEEN 1 AND ?').get(imageId,MAX_STORED_IMAGE_BYTES);
+  if(!row||!/^[a-f0-9]{64}$/.test(row.sha256)||!['image/png','image/jpeg','image/gif','image/webp'].includes(row.mime_type))return null;
+  return {sha256:row.sha256,mimeType:row.mime_type,receivedAt:new Date(row.received_at).toISOString(),size:row.size};
+ }
  function read(imageId){
   const row=db.prepare('SELECT sha256,mime_type,received_at,bytes FROM public_image_payloads WHERE image_id=? AND length(bytes)<=?').get(imageId,MAX_STORED_IMAGE_BYTES);
   if(!row)return null;
@@ -51,5 +57,5 @@ export function createPublicImagePayloads(db){
    return result;
   }finally{db.prepare('DELETE FROM public_image_payloads_refresh').run()}
  }
- return Object.freeze({store,read,preserve});
+ return Object.freeze({store,read,describe,preserve});
 }
