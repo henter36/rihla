@@ -33,26 +33,25 @@ function EmptyCover({city}){
  </View>;
 }
 export default function VisitCover({media,compact=false}){
- const [failed,setFailed]=useState(null);
- const failures=useContext(FailedPhotos);
+ const [local,setLocal]=useState(()=>new Set());
+ const {failed,setFailed}=useContext(FailedPhotos)??{failed:local,setFailed:setLocal};
  const {city}=media;
  const [,refresh]=useState(0);
- const photo=cover(useContext(VisitMediaContext),media);
+ const photo=cover(useContext(VisitMediaContext),media,Date.now(),failed);
  const expires=photo?.validUntil;
  useEffect(()=>{
   if(!expires)return undefined;
   const timer=setTimeout(()=>refresh(n=>n+1),Math.min(2147483647,Math.max(1,Date.parse(expires)-Date.now()+1)));
   return ()=>clearTimeout(timer);
  });
- if(Platform.OS!=='web'||!photo||failed===photo.uri||failures?.failed.has(photo.uri)){
+ if(Platform.OS!=='web'||!photo){
   const empty=compact?null:<EmptyCover city={city}/>;
   return media.optionId?empty:<LocalPhoto art={placeArt(media)} label={media.place} fallback={empty}/>;
  }
  return <View>
-  <img data-testid="visit-photo" style={{width:'100%',height:155,borderRadius:16,objectFit:'cover'}} src={photo.uri}
+  <img key={photo.uri} data-testid="visit-photo" style={{width:'100%',height:155,borderRadius:16,objectFit:'cover'}} src={photo.uri}
    alt={media.title} referrerPolicy="no-referrer" onError={()=>{
-    if(failures)failures.setFailed(previous=>new Set(previous).add(photo.uri));
-    else setFailed(photo.uri);
+    setFailed(previous=>previous.has(photo.uri)?previous:new Set(previous).add(photo.uri));
    }}/>
   <Txt style={s.credit}>{photo.credit}</Txt>
  </View>;
