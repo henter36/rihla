@@ -50,7 +50,7 @@ function view(state,{testOnly,grant,rates},snapshot=state.snapshot,answer=null){
   dispatchApproved:!testOnly&&receipt!==null,networkExecuted:networkStatus(state,testOnly)};
 }
 function ownerAccess(records,policy){
- const {model,rates,testOnly,transport,travelerAnswer}=policy;
+ const {model,rates,testOnly,transport,travelerAnswer,libraryIndex}=policy;
  const publicView=(state,snapshot)=>view(state,policy,snapshot,isTravelerAnswerSnapshot(state.snapshot)&&state.result?records.answerResult(state.requestId):null);
  function current(input){
   const state=records.recover(input?.requestId);
@@ -59,7 +59,7 @@ function ownerAccess(records,policy){
    return {state,snapshot:state.snapshot};
   }
   const legacy=buildGeneralCalibrationPreview(input,{model,runId:state.runId,createdAt:state.timing.createdAt});
-  return {state,snapshot:travelerAnswer?travelerAnswerSnapshot(legacy):legacy};
+  return {state,snapshot:travelerAnswer?travelerAnswerSnapshot(legacy,{libraryIndex}):legacy};
  }
  function preview(input){
   const {state,snapshot}=current(input);
@@ -123,9 +123,10 @@ function ownerAccess(records,policy){
   recover:id=>publicView(records.recover(id)),result,trips:records.trips});
 }
 export function openGeneralOperatorAccess(directory,{testOnly=false,liveEnabled=false,reopen=false,recoveryOnly=false,
- model,env=process.env,grant:givenGrant,testTransport,clock=Date.now,travelerAnswer=false}={}){
+ model,env=process.env,grant:givenGrant,testTransport,clock=Date.now,travelerAnswer=false,libraryIndex}={}){
  if(typeof testOnly!=='boolean'||typeof liveEnabled!=='boolean'||testOnly===liveEnabled||typeof model!=='string'||!model.trim())throw fail('GENERAL_OPERATOR_MODE_REQUIRED');
  if(typeof travelerAnswer!=='boolean'||travelerAnswer&&!testOnly&&!reopen)throw fail('GENERAL_OPERATOR_MODE_REQUIRED');
+ if(libraryIndex!==undefined&&(!testOnly||!travelerAnswer))throw fail('GENERAL_OPERATOR_MODE_REQUIRED');
  if(!testOnly&&(givenGrant!==undefined||testTransport!==undefined))throw fail('GENERAL_OPERATOR_MODE_REQUIRED');
  if(recoveryOnly&&!reopen)throw fail('GENERAL_OPERATOR_MODE_REQUIRED');
  const config={...env}; // snapshot trusted process configuration once
@@ -148,7 +149,7 @@ export function openGeneralOperatorAccess(directory,{testOnly=false,liveEnabled=
   }
  }
  const ledger=openGeneralOperatorLedger(directory,{testOnly,liveEnabled,reopen,grant,rates,validateGrant,clock});
- const policy={model,grant,rates,testOnly,transport,travelerAnswer};
+ const policy={model,grant,rates,testOnly,transport,travelerAnswer,libraryIndex};
  return Object.freeze({forOwner:owner=>ownerAccess(ledger.forOwner(owner),policy),close:()=>ledger.close()});
 }
 

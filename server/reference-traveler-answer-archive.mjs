@@ -4,12 +4,20 @@
 import {openGeneralOperatorArchive,archivedOperatorResponse} from './reference-general-operator-archive.mjs';
 import {jsonHash} from './reference-general-rehearsal-record.mjs';
 import {travelerContext} from './reference-traveler-answer-definition.mjs';
+import {validTravelerAnswerSnapshot} from './reference-traveler-answer-snapshot.mjs';
 import {readTravelerAnswer} from './reference-traveler-answer-read.mjs';
 import {projectTravelerAnswer} from './reference-traveler-answer-projection.mjs';
+function contextMatches(snapshot){
+ // Previously archived native answers have just the traveler context. The
+ // optional library hints must instead be verified against the full trusted
+ // V4-derived native snapshot and exact receipt, never today's library.
+ return JSON.stringify(travelerContext(JSON.stringify(snapshot.context)))===snapshot.requestBody.input||
+  validTravelerAnswerSnapshot(snapshot);
+}
 function checked(snapshot,receipt){
  if(!snapshot?.requestBody||!snapshot.context||snapshot.requestFingerprint!==receipt?.binding?.requestFingerprint||
   jsonHash(snapshot.requestBody)!==snapshot.requestFingerprint||jsonHash(snapshot.context)!==snapshot.contextFingerprint||
-  JSON.stringify(travelerContext(JSON.stringify(snapshot.context)))!==snapshot.requestBody.input){
+  !contextMatches(snapshot)){
   throw new Error('TRAVELER_ANSWER_ARCHIVE_BINDING_MISMATCH');
  }
 }
@@ -30,3 +38,4 @@ export function recoverTravelerAnswer(directory,receipt,snapshot){
   return {status:'original_only',archive:saved,reason};
  }
 }
+
