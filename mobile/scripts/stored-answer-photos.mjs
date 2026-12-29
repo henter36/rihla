@@ -40,17 +40,26 @@ function issue(next,locator,row){
  const {attribution,licenseLabel,validUntil}=row;
  return {delivery:'test_local',url,referrerPolicy:'no-referrer',attribution,licenseLabel,validUntil};
 }
+// Scope this lookup to one synchronous decoration. Never reuse it for GET.
+function oncePerId(read){
+ const results=new Map();
+ return id=>{
+  if(!results.has(id))results.set(id,read(id));
+  return results.get(id);
+ };
+}
 export function photoSession(session,index,readers,render){
  const owner={result:session.result,trips:{get:session.trips.detail}};
  const handles=new Map();
  function decorate(model,remote){
   const {requestId,revision,id}=model;
   if(!id&&requestId!==session.id)return remote;
+  const snapshot={result:oncePerId(owner.result),trips:{get:oncePerId(owner.trips.get)}};
   const local=new Map();
   const next=new Map();
   for(const subject of subjects(model.view)){
    const locator={requestId,revision,subject,...(id?{tripId:id}:{})};
-   const stored=readers.describeOwnedTravelerAnswerBinaryMedia(owner,locator,index).filter(row=>signature(row));
+   const stored=readers.describeOwnedTravelerAnswerBinaryMedia(snapshot,locator,index).filter(row=>signature(row));
    if(!stored.length)continue;
    // The browser needs a binding in the public venue format, not a catalog key.
    const itemId='venue:'+randomBytes(32).toString('hex');

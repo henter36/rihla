@@ -109,3 +109,22 @@ test('opening a program reads zero files and a requested candidate is read only 
  assert.equal(await photos.read(next.uri),null);
  assert.equal((await photos.read(first.uri)).toString(),'rendered');
 });
+
+test('one owner lookup per synchronous display, fresh checks on each side of conversion',async()=>{
+ const {row,model}=setup();
+ const lookups=[];
+ const lookup=id=>{lookups.push(id);return row};
+ const session={id:model.requestId,result:lookup,trips:{detail:lookup}};
+ function current(owner,locator){
+  return locator.tripId?owner.trips.get(locator.tripId):owner.result(locator.requestId);
+ }
+ const photos=photoSession(session,{},{
+  describeOwnedTravelerAnswerBinaryMedia:(owner,locator)=>[current(owner,locator)],
+  readOwnedTravelerAnswerBinaryCandidate:current
+ },async()=>Buffer.from('ok'));
+ photos.decorate({...model,id:null,revision:1},[]);
+ const [visit]=photos.decorate(model,[]);
+ assert.deepEqual(lookups,['request','trip']);
+ await photos.read(visit.displayImages[0].url);
+ assert.deepEqual(lookups,['request','trip','trip','trip']);
+});
