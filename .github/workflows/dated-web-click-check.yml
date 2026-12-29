@@ -1,0 +1,63 @@
+name: Test library in Chrome
+on:
+  push:
+    branches: ['ui/603-test-library-host-chrome']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 05e0109b96ab14919cc91bc348d3b4c5635d7bff
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Build web and verify isolated host
+        run: |
+          set -eu
+          npm --prefix core ci --no-audit --no-fund
+          npm run build
+          npm --prefix mobile ci --no-audit --no-fund
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.56.1
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
+          cd ..
+          export CHROME_BIN="$(which google-chrome)"
+          google-chrome --version
+          node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --activities --library
+          node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --test-answer
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: aa451ba2132b85aa637b242d4d88282bafb2bb0e
+          persist-credentials: false
+          path: context-proof
+          sparse-checkout: |
+            server
+            tests
+      - name: Verify server library context integration
+        run: |
+          set -eu
+          for file in server/model-library-task-context.mjs server/reference-general-operator-access.mjs server/reference-traveler-answer-archive.mjs server/reference-traveler-answer-definition.mjs server/reference-traveler-answer-snapshot.mjs tests/reference-traveler-library-context.test.mjs; do cp "context-proof/$file" "$file"; done
+          node --test tests/reference-traveler-library-context.test.mjs
+          export CHROME_BIN="$(which google-chrome)"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('mobile/scripts/check-traveler-answer.mjs')
+          source=p.read_text()
+          assert source.count('assert.equal(++calls,1);')==1
+          p.write_text(source.replace('assert.equal(++calls,1);',"""assert.equal(++calls,1);
+             const hints=JSON.parse(body.input).libraryKnowledge.observations;
+             assert.deepEqual(hints.map(item=>item.name),['Fixed museum']);
+             console.log('LIBRARY_CONTEXT_OK');"""))
+          PY
+          node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --activities --library
