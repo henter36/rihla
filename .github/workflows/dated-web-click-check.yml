@@ -38,17 +38,18 @@ jobs:
           node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --test-answer
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: aa451ba2132b85aa637b242d4d88282bafb2bb0e
+          ref: 1666c68f15e23379b6c4c457f72a1f729b8fb6b4
           persist-credentials: false
           path: context-proof
           sparse-checkout: |
+            scripts
             server
             tests
       - name: Verify server library context integration
         run: |
           set -eu
-          for file in server/model-library-task-context.mjs server/reference-general-operator-access.mjs server/reference-traveler-answer-archive.mjs server/reference-traveler-answer-definition.mjs server/reference-traveler-answer-snapshot.mjs tests/reference-traveler-library-context.test.mjs; do cp "context-proof/$file" "$file"; done
-          node --test tests/reference-traveler-library-context.test.mjs
+          for file in scripts/research-general-operator-web.mjs server/model-library-task-context.mjs server/reference-general-operator-access.mjs server/reference-traveler-answer-archive.mjs server/reference-traveler-answer-definition.mjs server/reference-traveler-answer-snapshot.mjs tests/reference-general-test-library-launcher.test.mjs tests/reference-traveler-library-context.test.mjs; do cp "context-proof/$file" "$file"; done
+          node --test tests/reference-traveler-library-context.test.mjs tests/reference-general-test-library-launcher.test.mjs
           export CHROME_BIN="$(which google-chrome)"
           python3 - <<'PY'
           from pathlib import Path
@@ -61,3 +62,51 @@ jobs:
              console.log('LIBRARY_CONTEXT_OK');"""))
           PY
           node mobile/scripts/check-traveler-answer.mjs "$RUNNER_TEMP/out" --activities --library
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('mobile/scripts/test-answer-library.mjs')
+          s=p.read_text().replace("test-library.sqlite","public-index-test.sqlite").replace(' const index=openFixture',""" writeFileSync(join(root,'public-index-test-policy.json'),JSON.stringify(policy));
+           writeFileSync(join(root,'public-index-test-images.json'),JSON.stringify(imagePolicy));
+           const index=openFixture""")
+          p.write_text("import {writeFileSync} from 'node:fs';"+s)
+          p=Path('mobile/scripts/check-traveler-answer.mjs')
+          s=p.read_text().split('const browser=await chromium.launch')[0].replace("const official=process.argv.includes('--test-answer');","const official=false;")
+          p.with_name('launcher-proof.mjs').write_text(s+"""
+          import {launchConfiguredOwnerGeneralWeb} from '../../scripts/research-general-operator-web.mjs';
+          import {launchGeneralOperator} from './general-browser.mjs';
+          import {cpSync} from 'node:fs';
+          const root=mkdtempSync(join(tmpdir(),'launcher-proof-'));
+          testLibrary(root,madrid.city,madrid.country).close();
+          const setup=generalOperatorLaunchOptions(['--test-answer',root],{CHROME_BIN:process.env.CHROME_BIN,RIHLA_GENERAL_OWNER_ID:owner});
+          let calls=0;
+          setup.options.testTransport=async(body,callbacks)=>{
+           assert.equal(++calls,1);
+           assert.deepEqual(JSON.parse(body.input).libraryKnowledge.observations.map(v=>v.name),['Fixed museum']);
+           const response={id:'web-synthetic',status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(sample())}]}],
+            usage:{input_tokens:100,output_tokens:200,input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:20}}};
+           callbacks.onRawResponse(Buffer.from(JSON.stringify(response)),{httpStatus:200,providerRequestId:null});
+           return response;
+          };
+          await launchConfiguredOwnerGeneralWeb(setup,{exportSite:dir=>cpSync(process.env.RUNNER_TEMP+'/out',dir,{recursive:true}),report:()=>{},
+           launch:(dir,settings)=>launchGeneralOperator(dir,settings,async page=>{
+            await page.setViewportSize({width:390,height:844});
+            await testPhoto(page);
+            async function click(target,value){
+             const control=typeof target==='string'?page.getByRole('button',{name:target,exact:true}):target;
+             if(value===undefined)await control.click();else await control.fill(value);
+            }
+            await submit(page,click);
+            await page.getByTestId('traveler-program').waitFor();
+            await click('عرض اليوم 1');
+            await checkPhoto(page,true);
+            await click('احفظ في رحلاتي');
+            await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
+            await click('عرض اليوم 1');
+            await checkPhoto(page,true);
+           })});
+          assert.equal(calls,1);
+          console.log('CONFIGURED_LAUNCHER_OK before and after save');
+          rmSync(root,{recursive:true,force:true});
+          """)
+          PY
+          xvfb-run -a node mobile/scripts/launcher-proof.mjs --test-answer --activities --library
