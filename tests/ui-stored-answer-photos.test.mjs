@@ -13,10 +13,20 @@ function setup(){
  const row={identityVerified:true,itemId:'venue:'+'a'.repeat(64),imageId:'secret',sha256:'digest',
   url:'https://example.org/secret',bytes:Buffer.from('private'),mimeType:'image/png',
   attribution:'Artist',licenseLabel:'License',validUntil:new Date(Date.now()+60000).toISOString()};
- const readers={readTravelerAnswerBinaryMedia:()=>row,readOwnedTravelerAnswerBinaryMedia:(owner,locator)=>{
-  assert.deepEqual(locator,{requestId:'request',tripId:'trip',revision:2,subject:visit});
-  return owner.trips.get(locator.tripId);
- }};
+ const candidates=[row],reads=[];
+ const readers={
+  describeOwnedTravelerAnswerBinaryMedia:()=>candidates.map(candidate=>{
+   const descriptor={...candidate};
+   delete descriptor.bytes;
+   return descriptor;
+  }),
+  readOwnedTravelerAnswerBinaryCandidate:(owner,locator,index,imageId)=>{
+   reads.push(imageId);
+   assert.deepEqual(locator,{requestId:'request',tripId:'trip',revision:2,subject:visit});
+   assert.equal(owner.trips.get(locator.tripId),row);
+   return candidates.find(candidate=>candidate.imageId===imageId);
+  },
+ };
  const session={id:'request',trips:{detail:()=>row}};
  const photos=photoSession(session,{},readers,async()=>Buffer.from('rendered'));
  const rows=photos.decorate(model,[{...visit,url:'secret'}]);
@@ -24,7 +34,7 @@ function setup(){
  assert.equal(rows.length,2);
  assert.doesNotMatch(JSON.stringify(rows),/secret|digest|bytes/);
  const url=media.cover(rows,visit).uri;
- return {photos,rows,visit,stay,url,row,model};
+ return {photos,rows,visit,stay,url,row,model,reads,candidates};
 }
 test('stored visit and lodging use only opaque local URLs with credit',async()=>{
  const {rows,visit,stay,url,photos}=setup();
@@ -79,4 +89,23 @@ test('a failed local cover keeps a unique licensed alternative for the same venu
  for(const candidates of [[wrong],[binding,binding],[{...binding,identityVerified:false}],[{...binding,...stay}]]){
   assert.equal(photos.decorate(model,candidates)[0].displayImages.length,1);
  }
+});
+
+test('opening a program reads zero files and a requested candidate is read only once',async()=>{
+ const {photos,model,row,visit,reads,candidates}=setup();
+ const second={...row,imageId:'second-id',url:'https://example.org/second',attribution:'Other',sha256:'other-hash'};
+ candidates.push(second);
+ const rows=photos.decorate(model,[]);
+ assert.deepEqual(reads,[]);
+ assert.notEqual(rows[0].itemId,row.itemId);
+ assert.doesNotMatch(JSON.stringify(rows),/secret|second-id|example\.org|other-hash|bytes/);
+ const first=media.cover(rows,visit);
+ const next=media.cover(rows,visit,Date.now(),new Set([first.uri]));
+ assert.notEqual(next.uri,first.uri);
+ assert.equal(next.credit,'Other · License');
+ assert.equal((await photos.read(next.uri)).toString(),'rendered');
+ assert.deepEqual(reads,[second.imageId]);
+ candidates.pop();
+ assert.equal(await photos.read(next.uri),null);
+ assert.equal((await photos.read(first.uri)).toString(),'rendered');
 });
