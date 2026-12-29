@@ -172,7 +172,7 @@ async function checkTransferClock(card){
    }
   }
   const first=position('09:30'),last=position('10:00');
-  return first&&last&&first.top===last.top&&first.right<last.left;
+  return first?.right<last?.left&&first.top===last.top;
  });
  assert.ok(ordered,'transfer clock direction or wrapping');
 }
