@@ -12,7 +12,7 @@ import requestChoices from '../mobile/ui/request-choices.cjs';
 const now=Date.parse('2027-01-03T12:00:00Z');
 const source=id=>({id,host:id+'.example.org',pathPrefix:'/places',permission:'operator_reviewed_storage_allowed',
  permissionBasis:'synthetic test',approvedUntil:'2027-12-31T00:00:00Z',venueDays:30,sessionDays:2,allowSearchHints:id==='public'});
-const policy={version:1,policies:['public','restricted'].map(source)};
+const policy={version:1,policies:['public','restricted'].map(id=>source(id))};
 const imagePolicy={version:1,grants:[{id:'photos',host:'photos.example.org',pathPrefix:'/public',licenseLabel:'Synthetic license',
  permissionBasis:'synthetic test',approvedUntil:'2027-01-10T00:00:00Z',metadataStorage:true,remoteDisplay:true,binaryStorage:false,reuse:false}]};
 function venue(key,extra={},policyId='public'){
