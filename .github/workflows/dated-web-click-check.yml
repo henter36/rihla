@@ -29,6 +29,7 @@ jobs:
           test "$(git rev-parse HEAD)" = 836579995ea6649ebac70c72c9d676a94af95df9
           git rev-parse HEAD
           git merge-base --is-ancestor 8eee8685bd32ce53f85ed3993b5715f2863aadb5 HEAD
+          git -c user.name="UI test" -c user.email="test@localhost" merge --no-ff --no-edit 34cb3afe79a77b2f0c4ca825fd3dcd473135a6c0
           git rev-parse 'HEAD^{tree}'
           npm --prefix core ci --no-audit --no-fund
           npm --prefix mobile ci --no-audit --no-fund
