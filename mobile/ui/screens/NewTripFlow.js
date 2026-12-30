@@ -349,6 +349,70 @@ function localReview(api,status){
  return require('../calibration-outcome.cjs').calibrationOutcome(status,api.travelerCase);
 }
 
+function SaveConsent({accepted,setAccepted,text}){
+ return <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>
+    <Txt>{accepted?'☑':'☐'} {text}</Txt>
+   </Pressable>;
+}
+
+function PlanActions({api,reference,checkingSave,busy,error,accepted,setAccepted,checkAgain,saveReference,onCancel,onExit}){
+ if(api.calibrationReadOnly)return <>
+    <Banner tone="info" text={api.chargeNotice}/>
+    <Button title="العودة إلى رحلاتي" onPress={onCancel}/>
+ </>;
+ if(checkingSave)return <View style={s.gap}>
+    {error!==''&&<Banner tone="warn" text={error}/>}
+    <Button title={busy?'جارٍ التحقق…':'تحقق من الحفظ'} disabled={busy} onPress={checkAgain}/>
+    <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy} onPress={onCancel}/>
+ </View>;
+ const previewOnly=!!api.generalPreview;
+ return <>
+   {reference.canSave&&<Txt style={s.muted}>{saveAccess(reference,api)}</Txt>}
+   {previewOnly&&!reference.canSave?
+    <Banner tone="warn" text="يمكنك عرض البرنامج. بعض تفاصيله تحتاج إلى مراجعة قبل الحفظ."/>:
+    <>{!reference.canSave&&<Banner tone="warn" text={rv.SAVE.blocked}/>}</>}
+   {(!previewOnly||reference.canSave)&&<>
+   <SaveConsent accepted={accepted} setAccepted={setAccepted} text={rv.SAVE.consent}/>
+   {error!==''&&<Banner tone="danger" text={error}/>}
+   <Button title={referenceSaveLabel(reference,busy)} disabled={busy||!accepted||!reference.canSave} onPress={saveReference}/></>}
+   <Button variant="quiet" title={previewOnly?'رحلاتي':pilotExitLabel(api,'ابدأ من جديد')} disabled={busy} onPress={onExit}/>
+ </>;
+}
+
+function IncompleteProgram({api,outcome,attempt,busy,checkPrevious,onExit}){
+ return <>
+   <Card style={s.gap}>
+    <Txt weight="bold" accessibilityRole="header" aria-level={2}>{outcome.title}</Txt>
+    {outcome.question&&<Txt>{outcome.question}</Txt>}
+    {outcome.reviewText&&<Txt>{outcome.reviewText}</Txt>}
+    {outcome.missing&&<Txt style={s.muted}>أيام لم تُعدّ: {outcome.missing.join('، ')}</Txt>}
+    <Txt style={s.caption}>{api.operatorPilot?'لم يُحفظ هذا البرنامج. يمكنك قراءة نتيجة المعايرة نفسها دون إرسال جديد.':outcome.hint}</Txt>
+   </Card>
+   {outcome.view&&<ReferencePlan view={outcome.view}/>}
+   {api.operatorPilot&&attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={checkPrevious}/>}
+   <Button title={api.generalPreview?'العودة إلى رحلاتي':pilotExitLabel(api,'عدّل الطلب')} onPress={onExit}/>
+ </>;
+}
+
+function GenerationProgress({wait,onCancel}){
+ return <>
+  <Card style={[s.gap,{alignItems:'center'}]}>
+   <ActivityIndicator color={c.primary} accessibilityLabel="جارٍ التوليد"/>
+   {wait?<><Txt weight="semibold" accessibilityLiveRegion="polite">{wait.stage}</Txt><Txt style={s.muted}>{wait.text}</Txt></>
+    :<Txt style={s.muted}>قد يستغرق دقيقة أو أكثر. لا تغلق الشاشة.</Txt>}
+  </Card>
+  {wait&&<Button variant="outline" title="عد إلى رحلاتي" accessibilityHint="الطلب يكتمل دونك؛ تجده في «رحلاتي»" onPress={onCancel}/>}
+ </>;
+}
+
+function DraftReview({dv,busy,startEdit,startRoute,onReset}){
+ return <>
+  <Draft view={dv} onEdit={dv.expired?null:startEdit}/>
+   {dv.canReview&&<Button title={busy?ap.TEXT.preparing:'جهّز الأماكن والانتقالات'} disabled={busy} onPress={startRoute}/>}
+  <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={onReset}/>
+ </>;
+}
+
 export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
  const [fields,setFields]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
  const [step,setStep]=useState(initialStep(resume));// basics → generating → draft → route → review
@@ -578,6 +642,14 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    if(out.reread){await api.read(attempt).then(d=>showDraft(d,attempt)).catch(()=>null)}
   }finally{saving.current=false;setBusy(false)}
  };
+ const exitPlan=()=>{
+  if(previewOnly||api.operatorPilot){onCancel();return}
+  setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics');
+ };
+ const exitOutcome=()=>{
+  if(previewOnly||api.operatorPilot){onCancel();return}
+  setOutcome(null);setDraft(null);setAttempt(null);onAttempt?.(null);setStep('basics');
+ };
  const placeList=ap.placesView(route);
  // A pending operator request is never a new editable trip. Resume records only carry
  // its ID and destination, not the original form, and checking it needs no form validation.
@@ -611,63 +683,32 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   </Card>}
   {step==='basics'&&!recoveringPilot&&<>{api.operatorPilot&&<Banner tone="info" text={api.calibrationLabel??PILOT_CASE}/>}{!locked&&<Basics form={form} item={api.travelerCase} onChange={setFields}/>}
    {formError&&form.destination.trim()!==''&&<Txt style={s.caption}>{formError}</Txt>}
-   {previewOnly?(!form.choices&&previewControl):<>
+   {previewOnly&&!form.choices&&previewControl}
+   {!previewOnly&&<>
    {api.chargeNotice&&<Banner tone="info" text={api.chargeNotice}/>}
    <Button title="اقترح البرنامج" disabled={busy||!!formError} onPress={generate}/>
    <Txt style={s.caption}>{nt.SEND_NOTE}</Txt>
    {attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={checkPrevious}/>}
    {!api.operatorPilot&&attempt&&error===nt.UNVERIFIED&&<Button variant="quiet" title="ابدأ طلبًا جديدًا" disabled={busy||!!formError} onPress={startOver}/>}</>}</>}
 
-  {step==='generating'&&<Card style={[s.gap,{alignItems:'center'}]}>
-   <ActivityIndicator color={c.primary} accessibilityLabel="جارٍ التوليد"/>
-   {wait?<><Txt weight="semibold" accessibilityLiveRegion="polite">{wait.stage}</Txt><Txt style={s.muted}>{wait.text}</Txt></>
-    :<Txt style={s.muted}>قد يستغرق دقيقة أو أكثر. لا تغلق الشاشة.</Txt>}
-  </Card>}
-  {step==='generating'&&wait&&<Button variant="outline" title="عد إلى رحلاتي" accessibilityHint="الطلب يكتمل دونك؛ تجده في «رحلاتي»" onPress={onCancel}/>}
+  {step==='generating'&&<GenerationProgress wait={wait} onCancel={onCancel}/>
 
   {step==='draft'&&dv&&edit&&<EditPanel edit={edit} busy={busy} onPick={pickOption} onAccept={acceptEdit} onClose={()=>setEdit(null)}/>}
-  {step==='draft'&&dv&&!edit&&<><Draft view={dv} onEdit={dv.expired?null:startEdit}/>
-   {dv.canReview&&<Button title={busy?ap.TEXT.preparing:'جهّز الأماكن والانتقالات'} disabled={busy} onPress={startRoute}/>}
-   <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={()=>{known.current=ap.emptyKnown();setDraft(null);setAttempt(null);setRoute(null);setReview(null);setStep('basics')}}/></>}
+  {step==='draft'&&dv&&!edit&&<DraftReview dv={dv} busy={busy} startEdit={startEdit} startRoute={startRoute}
+   onReset={()=>{known.current=ap.emptyKnown();setDraft(null);setAttempt(null);setRoute(null);setReview(null);setStep('basics')}}/>}
 
   {partial&&<PartialDraft key={attempt+':'+reference.revision} read={api.readPartial}
    requestId={attempt} tripId={draft.trip.id} revision={reference.revision} onBack={onCancel}
    approve={api.approveReference} onSaved={id=>{onAttempt?.(null);onSaved(id,form.destination.trim(),true)}}/>}
   {step==='plan'&&planned&&<>
    <View testID="traveler-program"><GeneralDecision model={draft}/><VisitMediaContext.Provider value={draft.activityMedia}><ReferencePlan requestId={draft.requestId} view={planned} journey={reference.journey}/></VisitMediaContext.Provider></View>
-   {api.calibrationReadOnly&&<>
-    <Banner tone="info" text={api.chargeNotice}/>
-    <Button title="العودة إلى رحلاتي" onPress={onCancel}/>
-   </>}
-   {!api.calibrationReadOnly&&(checkingSave?<View style={s.gap}>
-    {error!==''&&<Banner tone="warn" text={error}/>}
-    <Button title={busy?'جارٍ التحقق…':'تحقق من الحفظ'} disabled={busy} onPress={checkAgain}/>
-    <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy} onPress={onCancel}/>
-   </View>:<>
-   {reference.canSave&&<Txt style={s.muted}>{saveAccess(reference,api)}</Txt>}
-   {previewOnly&&!reference.canSave?
-    <Banner tone="warn" text="يمكنك عرض البرنامج. بعض تفاصيله تحتاج إلى مراجعة قبل الحفظ."/>:
-    <>{!reference.canSave&&<Banner tone="warn" text={rv.SAVE.blocked}/>}</>}
-   {(!previewOnly||reference.canSave)&&<>
-   <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>
-    <Txt>{accepted?'☑':'☐'} {rv.SAVE.consent}</Txt>
-   </Pressable>
-   {error!==''&&<Banner tone="danger" text={error}/>}
-   <Button title={referenceSaveLabel(reference,busy)} disabled={busy||!accepted||!reference.canSave} onPress={saveReference}/></>}
-   <Button variant="quiet" title={previewOnly?'رحلاتي':pilotExitLabel(api,'ابدأ من جديد')} disabled={busy} onPress={()=>{if(previewOnly||api.operatorPilot){onCancel();return}setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics')}}/></>)}
+   <PlanActions api={api} reference={reference} checkingSave={checkingSave} busy={busy} error={error}
+    accepted={accepted} setAccepted={setAccepted} checkAgain={checkAgain} saveReference={saveReference}
+    onCancel={onCancel} onExit={exitPlan}/>
   </>}
 
-  {step==='outcome'&&outcome&&<>
-   <Card style={s.gap}>
-    <Txt weight="bold" accessibilityRole="header" aria-level={2}>{outcome.title}</Txt>
-    {outcome.question&&<Txt>{outcome.question}</Txt>}
-    {outcome.reviewText&&<Txt>{outcome.reviewText}</Txt>}
-    {outcome.missing&&<Txt style={s.muted}>أيام لم تُعدّ: {outcome.missing.join('، ')}</Txt>}
-    <Txt style={s.caption}>{api.operatorPilot?'لم يُحفظ هذا البرنامج. يمكنك قراءة نتيجة المعايرة نفسها دون إرسال جديد.':outcome.hint}</Txt>
-   </Card>
-   {outcome.view&&<ReferencePlan view={outcome.view}/>}
-   {api.operatorPilot&&attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={checkPrevious}/>}
-   <Button title={previewOnly?'العودة إلى رحلاتي':pilotExitLabel(api,'عدّل الطلب')} onPress={()=>{if(previewOnly||api.operatorPilot){onCancel();return}setOutcome(null);setDraft(null);setAttempt(null);onAttempt?.(null);setStep('basics')}}/></>}
+  {step==='outcome'&&outcome&&<IncompleteProgram api={api} outcome={outcome} attempt={attempt}
+   busy={busy} checkPrevious={checkPrevious} onExit={exitOutcome}/>
 
   {step==='route'&&note&&<Banner tone="info" text={note}/>}
   {step==='route'&&routeView&&<><RouteStep view={routeView} locality={locality} search={api.search} open={open} onOpen={setOpen} onPick={pick} onMode={mode}
@@ -708,9 +749,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
      <Txt weight="semibold">{d.title}</Txt>
      {d.legs.map(l=><View key={l.key}><Txt>{l.text}</Txt><Txt style={s.caption}>{l.detail}</Txt></View>)}
     </Card>)}
-   <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>
-     <Txt>{accepted?'☑':'☐'} أفهم أن الأنشطة مرشحات غير مؤكدة التوفر، ولا حجز.</Txt>
-    </Pressable>
+   <SaveConsent accepted={accepted} setAccepted={setAccepted} text="أفهم أن الأنشطة مرشحات غير مؤكدة التوفر، ولا حجز."/>
     <Button title={busy?'جارٍ الحفظ…':'احفظ الرحلة'} disabled={busy||!accepted} onPress={approve}/>
    </>}</>}
  </ScrollView>
