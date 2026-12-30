@@ -28,7 +28,7 @@ const ap=require('../auto-places.cjs');
 const am=require('../auto-mode.cjs');
 const fm=require('../fixed-model.cjs');
 const rv=require('../reference-plan-view.cjs');
-const {recoverWholeSave,uncertainWholeSave}=require('../program-refresh.cjs');
+const {recoverWholeSave,recoverDaySave,uncertainWholeSave}=require('../program-refresh.cjs');
 const {savedRevision}=require('../whole-journey.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
@@ -533,7 +533,8 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const [checkingSave,setCheckingSave]=useState(false);
  const saving=useRef(false);
  const verifySave=async failure=>{
-  const saved=await (previewOnly?api.generalPreview.recoverSave(draft):recoverWholeSave(api,attempt,draft,failure)).catch(()=>null);
+  const recover=reference.journey?recoverWholeSave:recoverDaySave;
+  const saved=await (previewOnly?api.generalPreview.recoverSave(draft):recover(api,attempt,draft,failure)).catch(()=>null);
   if(!alive.current)return;
   if(!saved){
    setError('لم نتمكن من تأكيد الحفظ. يمكنك التحقق من حالة الطلب دون إعادة الحفظ أو البحث.');
@@ -567,7 +568,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    onSaved(id,r?.trip?.destination??form.destination.trim(),reference.draftOnly,revision,reference.journey);
   }catch(e){
    if(!alive.current)return;
-   if(reference.journey&&uncertainWholeSave(e)){
+   if((reference.journey||draft?.referencePlan)&&uncertainWholeSave(e)){
     setCheckingSave(true);
     await verifySave(e);
     return;
