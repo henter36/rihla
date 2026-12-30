@@ -13,7 +13,11 @@ test('day plan: lost approval then lost read can be confirmed with only status a
   const reads=[];
   const api={
     async jobStatus(id){reads.push(id);return status},
-    async savedModel(id){reads.push(id);if(reads.length===2)throw new Error('offline');return model},
+    async savedModel(id){
+      reads.push(id);
+      if(reads.length===2){throw new Error('offline')}
+      return model;
+    },
   };
   await assert.rejects(refresh.recoverDaySave(api,requestId,draft,lost),/offline/);
   assert.deepEqual(await refresh.recoverDaySave(api,requestId,draft,{unverifiedReceipt:true}),{id:'trip'});
