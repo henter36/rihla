@@ -10,11 +10,18 @@ import {generalOperatorLaunchOptions} from '../../scripts/research-general-opera
 import {syntheticTravelerAnswerTransport} from '../../scripts/research-general-traveler-answer-fixture.mjs';
 import {openGeneralOperatorArchive} from '../../server/reference-general-operator-archive.mjs';
 
+const proposed=process.argv.includes('--proposed-dates');
 async function verifyCards(page){
  await page.getByText('خطة تحتاج استكمالًا',{exact:true}).waitFor();
- await page.getByText('لم يرد جدول يومي',{exact:true}).waitFor();
+ if(proposed){
+  await page.getByTestId('proposed-dates').waitFor();
+  await page.getByText('زيارة مرنة تجريبية',{exact:true}).first().waitFor();
+ }else{
+  await page.getByText('تواريخ السفر غير محددة',{exact:true}).waitFor();
+  await page.getByText('لم يرد جدول يومي',{exact:true}).waitFor();
+  assert.equal(await page.getByTestId('schedule-entry').count(),0);
+ }
  assert.equal(await page.getByTestId('travel-option').count(),2);
- assert.equal(await page.getByTestId('schedule-entry').count(),0);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
 }
 
@@ -29,7 +36,12 @@ async function exercise(browser,width,loss){
    {testOnly:true,travelerAnswer:true,model:options.model,reopen,recoveryOnly:true,env:{}}:
    {...options,testTransport:async(body,callbacks)=>{
     assert.equal(++calls,1);
-    return syntheticTravelerAnswerTransport(body,callbacks);
+    const input=JSON.parse(body.input);
+    assert.equal(input.startDate??null,null);
+    assert.equal(input.endDate??null,null);
+    // Only the synthetic answer proposes dates. Keep the real request undated.
+    const fixture=proposed?{...body,input:JSON.stringify({...input,startDate:'2027-06-01',endDate:'2027-06-02'})}:body;
+    return syntheticTravelerAnswerTransport(fixture,callbacks);
    }});
   web=await startGeneralOperator(process.argv[2],{...settings,owner,requestId,recoveryOnly:reopen},
    {dropStages:loss&&!reopen?['run','save']:[]});
@@ -69,12 +81,13 @@ async function exercise(browser,width,loss){
   const visibleMs=Math.round(performance.now()-started);
   await verifyCards(page);
   const original=bytes(),draft=api().result(requestId).travelerAnswer;
-  assert.deepEqual(draft.view.days,[]);
+  assert.deepEqual(draft.view.days.map(day=>day.date),proposed?['2027-06-01','2027-06-02']:[]);
   await click('احفظ في رحلاتي');
   await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
   assert.deepEqual(web.dropped(),loss?['run','save']:[]);
   await close();
   await launch();
+  if(proposed)await page.getByText('فترة مقترحة',{exact:true}).waitFor();
   await click('افتح البرنامج');
   await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
   await verifyCards(page);
@@ -88,7 +101,7 @@ async function exercise(browser,width,loss){
   assert.deepEqual(errors,[]);
   assert.deepEqual(posts.filter(p=>p!=='/general/sessions'),[
    '/general/preview','/general/finalize','/general/run','/itineraries/'+requestId+'/approve']);
-  console.log(JSON.stringify({width,loss,visibleMs,interactions,calls,paidCalls:0,unchanged:true}));
+  console.log(JSON.stringify({width,loss,proposed,visibleMs,interactions,calls,paidCalls:0,unchanged:true}));
  }catch(error){
   console.error(error.message.slice(0,300),await page?.locator('body').innerText().then(t=>t.slice(-450)).catch(()=>''));
   throw error;
