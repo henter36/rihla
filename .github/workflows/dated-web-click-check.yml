@@ -1,0 +1,241 @@
+name: Chrome preview feedback
+on:
+  push:
+    branches: ['ui/603-edit-reasons-chrome']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 12af3f378a294aaf3e39b9fe213f156b9c8a3685
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Verify checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = 12af3f378a294aaf3e39b9fe213f156b9c8a3685
+          git rev-parse HEAD
+          git merge-base --is-ancestor 8eee8685bd32ce53f85ed3993b5715f2863aadb5 HEAD
+          git rev-parse 'HEAD^{tree}'
+          npm --prefix core ci --no-audit --no-fund
+          npm --prefix mobile ci --no-audit --no-fund
+          npm run build
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.57.0
+          export CHROME_BIN="$(which google-chrome)"
+          google-chrome --version
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/general"
+          mkdir -p "$RUNNER_TEMP/shots"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/check-traveler-answer.mjs')
+          s=p.read_text()
+          for key,label,focus in [('loading.waitFor();','loading','loading'),("summary.includes('6 ساعات')",'hours',"program.getByTestId('travel-option').first()"),('يتداخل وقت البديل مع','activity',"page.getByText(/يتداخل وقت البديل مع/)"),('يتعارض وقت السفر مع','flight',"page.getByText(/يتعارض وقت السفر مع/)")]:
+           line=next(l for l in s.splitlines() if key in l)
+           extra="if(!loss){await "+focus+".evaluate(e=>e.scrollIntoView({block:'center'}));await page.screenshot({path:process.env.RUNNER_TEMP+'/shots/'+viewport.width+'-"+label+".png'})}"
+           s=s.replace(line,line+chr(10)+'   '+extra)
+          Path('scripts/feedback.mjs').write_text(s)
+          PY
+          node scripts/feedback.mjs "$RUNNER_TEMP/general" --activities
+          cat > scripts/shift-check.mjs <<'SHIFT'
+          // Local Chrome regression. Use the traveler-general web export and --test-answer transport only.
+          import assert from 'node:assert/strict';
+          import {mkdtempSync,rmSync,realpathSync} from 'node:fs';
+          import {tmpdir} from 'node:os';
+          import {join} from 'node:path';
+          import {chromium} from 'playwright-core';
+          import {startGeneralOperator,enterTravelerWeb} from './general-browser.mjs';
+          import {openTestAnswerOperator} from './test-answer-library.mjs';
+          import {generalOperatorLaunchOptions} from '../../scripts/research-general-operator-web.mjs';
+          import {syntheticTravelerAnswer} from '../../scripts/research-general-traveler-answer-fixture.mjs';
+          import {openGeneralOperatorArchive} from '../../server/reference-general-operator-archive.mjs';
+          
+          function sample(body,callbacks,kind){
+           const input=JSON.parse(body.input);
+           const invalid=kind==='invalid'||kind==='offset';
+           const raw=syntheticTravelerAnswer({...body,input:JSON.stringify({...input,startDate:invalid?'2027-02-28':'2027-06-01',endDate:invalid?'2027-03-01':'2027-06-02'})});
+           const answer=JSON.parse(raw.output[0].content[0].text);
+           const [a,b]=answer.days;
+           a.zone='Europe/Madrid';b.zone=kind==='london'?'Europe/London':a.zone;
+           const unknown=kind==='unknown';
+           a.schedule=[{...a.schedule[0],kind:'transport',title:'انتقال ليلي',place:null,mode:'train',
+            start:'2027-06-01T23:30:00+02:00',end:unknown?null:'2027-06-02T01:30:00+02:00',durationMinutes:unknown?null:120}];
+           const start=kind==='boundary'?'01:45':'01:40';
+           b.schedule=[{...b.schedule[0],title:'جولة مرنة',start,end:kind==='boundary'?'02:15':'02:10',durationMinutes:30}];
+           b.optionalIdeas=[{...b.schedule[0],title:'جولة بديلة',start:'01:15',end:'01:45'}];
+           if(invalid){
+            const [start,end]=kind==='invalid'?['2027-02-29T00:30:00+01:00','2027-02-29T01:30:00+01:00']:['2027-03-01T14:30:00+15:00','2027-03-01T15:30:00+15:00'];
+            Object.assign(a.schedule[0],{start,end,durationMinutes:60});
+            Object.assign(b.schedule[0],{start:'01:00',end:'01:30'});
+            Object.assign(b.optionalIdeas[0],{start:'00:45',end:'01:15'});
+           }
+           if(kind==='dateline'){
+            a.date='2027-06-02';a.zone='Asia/Tokyo';b.date='2027-06-01';b.zone='America/Los_Angeles';
+            Object.assign(a.schedule[0],{mode:'flight',start:'2027-06-02T00:00:00+09:00',end:'2027-06-01T19:00:00-07:00',durationMinutes:660});
+            Object.assign(b.schedule[0],{start:'19:10',end:'19:40'});
+            Object.assign(b.optionalIdeas[0],{start:'18:45',end:'19:15'});
+           }
+           raw.output[0].content[0].text=JSON.stringify(answer);
+           callbacks.onRawResponse(Buffer.from(JSON.stringify(raw)),{httpStatus:200,providerRequestId:null});
+           return raw;
+          }
+          
+          async function exercise(browser,width,loss,kind){
+           const store=realpathSync(mkdtempSync(join(tmpdir(),'rihla-undated-')));
+           const {owner,options}=generalOperatorLaunchOptions(['--test-answer',store],{CHROME_BIN:process.env.CHROME_BIN});
+           const posts=[],errors=[];
+           let calls=0,interactions=0,requestId,page,settings,web;
+           async function launch(){
+            const reopen=!!requestId;
+            settings=openTestAnswerOperator(store,reopen?
+             {testOnly:true,travelerAnswer:true,model:options.model,reopen,recoveryOnly:true,env:{}}:
+             {...options,testTransport:async(body,callbacks)=>{
+              assert.equal(++calls,1);
+              return sample(body,callbacks,kind);
+             }});
+            web=await startGeneralOperator(process.argv[2],{...settings,owner,requestId,recoveryOnly:reopen},
+             {dropStages:loss?['run','save','edit']:[]});
+            page=await browser.newPage({serviceWorkers:'block',viewport:{width,height:844}});
+            page.setDefaultTimeout(10000);
+            page.on('pageerror',error=>errors.push(error.message));
+            page.on('request',req=>{
+             if(req.method()==='POST')posts.push(new URL(req.url()).pathname);
+            });
+            const state=page.waitForResponse(r=>r.url().endsWith('/general/sessions')).then(r=>r.json());
+            await enterTravelerWeb(page,web);
+            const session=await state;
+            if(reopen)assert.equal(session.requestId,requestId);
+            else requestId=session.requestId;
+           }
+           async function close(){
+            await page?.close();page=null;
+            await web?.close();web=null;
+            settings?.access.close();settings=null;
+           }
+           async function click(name){
+            await page.getByRole('button',{name,exact:true}).click();interactions++;
+           }
+           const api=()=>settings.access.forOwner(owner);
+           function bytes(){
+            const {receipt,binding}=api().recover(requestId);
+            return openGeneralOperatorArchive(store).read({...receipt,binding}).bytes;
+           }
+           try{
+            await launch();
+            await click('ابدأ');
+            await click('مدريد');
+            await page.getByRole('textbox',{name:'مدينة المغادرة',exact:true}).fill('الرياض');interactions++;
+            const started=performance.now();
+            await click('اقترح البرنامج');
+            await page.getByTestId('traveler-program').waitFor();
+            const visibleMs=Math.round(performance.now()-started);
+            const original=bytes(),draft=api().result(requestId).travelerAnswer;
+            const btn=name=>page.getByRole('button',{name,exact:true});
+            const shot=async label=>{
+             assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+             await page.screenshot({path:process.env.RUNNER_TEMP+'/shots/shift-'+width+'-'+kind+'-'+loss+'-'+label+'.png'});
+            };
+            assert.equal(draft.view.days.length,2);
+            await click('عرض اليوم 1');
+            await page.getByText(/انتقال ليلي/).first().waitFor();
+            const transfer=page.getByTestId('schedule-entry').first();
+            await transfer.scrollIntoViewIfNeeded();
+            const timing=await transfer.innerText();
+            const invalid=kind==='invalid'||kind==='offset';
+            if(invalid){
+             assert.ok(draft.review.unresolved.some(f=>f.id==='day-1-entry-1'&&f.code==='ENTRY_TIMING_UNRESOLVED'));
+             assert.ok(timing.includes(kind==='invalid'?'00:30':'14:30'));
+            }else if(kind==='dateline'){
+             assert.match(timing,/00:00.*19:00/s);
+            }else{
+            assert.match(timing,/23:30/);
+            if(kind==='unknown')assert.doesNotMatch(timing,/01:30/);
+            else assert.match(timing,/01:30/);
+            }
+            await shot('transfer');
+            await click('احفظ في رحلاتي');
+            await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
+            assert.deepEqual(web.dropped(),loss?['run','save']:[]);
+            await close();await launch();
+            await click('افتح البرنامج');
+            await click('عرض اليوم 2');
+            const before=api().trips.list()[0];
+            assert.deepEqual(before.view,draft.view);
+            const boundary=kind==='boundary',blocked=kind==='overlap'||kind==='dateline';
+            const earlier=kind==='dateline'?'18:55':invalid?'00:45':boundary?'01:30':'01:25',next=kind==='dateline'?'19:25':blocked?'01:55':earlier;
+            const shift=clock=>'غيّر وقت جولة مرنة إلى '+clock;
+            await btn(shift(next)).waitFor();
+            assert.equal(await btn(shift(earlier)).count(),blocked?0:1);
+            await shot('choices');
+            if(!boundary){
+             await click('تعديل جولة مرنة');
+             await click('استبدل جولة مرنة');
+             await click('عاين جولة بديلة');
+             if(!blocked){
+              await btn('اعتمد الاستبدال').waitFor();
+              await btn('اعتمد الاستبدال').scrollIntoViewIfNeeded();
+              await shot('allowed');
+              await click('إلغاء التعديل');
+              assert.deepEqual(api().trips.list()[0],before);
+             }else{
+             await page.getByText(/وقت البديل لا يتوافق/).waitFor();
+             assert.equal(await btn('اعتمد الاستبدال').count(),0);
+             assert.deepEqual(api().trips.list()[0],before);
+             await shot('rejected');
+             }
+            }
+            await click(shift(next));
+            await page.getByTestId('schedule-entry').filter({hasText:new RegExp(next+'.? — ')}).first().waitFor();
+            await page.waitForFunction(()=>!document.body.innerText.includes('جارٍ التحقق'));
+            const saved=api().trips.list()[0];
+            assert.equal(saved.revision,3);
+            assert.equal(saved.view.days[1].schedule[0].start,next);
+            assert.deepEqual(saved.view.days[0],draft.view.days[0]);
+            assert.deepEqual(web.dropped(),loss?['edit']:[]);
+            await close();await launch();
+            await click('افتح البرنامج');await click('عرض اليوم 2');
+            await page.getByTestId('schedule-entry').filter({hasText:new RegExp(next+'.? — ')}).first().waitFor();
+            await page.getByTestId('schedule-entry').first().scrollIntoViewIfNeeded();
+            await shot('reopened');
+            await click('ملخص الأيام');await click('عرض اليوم 1');
+            assert.equal(await page.getByTestId('schedule-entry').first().innerText(),timing);
+            assert.deepEqual(api().trips.list()[0],saved);
+            assert.deepEqual(bytes(),original);
+            assert.equal(calls,1);assert.deepEqual(errors,[]);
+            const writes=posts.filter(p=>p!=='/general/sessions');
+            assert.deepEqual(writes,['/general/preview','/general/finalize','/general/run','/itineraries/'+requestId+'/approve',...(!boundary?['/general/trips/edit-preview']:[]),'/trips/'+before.id+'/reference-visit-edit/approve']);
+            console.log(JSON.stringify({width,kind,loss,visibleMs,interactions,calls,paidCalls:0,unchanged:true,next}));
+           }catch(error){
+            console.error(error.message.slice(0,300),await page?.locator('body').innerText().then(t=>t.slice(-450)).catch(()=>''));
+            throw error;
+           }finally{await close();rmSync(store,{recursive:true,force:true})}
+          }
+          const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
+          try{
+           for(const width of [320,360,390])for(const loss of [false,true])await exercise(browser,width,loss,'overlap');
+           for(const kind of ['boundary','unknown','london','invalid','offset','dateline'])await exercise(browser,360,true,kind);
+          }finally{await browser.close()}
+          
+          
+          
+          SHIFT
+          node scripts/shift-check.mjs "$RUNNER_TEMP/general"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: feedback
+          path: ${{ runner.temp }}/shots/*.png
+          retention-days: 1
