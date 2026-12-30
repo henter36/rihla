@@ -18,6 +18,12 @@ function previousOrigin(api){
  }catch{/* An unavailable prior trip cannot block a new request. */}
  return null;
 }
+// Pre-944 operators only expose list(). Never retry a failed scoped read
+// through that broader API, even if the selected archive is unavailable.
+export function tripsForRequest(trips,requestId){
+ if(typeof trips.listForRequest==='function')return trips.listForRequest(requestId);
+ return trips.list().filter(trip=>trip.requestId===requestId);
+}
 export async function ownerSession(access,owner,requestId,answerEntry=false){
  const api=access.forOwner(owner);
  const state=requestId===undefined?await api.createSession():await api.recover(requestId);
@@ -35,7 +41,7 @@ export async function ownerSession(access,owner,requestId,answerEntry=false){
   },
   result:(key=id)=>api.result(key),
   trips:{
-   list:()=>api.trips.list(),
+   list:(activeId=id)=>tripsForRequest(api.trips,activeId),
    detail:key=>api.trips.get(key),
    save:(binding,...intent)=>api.trips.save(binding.requestId??id,binding,...intent),
    preview:command=>api.trips.previewEdit(command),
