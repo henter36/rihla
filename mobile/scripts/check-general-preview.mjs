@@ -83,9 +83,10 @@ function read(page,path){
 }
 async function cardProof(page,stage){
  const card=page.getByTestId('schedule-visit').first();
- await card.getByTestId('visit-no-photo').waitFor();
+ await card.waitFor();
+ assert.equal(await card.getByTestId('visit-no-photo').count(),0);
  await card.getByText(/وصف تجريبي/).waitFor();
- await card.getByRole('link',{name:/مصدر النشاط/}).first().waitFor();
+ assert.equal(await card.getByRole('link',{name:/مصدر النشاط|المصدر:/}).count(),0);
  if(process.env.RIHLA_UI_PROOF)await capture(page,card,stage);
 }
 async function verifyCards(page,stage){
@@ -95,6 +96,8 @@ async function verifyCards(page,stage){
  await page.getByTestId('v32-photo-madrid').locator('img').evaluate(img=>img.decode());
  const stay=page.getByTestId('stay-option');
  assert.equal(await stay.count(),2);
+ assert.equal(await stay.getByTestId('visit-no-photo').count(),0);
+ for(const item of await stay.all())assert.doesNotMatch(await item.innerText(),/مصدر الخيار|example\.invalid/);
  const flights=page.getByTestId('travel-option');
  assert.equal(await flights.count(),2);
  for(const [i,name] of ['first','second'].entries()){
@@ -102,7 +105,7 @@ async function verifyCards(page,stage){
   await option.getByText(/طيران/).first().waitFor();
   await option.getByText('رحلة تجريبية '+name,{exact:false}).waitFor();
   await option.getByText(/السعر غير محدد/).waitFor();
-  assert.deepEqual(await option.getByRole('link').allTextContents(),['مصدر الخيار · '+name+'.example.invalid']);
+  assert.doesNotMatch(await option.innerText(),/مصدر الخيار|example\.invalid/);
  }
  const flight=flights.first();
  await stay.first().getByText('العنوان غير محدد').waitFor();
@@ -257,6 +260,70 @@ async function checkCrossing(page,journey,lost){
  assert.equal(await page.getByText('غير محسوم لهذه الليلة',{exact:true}).count(),0);
  console.log(JSON.stringify({arrival:back.arriveAt,departure:back.departAt,endDate:journey.endDate,arrivalDay:lost}));
 }
+async function submitRequest(page,web,{label,input,lost,requestId,viewport,writes}){
+ await firstStep(page,input);
+ if(label==='cards'){
+  const calendar=page.getByTestId('travel-range');
+  await calendar.getByText('4 أيام',{exact:true}).waitFor();
+  await calendar.getByRole('button',{name:/العودة ·/}).click();
+  await controls(page).date('2027-05-02');
+  await calendar.getByText('3 أيام',{exact:true}).waitFor();
+  if(process.env.RIHLA_CARD_PROOF)await capture(page,calendar,'calendar');
+  await controls(page).click('مسح التاريخين');
+  await calendar.getByText('الفترة مرنة').waitFor();
+  await controls(page).date(input.startDate);
+  await controls(page).date(input.endDate);
+ }
+ assert.equal(await page.getByText('متصل بخادم التطوير المحلي',{exact:true}).count(),0);
+ await details(page,input);
+ const {button}=controls(page);
+ assert.equal(await button('عاين مدخلات الرحلة').count(),0);
+ if(label==='free'&&process.env.RIHLA_UI_PROOF)await capture(page,button('اقترح البرنامج'),'request');
+ assert.deepEqual(writes,[{path:'/general/sessions',body:{}}]);
+ const previewRead=read(page,'/general/preview').catch(()=>null);
+ const recovery=lost?null:read(page,'/general/run').catch(()=>null);
+ const draftRead=page.waitForResponse(r=>r.url().endsWith('/itineraries/'+requestId)).catch(()=>null);
+ await button('اقترح البرنامج').waitFor();
+ const started=Date.now();
+ await button('اقترح البرنامج').dblclick();
+ count(page,2);
+ const preview=await previewRead;
+ assert.equal(preview.requestId,requestId);
+ assert.equal(preview.status,'preview');
+ assert.equal(preview.locked,false);
+ const payload={requestId:preview.requestId,...input};
+ assert.deepEqual(writes.filter(w=>w.path==='/general/preview'),[{path:'/general/preview',body:{input:payload}}]);
+ const evidence={label,lost,viewport,payload,inputFingerprint:preview.inputFingerprint,requestFingerprint:preview.requestFingerprint,
+  throughPreview:interactions.get(page),gaps:preview.contractGaps};
+ const recorded=lost?await resumeLocked(page,web,requestId):await recovery;
+ assert.equal(recorded.mode,'operator');
+ assert.equal(web.verify(requestId).receipt.receiptId,recorded.receipt.receiptId);
+ assert.equal(recorded.status,'completed');
+ assert.deepEqual(recorded.binding,preview.binding);
+ assert.equal(recorded.networkExecuted,false);
+ assert.equal(recorded.dispatchApproved,false);
+ assert.equal(writes.filter(w=>w.path==='/general/run').length,1);
+ assert.equal(web.executions(),1);
+ const response=await draftRead;
+ assert.equal(response?.status(),200);
+ await page.getByTestId('traveler-program').waitFor();
+ const firstTableMs=Date.now()-started,throughTable=interactions.get(page);
+ const draft=await response.json();
+ return {preview,payload,evidence,recorded,firstTableMs,throughTable,draft};
+}
+async function verifyDraft(page,{label,draft,recorded,writes,payload,preview}){
+ if(label==='cards')await verifyCards(page,'before');
+ if(label==='free')await checkSources(page);
+ if(label==='gap'){
+  assert.equal(draft.canSaveDraft,true);
+  assert.equal(draft.canApprove,false);
+  await page.getByText(/انتقال ناقص/).first().waitFor();
+ }
+ assert.equal(recorded.review?.status,'conditional',JSON.stringify(recorded.review?.issues));
+ assert.equal(draft.canApprove,recorded.review.canSave);
+ assert.deepEqual(writes.filter(w=>w.path==='/general/finalize').map(w=>w.body),[{input:payload,binding:preview.binding}]);
+ assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
+}
 async function exercise(browser,{label,input},lost){
  const web=await checkOperator(resolve(process.argv[2]),lost,label==='gap',label==='cards');
  const viewport=lost?{width:390,height:844}:{width:1366,height:900};
@@ -268,65 +335,10 @@ async function exercise(browser,{label,input},lost){
   const sessionRead=read(page,'/general/sessions');
   await enterTravelerWeb(page,web);
   const {requestId}=await sessionRead;
-  await firstStep(page,input);
-  if(label==='cards'){
-   const calendar=page.getByTestId('travel-range');
-   await calendar.getByText('4 أيام',{exact:true}).waitFor();
-   await calendar.getByRole('button',{name:/العودة ·/}).click();
-   await controls(page).date('2027-05-02');
-   await calendar.getByText('3 أيام',{exact:true}).waitFor();
-   if(process.env.RIHLA_CARD_PROOF)await capture(page,calendar,'calendar');
-   await controls(page).click('مسح التاريخين');
-   await calendar.getByText('الفترة مرنة').waitFor();
-   await controls(page).date(input.startDate);
-   await controls(page).date(input.endDate);
-  }
-  assert.equal(await page.getByText('متصل بخادم التطوير المحلي',{exact:true}).count(),0);
-  await details(page,input);
+  const submission=await submitRequest(page,web,{label,input,lost,requestId,viewport,writes});
+  const {preview,payload,evidence,recorded,firstTableMs,throughTable,draft}=submission;
+  await verifyDraft(page,{label,writes,...submission});
   const {button}=controls(page);
-  assert.equal(await button('عاين مدخلات الرحلة').count(),0);
-  if(label==='free'&&process.env.RIHLA_UI_PROOF)await capture(page,button('اقترح البرنامج'),'request');
-  assert.deepEqual(writes,[{path:'/general/sessions',body:{}}]);
-  const previewRead=read(page,'/general/preview').catch(()=>null);
-  const recovery=lost?null:read(page,'/general/run').catch(()=>null);
-  const draftRead=page.waitForResponse(r=>r.url().endsWith('/itineraries/'+requestId)).catch(()=>null);
-  await button('اقترح البرنامج').waitFor();
-  const started=Date.now();
-  await button('اقترح البرنامج').dblclick();
-  count(page,2);
-  const preview=await previewRead;
-  assert.equal(preview.requestId,requestId);
-  assert.equal(preview.status,'preview');
-  assert.equal(preview.locked,false);
-  const payload={requestId:preview.requestId,...input};
-  assert.deepEqual(writes.filter(w=>w.path==='/general/preview'),[{path:'/general/preview',body:{input:payload}}]);
-  const evidence={label,lost,viewport,payload,inputFingerprint:preview.inputFingerprint,requestFingerprint:preview.requestFingerprint,
-   throughPreview:interactions.get(page),gaps:preview.contractGaps};
-  const recorded=lost?await resumeLocked(page,web,requestId):await recovery;
-  assert.equal(recorded.mode,'operator');
-  assert.equal(web.verify(requestId).receipt.receiptId,recorded.receipt.receiptId);
-  assert.equal(recorded.status,'completed');
-  assert.deepEqual(recorded.binding,preview.binding);
-  assert.equal(recorded.networkExecuted,false);
-  assert.equal(recorded.dispatchApproved,false);
-  assert.equal(writes.filter(w=>w.path==='/general/run').length,1);
-  assert.equal(web.executions(),1);
-  const response=await draftRead;
-  assert.equal(response?.status(),200);
-  await page.getByTestId('traveler-program').waitFor();
-  const firstTableMs=Date.now()-started,throughTable=interactions.get(page);
-  const draft=await response.json();
-  if(label==='cards')await verifyCards(page,'before');
-  if(label==='free')await checkSources(page);
-  if(label==='gap'){
-   assert.equal(draft.canSaveDraft,true);
-   assert.equal(draft.canApprove,false);
-   await page.getByText(/انتقال ناقص/).first().waitFor();
-  }
-  assert.equal(recorded.review?.status,'conditional',JSON.stringify(recorded.review?.issues));
-  assert.equal(draft.canApprove,recorded.review.canSave);
-  assert.deepEqual(writes.filter(w=>w.path==='/general/finalize').map(w=>w.body),[{input:payload,binding:preview.binding}]);
-  assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
   const {journey}=draft;
   assert.equal(journey.origin?.city,input.origin);
   assert.equal(journey.estimatedTotalCost,null);

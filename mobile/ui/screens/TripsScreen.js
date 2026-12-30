@@ -44,11 +44,12 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
    </View>)}
   </Card>}
   {!view.empty&&<View style={s.hero} accessibilityLabel={`الرحلة القادمة ${view.focus.title}`}>
-   <View style={s.heroImage}>
-    {view.focus.countdown&&<View style={s.countdown}><Txt style={s.countdownText}>{view.focus.countdown}</Txt></View>}
-   </View>
    <View style={s.heroBody}>
-    <View><Txt weight="bold" style={s.h2}>{view.focus.title}</Txt><Txt style={s.muted}>{view.focus.meta}</Txt></View>
+    <View style={s.summary}>
+     <Txt weight="bold" style={s.h2}>{view.focus.title}</Txt>
+     {view.focus.countdown&&<View style={s.countdown}><Txt style={s.countdownText}>{view.focus.countdown}</Txt></View>}
+    </View>
+    <Txt style={s.muted}>{view.focus.meta}</Txt>
     <StageProgress stages={view.focus.stages}/>
     <View style={s.row}>
      <Button flex title={view.focus.primaryCta} onPress={()=>onOpenTrip?.(view.focus.id)}/>
@@ -93,8 +94,8 @@ const s=StyleSheet.create({
  header:{flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center'},
  h1:{fontSize:size.xxl},h2:{fontSize:size.xl},muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs},
  hero:{backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:radius.hero,overflow:'hidden'},
- heroImage:{height:120,backgroundColor:'#B7BFB0'},
- countdown:{position:'absolute',top:10,right:12,backgroundColor:'rgba(15,61,57,.88)',borderRadius:8,paddingHorizontal:8,paddingVertical:3},
+ summary:{flexDirection:'row-reverse',flexWrap:'wrap',justifyContent:'space-between',alignItems:'center',gap:space.sm},
+ countdown:{backgroundColor:'rgba(15,61,57,.88)',borderRadius:8,paddingHorizontal:8,paddingVertical:3},
  countdownText:{color:c.onHeader,fontSize:size.sm-1},
  heroBody:{padding:space.lg,gap:space.md},
  row:{flexDirection:'row-reverse',gap:space.sm},
