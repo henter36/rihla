@@ -207,7 +207,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   lock.current=true;setBusy(true);setNotice(null);
   try{setPending(await answerReader(source).options.preview(model,kind,target,id))}
   catch(error){
-   const text=previewMessage(error,kind);
+   const text=previewMessage(error,kind,model.view);
    setNotice({id,text});
   }
   finally{lock.current=false;setBusy(false)}

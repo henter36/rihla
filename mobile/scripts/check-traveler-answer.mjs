@@ -422,6 +422,18 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   assert.equal(await button('احفظ في رحلاتي').count(),0);
   assert.equal(await page.getByRole('button',{name:/غيّر وقت Fixed museum/}).count(),0);
  }
+ async function checkRejectedFlight(){
+  const refusal=page.waitForResponse(r=>r.url().endsWith('/general/trips/edit-preview')&&r.status()===409);
+  await click('راجع اختيار Carrier B');
+  const payload=await (await refusal).json();
+  const message=page.getByText(/يتعارض وقت السفر مع/);
+  await message.waitFor();
+  if(payload.conflicts||process.argv.includes('--expect-conflicts')){
+   assert.deepEqual(payload.conflicts,[{code:'SELECTED_TRAVEL_ACTIVITY_CONFLICT',id:'day-1-entry-2'}]);
+   assert.match(await message.innerText(),/«Fixed museum» في اليوم 1 من 10:00 إلى 11:00/);
+  }else assert.match(await message.innerText(),/جدول الرحلة/);
+  assert.equal(await button('اعتمد الاختيار').count(),0);
+ }
  async function editSaved(){
   const verifyDrop=await loseReadback(page,'**/trips/*/model',loss);
   const changed=official?/11:30. — .12:30/:/12:45. — .13:15/;
@@ -433,9 +445,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   if(!supportsOptions)assert.equal(await optionButtons().count(),0);
   if(exerciseOptions){
    await page.getByText(/غرفة واحدة للمقارنة فقط.*400 EUR/).waitFor();
-   await click('راجع اختيار Carrier B');
-   await page.getByText(/يتعارض وقت السفر مع جدول الرحلة/).waitFor();
-   assert.equal(await button('اعتمد الاختيار').count(),0);
+   await checkRejectedFlight();
    await click('راجع اختيار Hotel B');
    await page.getByText(/أعلى بمقدار 100 EUR/).waitFor();
    await page.getByText('لا يشمل الطيران والمبيت',{exact:true}).first().waitFor();
