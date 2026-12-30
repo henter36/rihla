@@ -10,6 +10,7 @@ import {enterTravelerWeb,startGeneralOperator} from './general-browser.mjs';
 import {exportGeneralOperatorWeb,restrictDesktopEnvironment} from '../../scripts/research-general-operator-web.mjs';
 import {canSave,noNewConflicts} from '../ui/traveler-answer.cjs';
 
+import {allowedWrite,changeActivity,structuralTarget,verifyActivity} from './private-activity-check.mjs';
 import {runArchiveChecks,viewports} from './private-archive-batch.mjs';
 import {checkDay,checkSummary,journeyStatus} from './private-answer-cards.mjs';
 
@@ -37,7 +38,7 @@ function verifyChange(before,after,choice){
 }
 async function session(ctx,settings,stages,exercise,readPath=''){
  const {browser,site,viewport,lost,report,evidence}=ctx;
- const dropStages=lost?stages:[];
+ const dropStages=lost?stages.filter(s=>s!=='preview'):[];
  let reads=0;
  const web=await startGeneralOperator(site,settings,{dropStages});
  let page;
@@ -57,8 +58,8 @@ async function session(ctx,settings,stages,exercise,readPath=''){
     return route.abort();
    }
    if(request.method()==='POST'&&url.pathname!=='/general/sessions'){
-    const stage=url.pathname.endsWith('/reference-visit-edit/approve')?'edit':'save';
-    if(!/^\/(itineraries\/[^/]+|trips\/[^/]+\/reference-visit-edit)\/approve$/.test(url.pathname)||!stages.includes(stage)||writes.includes(stage)){
+    const stage=allowedWrite(url.pathname,request,ctx.target);
+    if(!stage||stage!==stages[writes.length]){
      report.rejected++;
      return route.abort();
     }
@@ -67,7 +68,7 @@ async function session(ctx,settings,stages,exercise,readPath=''){
    return route.continue();
   });
   const button=name=>page.getByRole('button',{name,exact:true});
-  const click=async name=>{await button(name).click();report.interactions++};
+  const click=async(name,scope=page)=>{await scope.getByRole('button',{name,exact:true}).click();report.interactions++};
   const inspectClick=async name=>{await click(name);report.inspectionClicks++};
   let captureMs=0;
   const shot=async label=>{
@@ -151,8 +152,10 @@ async function replay(ctx,settings){
  const before=current();
  assert.equal(before.archiveSha256,digest);
  report.existingConflicts=before.review.conflicts.length;
- const target=candidate(before);
- await session(ctx,settings,target?['edit']:[],async ui=>{
+ const target=candidate(before)??structuralTarget(before,api.trips);
+ const stages=target?['edit']:[];
+ if(target?.command)stages.splice(0,1,'preview',target.command.kind);
+ await session({...ctx,target},settings,stages,async ui=>{
   await ui.button(open).waitFor();
   const start=ui.clock();
   await ui.click(open);
@@ -162,9 +165,15 @@ async function replay(ctx,settings){
   report.cards.opened=await inspect(ui,before.view,'opened');
   if(!target)return;
   await ui.click('عرض اليوم '+(target.index+1));
-  await ui.click(target.label);
-  await ui.button(target.label).waitFor({state:'detached'});
-  verifyChange(before,current(),target.choice);
+  if(target.command){
+   await changeActivity(ui,target);
+   verifyActivity(before,current(),draft.view,target);
+  }else{
+   await ui.click(target.label);
+   await ui.button(target.label).waitFor({state:'detached'});
+   verifyChange(before,current(),target.choice);
+  }
+  report.editKind=target.command?.kind??'time';
   await ui.shot('edited');
   report.edited=true;
  },'/trips/'+encodeURIComponent(before.id)+'/model');
