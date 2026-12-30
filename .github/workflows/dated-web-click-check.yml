@@ -1,4 +1,4 @@
-name: Chrome saved visit feedback
+name: Chrome combined visit checks
 on:
   push:
     branches: ['ui/603-feedback-browser']
@@ -28,6 +28,8 @@ jobs:
           set -eu
           test "$(git rev-parse HEAD)" = 96dcb2991b5b3c1281e91c6c8b3f232de2d9790a
           git rev-parse HEAD
+          git -c user.name="UI test" -c user.email="test@localhost" merge --no-ff --no-edit f5fe2b1af7c5807e86124eeb6afafc29a64b4c57
+          git -c user.name="UI test" -c user.email="test@localhost" merge --no-ff --no-edit e6d4ecf32493589b75503b0f420f06a97af51ae3
           npm --prefix core ci --no-audit --no-fund
           npm --prefix mobile ci --no-audit --no-fund
           npm run build
@@ -36,4 +38,5 @@ jobs:
           export CHROME_BIN="$(which google-chrome)"
           EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/general"
           node scripts/check-traveler-answer.mjs "$RUNNER_TEMP/general" --activities
-          node scripts/check-traveler-answer.mjs "$RUNNER_TEMP/general" --activities --library
+          node scripts/check-traveler-answer.mjs "$RUNNER_TEMP/general" --untimed-archive
+          node scripts/check-traveler-answer.mjs "$RUNNER_TEMP/general" --untimed-archive --no-alternative
