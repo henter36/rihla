@@ -26,7 +26,12 @@ test('no consent tick on either screen; the note sits under the button that send
 });
 
 test('saving and account use keep their own acknowledgements', () => {
-  assert.match(flow, /\{accepted\?'☑':'☐'\} \{rv\.SAVE\.consent\}/);
+  const consent = flow.slice(flow.indexOf('function SaveConsent('),flow.indexOf('function PlanActions('));
+  assert.ok(consent.includes("{accepted?'☑':'☐'} {text}"));
+  assert.ok(consent.includes('onPress={()=>setAccepted(v=>!v)}'));
+  const plan = flow.slice(flow.indexOf('function PlanActions('),flow.indexOf('function IncompleteProgram('));
+  assert.ok(plan.includes('<SaveConsent accepted={accepted} setAccepted={setAccepted} text={rv.SAVE.consent}/>'));
+  assert.ok(plan.includes('disabled={busy||!accepted||!reference.canSave} onPress={saveReference}'));
   assert.match(start, /استخدم معلوماتي المحفوظة لهذه الرحلة فقط/);
 });
 

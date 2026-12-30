@@ -6,6 +6,7 @@ import {homedir,tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {chromium} from 'playwright-core';
+import {tripsForRequest} from './general-owner.mjs';
 import {enterTravelerWeb,startGeneralOperator} from './general-browser.mjs';
 import {exportGeneralOperatorWeb,restrictDesktopEnvironment} from '../../scripts/research-general-operator-web.mjs';
 import {timeChangeLabel} from '../ui/answer-copy.cjs';
@@ -126,7 +127,7 @@ async function replay(ctx,settings){
  const {report,digest,requestId}=ctx;
  const api=settings.access.forOwner(settings.owner);
  const draft=api.result(requestId).travelerAnswer;
- const current=()=>api.trips.list()[0];
+ const current=()=>tripsForRequest(api.trips,requestId)[0];
  report.previouslySaved=!!current();
  if(!report.previouslySaved){
   const allowed=canSave(draft);
