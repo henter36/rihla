@@ -12,6 +12,8 @@ const minute=v=>typeof v==='string'&&literalTime.test(v)?Number(v.slice(0,2))*60
 function absolute(v){
  return typeof v==='string'&&explicitTime.test(v)&&date(v.slice(0,10))&&Number.isFinite(Date.parse(v))?Date.parse(v):null;
 }
+// A timing guard must use the same validated explicit instants as the projection.
+export {absolute as travelerExplicitInstant};
 const stampDate=v=>absolute(v)!==null?v.slice(0,10):null;
 const finding=(code,id)=>({code,id});
 const numbered=(rows,prefix)=>rows.map((row,i)=>({...row,id:prefix+'-'+(i+1)}));

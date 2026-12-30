@@ -124,6 +124,23 @@ test('existing edited trip is opened at its actual revision; exercises do not ov
  assert.equal(proof.finalRevision,proof.initialRevision+proof.exactReplays);
  assert.deepEqual(contents(f.directory),before);assert.equal(f.calls(),1);
 });
+test('an edit accepted with unresolved main travel reopens from its original receipt',async t=>{
+ const form={...input,startDate:'2027-02-28',endDate:'2027-03-01',fixedAppointments:[]};
+ const f=await setup(t,{form,saved:true,alterAnswer:answer=>{
+  Object.assign(answer.outbound.recommended,{departure:'2027-02-29T09:00:00+01:00',arrival:'2027-02-29T13:00:00+01:00'});
+  answer.days[0].schedule=[];
+  Object.assign(answer.days[1].schedule[0],{start:'10:30',end:'11:00',durationMinutes:30});
+ }}),before=contents(f.directory);
+ assert.equal(f.trip.revision,3);
+ assert.equal(f.trip.view.days[1].schedule[0].start,'10:15');
+ assert.ok(f.trip.review.unresolved.some(item=>item.code==='TRAVEL_TIMING_UNRESOLVED'&&item.id==='outbound'));
+ const fetch=t.mock.method(globalThis,'fetch',()=>{throw new Error('network forbidden')});
+ const proof=await replay(f);
+ assert.equal(proof.initialRevision,3);assert.equal(proof.reopened,true);
+ assert.equal(proof.archiveUnchanged,true);assert.equal(proof.sourceUnchanged,true);
+ assert.deepEqual(contents(f.directory),before);assert.equal(f.calls(),1);assert.equal(fetch.mock.callCount(),0);
+});
+
 test('wrong owner, missing request or wrong exact digest cannot select an archive',async t=>{
  const f=await setup(t),before=contents(f.directory);
  for(const [o,id,hash] of [['other',f.requestId,f.sha256],[owner,randomUUID(),f.sha256],[owner,f.requestId,'a'.repeat(64)]]){

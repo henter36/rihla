@@ -1,6 +1,6 @@
 // Modify one explicit local activity window only. Keep all other data and
 // timings unchanged. No assumption about missing neighbouring times.
-import {projectTravelerAnswer} from './reference-traveler-answer-projection.mjs';
+import {projectTravelerAnswer,travelerExplicitInstant} from './reference-traveler-answer-projection.mjs';
 import {fail,jsonHash} from './reference-general-rehearsal-record.mjs';
 import {localInstant} from './research-transport.mjs';
 import {deriveTravelerOptionEdit,isOptionEdit} from './reference-traveler-option-edit.mjs';
@@ -14,9 +14,6 @@ function neighbourBounds(day,j,start,end){
  if(before&&(minute(before.end)===null||minute(before.end)>start))throw conflict();
  if(after&&(minute(after.start)===null||minute(after.start)<end))throw conflict();
 }
-function instant(v){
- return typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?(?:Z|[+-]\d\d:\d\d)$/.test(v)&&Number.isFinite(Date.parse(v))?Date.parse(v):null;
-}
 function travelConflict(projected,day,start,end,context){
  let a,b;
  try{a=Date.parse(localInstant(day.date,start,day.zone));b=Date.parse(localInstant(day.date,end,day.zone))}catch{throw conflict()}
@@ -25,7 +22,7 @@ function travelConflict(projected,day,start,end,context){
  if(arrivals&&a<Date.parse(arrivals.earliest)||departures&&b>Date.parse(departures.latest))throw conflict();
  const segments=[projected.view.outbound,...projected.view.intercity,projected.view.return];
  for(const segment of segments){
-  const p=instant(segment?.selectedOption?.departure),q=instant(segment?.selectedOption?.arrival);
+  const p=travelerExplicitInstant(segment?.selectedOption?.departure),q=travelerExplicitInstant(segment?.selectedOption?.arrival);
   if(p!==null&&q!==null&&a<q&&b>p)throw conflict();
  }
 }
