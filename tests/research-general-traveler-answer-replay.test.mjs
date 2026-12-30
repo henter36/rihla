@@ -4,6 +4,7 @@ import {mkdtempSync,readFileSync,readdirSync,realpathSync,rmSync,writeFileSync,e
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {openGeneralOperatorAccess} from '../server/reference-general-operator-access.mjs';
@@ -208,6 +209,28 @@ test('batch reports a missing archived byte file as a failure without stopping a
  assert.ok(proof.results.some(result=>result.status==='failed'&&result.reason==='archive_unavailable'));
  assert.ok(proof.results.some(result=>result.status==='passed'&&result.proof.reopened));
  assert.deepEqual(contents(f.directory),before);assert.equal(f.calls(),2);
+});
+
+test('batch diagnoses a failed saved-trip read without exposing private fields or stopping another receipt',async t=>{
+ const f=await setup(t,{saved:true,other:true});
+ // Damage only the synthetic saved projection; the original receipt and
+ // response remain eligible. The disposable replay must refuse this trip.
+ const db=new DatabaseSync(join(f.directory,'general-operator-test.sqlite'));
+ try{
+  assert.equal(db.prepare("UPDATE owned_trips SET body=json_set(body,'$.trip.archiveSha256',?) WHERE id=?").run('a'.repeat(64),f.trip.id).changes,1);
+ }finally{db.close()}
+ const before=contents(f.directory);
+ const fetch=t.mock.method(globalThis,'fetch',()=>{throw new Error('PRIVATE NETWORK FORBIDDEN')});
+ const proof=await replayAllNativeTravelerArchives(f.directory,owner,{testOnly:true});
+ assert.equal(proof.status,'failed');
+ assert.deepEqual(proof.counts,{total:2,passed:1,skipped:0,failed:1});
+ const failed=proof.results.find(row=>row.status==='failed');
+ assert.equal(failed.reason,'replay_failed');
+ assert.equal(failed.phase,'save_read');
+ assert.ok(proof.results.some(row=>row.status==='passed'&&row.proof.reopened));
+ assert.doesNotMatch(JSON.stringify(proof),/PRIVATE|private-test-owner|2027-06|[a-f0-9]{64}/);
+ assert.deepEqual(contents(f.directory),before);
+ assert.equal(fetch.mock.callCount(),0);assert.equal(f.calls(),2);
 });
 
 // Exercise the exact production-shaped *local archive format* without ever
