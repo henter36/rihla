@@ -9,6 +9,17 @@ function validate(state,session){
  if(session&&(state.mode!==session.mode||state.requestId!==session.requestId||state.runId!==session.runId))throw new Error('Session changed');
  return state;
 }
+const editReasons=new Set(['REFERENCE_EDIT_WINDOW_CONFLICT','REFERENCE_EDIT_PROTECTED','REFERENCE_EDIT_STALE','REFERENCE_EDIT_INVALID']);
+async function rejection(response,path){
+ const failure=Object.assign(new Error('Rehearsal unavailable'),{status:response.status});
+ if(path==='/general/trips/edit-preview'&&response.status===409){
+  try{
+   const reason=(await response.json())?.error;
+   if(editReasons.has(reason))failure.editReason=reason;
+  }catch{ /* A malformed rejection still has a known HTTP status. */ }
+ }
+ return failure;
+}
 async function openGeneralWebSource(host){
  const base=host.location.origin;
  if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw new Error('Loopback required');
@@ -26,7 +37,7 @@ async function openGeneralWebSource(host){
    // Read the owner record before offering any further write.
    throw Object.assign(new Error('Incomplete rehearsal response',{cause}),{unverifiedReceipt:method==='POST'});
   }
-  throw Object.assign(new Error('Rehearsal unavailable'),{status:response.status});
+  throw await rejection(response,path);
  }
  const get=path=>call('GET',path),post=(path,body)=>call('POST',path,body);
  const session=validate(await post('/general/sessions',{}));
