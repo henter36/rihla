@@ -8,6 +8,7 @@ import {pathToFileURL} from 'node:url';
 import {chromium} from 'playwright-core';
 import {enterTravelerWeb,startGeneralOperator} from './general-browser.mjs';
 import {exportGeneralOperatorWeb,restrictDesktopEnvironment} from '../../scripts/research-general-operator-web.mjs';
+import {timeChangeLabel} from '../ui/answer-copy.cjs';
 import {canSave,noNewConflicts} from '../ui/traveler-answer.cjs';
 
 import {allowedWrite,changeActivity,structuralTarget,verifyActivity} from './private-activity-check.mjs';
@@ -21,8 +22,9 @@ function candidate(trip){
   const index=schedule(trip).findIndex(day=>day.some(e=>e.id===choice.id));
   assert.ok(index>=0);
   const day=schedule(trip)[index],entry=day.find(e=>e.id===choice.id);
-  if(day.filter(e=>e.title===entry.title).length===1)
-   return {index,label:'غيّر وقت '+entry.title+' إلى '+choice.start,choice};
+  const label=timeChangeLabel(entry.title,choice.start);
+  if(day.filter(e=>timeChangeLabel(e.title,choice.start)===label).length===1)
+   return {index,label,choice};
  }
 }
 function verifyChange(before,after,choice){

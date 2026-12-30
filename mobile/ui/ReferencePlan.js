@@ -6,6 +6,7 @@ import {Linking,Pressable,StyleSheet,View} from 'react-native';
 import VisitCover from './VisitCover';
 import DayNavigation from './DayNavigation';
 import {Banner,Card,DayChips,Txt} from './components';
+const {cardLines}=require('./card-lines.cjs');
 const {color:c,space,size}=require('./tokens.cjs');
 
 const {dayChoices,dayNotices}=require('./program-days.cjs');
@@ -17,7 +18,7 @@ const ltr=text=>`\u2066${text}\u2069`;
 export function Visit({v,onOpen}){
  const facts=[v.length,v.opening,v.price,v.availability].filter(Boolean);
  return <View testID="schedule-visit" style={s.card} accessibilityLabel={`${v.time} ${v.title}`}>
-  {v.media&&<VisitCover media={v.media}/>}
+  {v.media&&<VisitCover compact media={v.media}/>}
   <View style={s.top}>
    <Txt style={s.time}>{ltr(v.time)}</Txt>
    {v.fixed&&<Txt style={s.pill}>موعدك الثابت</Txt>}
@@ -28,21 +29,13 @@ export function Visit({v,onOpen}){
   {facts.length>0&&<Txt style={s.facts}>{facts.map(t=>ltrIfClock(t)).join(' · ')}</Txt>}
   {v.about&&<Txt style={s.about}>{v.about}</Txt>}
   {v.status&&<Txt style={[s.caption,{color:TONE[v.status.tone]??c.muted}]}>{v.status.text}</Txt>}
-  {v.media?.lines.map((line,i)=><Txt key={i} style={s.caption}>{line}</Txt>)}
-  {v.media?.sources.map((url,i)=><Pressable key={url} accessibilityRole="link" style={s.link} onPress={()=>Linking.openURL(url).catch(()=>{})}>
-   <Txt style={s.linkText}>مصدر النشاط {i+1} · {new URL(url).hostname}</Txt>
-  </Pressable>)}
+  {v.media&&cardLines(v.media.lines).map(({key,text})=><Txt key={key} style={s.caption}>{text}</Txt>)}
   {onOpen&&<Pressable style={s.link} accessibilityRole="button" onPress={onOpen}>
    <Txt style={s.linkText}>تفاصيل الزيارة · {v.title}</Txt>
   </Pressable>}
-  {(v.map||v.source)&&<View style={s.actions}>
-   {v.map&&<Pressable accessibilityRole="link" accessibilityLabel={`افتح ${v.title} في الخرائط`} onPress={()=>Linking.openURL(v.map).catch(()=>{})} style={s.link}>
-    <Txt style={s.linkText}>افتح في الخرائط</Txt>
-   </Pressable>}
-   {v.source&&<Pressable accessibilityRole="link" accessibilityHint="يفتح المصدر الرسمي" onPress={()=>Linking.openURL(v.source.url).catch(()=>{})} style={s.link}>
-    <Txt style={s.linkText}>المصدر: {v.source.label}</Txt>
-   </Pressable>}
-  </View>}
+  {v.map&&<Pressable accessibilityRole="link" accessibilityLabel={`افتح ${v.title} في الخرائط`} onPress={()=>Linking.openURL(v.map).catch(()=>{})} style={s.link}>
+   <Txt style={s.linkText}>افتح في الخرائط</Txt>
+  </Pressable>}
  </View>;
 }
 // «يفتح 09:00–17:00» keeps its times in order inside Arabic text.

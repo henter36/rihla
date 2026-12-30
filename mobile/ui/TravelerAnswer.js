@@ -4,6 +4,7 @@ import {Txt,Button} from './components';
 import {Costs,Option} from './AnswerOptions';
 import ActivityActions from './ActivityActions';
 import VisitCover,{VisitMediaProvider} from './VisitCover';
+const {copy,timeChangeLabel}=require('./answer-copy.cjs');
 const {modeLabel,localStamp,localText,answerReader,explain,safeLink,canSave}=require('./traveler-answer.cjs');
 const {color:c,size,radius}=require('./tokens.cjs');
 const basis={published:'منشور',estimate:'تقديري',traveler:'من المسافر',unknown:'غير محسوم'};
@@ -30,7 +31,7 @@ function Card({children,...props}){
 function Readable({children}){
  const inCard=React.useContext(InCard);
  if(typeof children!=='string')return React.Children.map(children,item=>typeof item==='string'?<Readable>{item}</Readable>:item);
- const {text,sources}=require('./answer-copy.cjs').copy(children);
+ const {text,sources}=copy(children);
  if(inCard)return text;
  return <>{text}{sources.map((href,i)=><Txt key={href} testID="inline-source" accessibilityRole="link" style={s.url}
   onPress={()=>Linking.openURL(href).catch(()=>{})}>{sources.length===1?'  المصدر':'  ['+(i+1)+']'}</Txt>)}</>;
@@ -92,7 +93,7 @@ function Stay({stay,controls}){
   {!stay.options.length&&<Line>خيار المبيت غير محدد</Line>}
   {stay.options.map(o=><Card testID="lodging-option" key={o.id} style={s.card}>
    <Title>{join(o.name,o.recommended?'موصى به':null)}</Title>
-   <VisitCover compact media={{groupId:stay.id,optionId:o.id,title:o.name}}/>
+   <VisitCover compact media={{groupId:stay.id,optionId:o.id,title:copy(o.name).text}}/>
    <Line>{join(o.area,o.address!==o.area&&o.address)}</Line><Line>الغرفة · {o.room||'غير محددة'}</Line>
    <Details item={o} price={o.pricePerNight} required/>
    <Option group={stay} option={o} controls={controls} kind="select_lodging"/>
@@ -111,11 +112,11 @@ function Entry({entry:e,day,editing,controls,testID,mediaId=e.id}){
   <Txt weight="semibold">{join(kinds[e.kind],timing(e))}</Txt>
   <Title>{e.title}</Title>
   {(e.kind==='activity'||e.kind==='meal')&&<VisitCover compact media={{dayId:day.id,visitId:mediaId,
-   title:e.title,city:e.place?.city||day.city,zone:day.zone,place:e.place?.name,address:e.place?.address}}/>}
+   title:copy(e.title).text,city:e.place?.city||day.city,zone:day.zone,place:e.place?.name,address:e.place?.address}}/>}
   <Place item={e.place} title={e.title}/><Place label="من" item={e.from}/><Place label="إلى" item={e.to}/>
   <Line>{e.mode?modeLabel(e.mode):null}</Line>
   {editing?.choices.filter(choice=>choice.id===e.id).map(choice=><Button key={choice.delta} variant="quiet"
-   disabled={editing.busy} title={'غيّر وقت '+e.title+' إلى '+choice.start} onPress={()=>editing.change(choice)}/>)}
+   disabled={editing.busy} title={timeChangeLabel(e.title,choice.start)} onPress={()=>editing.change(choice)}/>)}
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
   {controls&&e.kind==='activity'&&<ActivityActions controls={controls} day={day} entry={e}
    renderEntry={entry=><Entry entry={entry} day={day} mediaId={entry.replacementOptionId}/>}/>}
@@ -182,6 +183,11 @@ function Program({model,editing,controls}){
   <Lines values={v.notes}/>
  </>;
 }
+function savedNotice({kind,activityId,optionId}){
+ // The removed card no longer exists to host its confirmation.
+ if(kind==='remove_activity')return {removed:true,text:'حُذفت الزيارة من البرنامج. راجع التنقلات المتبقية.'};
+ return {id:activityId||optionId,text:activityId?'حُفظ تعديل الزيارة.':'حُفظ الاختيار دون حجز.'};
+}
 export default function TravelerAnswer({source,trip,onSaved,onBack}){
  const [model,setModel]=useState(null),[error,setError]=useState(false),[busy,setBusy]=useState(false);
  const [readFailed,setReadFailed]=useState(false);
@@ -215,15 +221,15 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   try{
    const next=await (activityId?reader.activities:reader.options).approve(pending);
    setModel(next);
-   setNotice({id:activityId||optionId,text:activityId?'حُفظ تعديل الزيارة.':'حُفظ الاختيار دون حجز.'});
+   setNotice(savedNotice(pending.command));
    lock.current=false;setBusy(false);
   }catch{setError(true);setNotice({id:activityId||optionId,text:'تعذر التحقق من الحفظ. افتح الرحلة مجددًا.'})}
   finally{setPending(null)}
  }
- const controls={reviewActivity,warnings:model?.review.unresolved,activityChoices:trip?model?.activityChoices:null,view:model?.view,pending,notice,busy,saved:!!trip,preview,approve,cancel:()=>setPending(null)};
+ const controls={reviewActivity,warnings:model?.review.unresolved,activityChoices:trip?model?.activityChoices:null,view:model?.view,pending,notice,busy,saved:!!trip,preview,approve,cancel:()=>{setPending(null);setNotice(null)}};
  useEffect(()=>{
   let live=true;
-  setModel(null);setReadFailed(false);
+  setModel(null);setReadFailed(false);setNotice(null);
   answerReader(source).read(trip).then(value=>{if(live)setModel(value)}).catch(()=>{if(live)setReadFailed(true)});
   return ()=>{live=false};
  },[source,trip,attempt]);
@@ -258,6 +264,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   </View>:model&&<Txt>تعذر عرض الجدول من الأرشيف. لم يُرسل طلب جديد.</Txt>}
   <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy&&!error} onPress={onBack}/>
  </ScrollView>
+  {notice?.removed&&<View style={s.footer} accessibilityLiveRegion="polite"><Txt style={s.line}>{notice.text}</Txt></View>}
   {model&&!trip&&!error&&canSave(model)&&<View style={s.footer}><Button title="احفظ في رحلاتي" disabled={busy} onPress={save}/></View>}
  </View>;
 }
