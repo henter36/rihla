@@ -233,6 +233,21 @@ async function checkLandmark(program){
   await card.locator('img').evaluate(node=>node.decode());
  }
 }
+// Lose the real readback only after the disposable operator has answered.
+// This does not supply a response or replace the browser-to-host connection.
+async function loseReadback(page,pattern,loss){
+ if(!loss)return ()=>{};
+ let dropped=false;
+ await page.route(pattern,async route=>{
+  assert.equal(route.request().method(),'GET');
+  const response=await route.fetch({maxRedirects:0});
+  assert.ok(response.ok());
+  await response.dispose();
+  dropped=true;
+  await route.abort();
+ },{times:1});
+ return ()=>assert.ok(dropped);
+}
 async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,afterOpen}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-answer-'));
  const libraryIndex=sharedIndex??(withLibrary?testLibrary(root,madrid.city,madrid.country):undefined);
@@ -381,8 +396,10 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   return {ms,throughSubmit};
  }
  async function saveAndOpen(){
+  const verifyDrop=await loseReadback(page,'**/me/trips',loss);
   await click('احفظ في رحلاتي');
   await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
+  verifyDrop();
   await check();
   assert.deepEqual(web.dropped(),loss?['run','save']:[]);
   if(!official)assert.deepEqual(access.forOwner(owner).trips.list()[0].view.lodging[0].options[0].pricePerNight.evidence,evidence);
@@ -395,9 +412,11 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   assert.equal(await page.getByRole('button',{name:/غيّر وقت Fixed museum/}).count(),0);
  }
  async function editSaved(){
+  const verifyDrop=await loseReadback(page,'**/trips/*/model',loss);
   const changed=official?/11:30. — .12:30/:/12:45. — .13:15/;
   await click(official?'غيّر وقت زيارة مرنة تجريبية إلى 11:30':'غيّر وقت Park visit إلى 12:45');
   await page.getByText(changed).first().waitFor();
+  verifyDrop();
   await check();
   await click('ملخص الأيام');
   if(!supportsOptions)assert.equal(await optionButtons().count(),0);

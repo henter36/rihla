@@ -122,6 +122,7 @@ function range(day,entry){
  if(a!==null&&b!==null&&(!date(day.date)||!day.zone))return {start:a,end:b,basis:'local'};
  return null;
 }
+export {range as travelerEntryRange};
 function scheduleReview(day,conflicts,unresolved){
  const prior=[];
  for(const entry of day.schedule){

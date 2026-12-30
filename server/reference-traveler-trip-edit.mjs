@@ -4,7 +4,7 @@ import {projectTravelerAnswer} from './reference-traveler-answer-projection.mjs'
 import {fail,jsonHash} from './reference-general-rehearsal-record.mjs';
 import {localInstant} from './research-transport.mjs';
 import {deriveTravelerOptionEdit,isOptionEdit} from './reference-traveler-option-edit.mjs';
-import {activityTarget,isProtectedActivity,deriveTravelerActivityEdit,isActivityEdit,reviewActivityPlacement,reviewAppointmentPlacement} from './reference-traveler-activity-edit.mjs';
+import {activityTarget,isProtectedActivity,deriveTravelerActivityEdit,isActivityEdit,reviewActivityPlacement,reviewAppointmentPlacement,reviewCrossDayPlacement} from './reference-traveler-activity-edit.mjs';
 const invalid=()=>fail('REFERENCE_EDIT_INVALID');
 const conflict=()=>fail('REFERENCE_EDIT_WINDOW_CONFLICT');
 const minute=v=>typeof v==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v)?Number(v.slice(0,2))*60+Number(v.slice(3)):null;
@@ -63,9 +63,12 @@ function deriveEdit(projected,context,command){
 // trusted store has checked its receipt and preview fingerprint.
 export function deriveTravelerAnswerEdit(projected,context,command){
  const result=deriveEdit(projected,context,command);
- if(!isOptionEdit(command)&&!isActivityEdit(command)){
+ if(!isOptionEdit(command)&&command.kind!=='remove_activity'){
   const {day,entry}=activityTarget(result.changed,command.activityId);
-  reviewAppointmentPlacement(day,entry,context);
+  if(!isActivityEdit(command))reviewAppointmentPlacement(day,entry,context);
+  // Apply the complete schedule check to new edits only. A saved, fingerprinted
+  // edit must still reopen using the validation that was in effect at its write.
+  reviewCrossDayPlacement(result.changed,day,entry);
  }
  return result;
 }

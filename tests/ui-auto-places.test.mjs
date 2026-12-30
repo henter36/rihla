@@ -89,7 +89,9 @@ test('both flows prepare places and review without a tap; nothing is saved befor
   assert.match(nt, /ap\.prepare\(/);
   assert.match(nt, /return reviewed\(p\.route\.selection,p\.route\.template\)/);
   assert.match(nt, /known\.current,`\$\{attempt\}\|\$\{locality\}`/, 'memory scoped to the request and destination');
-  assert.match(nt, /title="ابدأ من جديد" disabled=\{busy\} onPress=\{\(\)=>\{known\.current=ap\.emptyKnown\(\)/);
+  assert.ok(nt.includes('title="ابدأ من جديد" disabled={busy} onPress={onReset}'));
+  const reset = nt.slice(nt.indexOf('<DraftReview '),nt.indexOf('{partial&&<PartialDraft'));
+  assert.ok(reset.includes('onReset={()=>{known.current=ap.emptyKnown();setDraft(null);setAttempt(null)'));
   assert.match(nt, /title="غيّر مكانًا"/);
   assert.match(nt, /disabled=\{busy\|\|!accepted\} onPress=\{approve\}/, 'saving stays an explicit tap');
   assert.match(ef, /return reviewed\(pid,p\.route\.selection,p\.route\.template\)/);

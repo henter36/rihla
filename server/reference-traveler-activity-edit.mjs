@@ -1,6 +1,6 @@
 // Native private itinerary: structural edits are overlays on a stable slot.
 // An alternative is a model-provided idea from the same day, not a new search.
-import {projectTravelerAnswer} from './reference-traveler-answer-projection.mjs';
+import {projectTravelerAnswer,travelerEntryRange} from './reference-traveler-answer-projection.mjs';
 import {localInstant} from './research-transport.mjs';
 import {fail,jsonHash,uuid} from './reference-general-rehearsal-record.mjs';
 
@@ -89,6 +89,30 @@ function knownOrder(day,index,idea){
 function absoluteDayPoint(day,value){
  const p=point(day,value);
  return p?.basis==='absolute'?p.at:null;
+}
+function certainWindow(day,entry){
+ // The projection already distinguishes valid instants from unresolved
+ // timestamps. Do not promote a normalized invalid date into a conflict.
+ const span=travelerEntryRange(day,entry);
+ return span?.basis==='absolute'&&span.end>span.start?span:null;
+}
+// Local-clock entries on distinct dates in the same known zone cannot
+// overlap. Explicit timestamps (including overnight travel) may do so.
+function separateLocalDates(day,entry,otherDay,other){
+ return day.date&&otherDay.date&&day.date!==otherDay.date&&day.zone&&day.zone===otherDay.zone&&
+  [entry.start,entry.end,other.start,other.end].every(value=>minute(value)!==null);
+}
+export function reviewCrossDayPlacement(projected,day,entry){
+ const target=certainWindow(day,entry);
+ if(!target)return;
+ for(const otherDay of projected.view.days){
+  if(otherDay.id===day.id)continue;
+  for(const other of otherDay.schedule){
+   if(!['activity','transport'].includes(other.kind)||separateLocalDates(day,entry,otherDay,other))continue;
+   const span=certainWindow(otherDay,other);
+   if(span&&target.start<span.end&&target.end>span.start)throw conflict();
+  }
+ }
 }
 function validateDay(day,idea){
  for(const field of ['start','end']){
