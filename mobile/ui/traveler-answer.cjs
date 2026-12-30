@@ -72,8 +72,20 @@ function safeLink(value){
   return url.protocol==='https:'&&!url.username&&!url.password?url.href:null;
  }catch{return null}
 }
+function hasTravelDetails(option){
+ if(!option)return false;
+ const {mode,carrier,serviceNumber,departurePlace,arrivalPlace,departure,arrival,bookingUrl,note}=option;
+ return [mode,carrier,serviceNumber,departurePlace?.name,arrivalPlace?.name,departure,arrival,bookingUrl,note,
+  ...(option.connections??[])].some(value=>value?.trim())||option.price!=null||option.durationMinutes!=null;
+}
+function hasDraftContent(view){
+ if(view.days.some(day=>day.schedule.length||day.optionalIdeas?.some(idea=>idea.title?.trim())))return true;
+ if(view.lodging?.some(stay=>stay.options.some(option=>option.name?.trim())))return true;
+ const travel=[view.outbound,...(view.intercity??[]),view.return];
+ return travel.some(segment=>hasTravelDetails(segment?.recommended)||segment?.alternatives?.some(hasTravelDetails));
+}
 function canSave(result){
- return result.status==='projected'&&result.view.days.some(day=>day.schedule.length)&&result.review.conflicts.length===0;
+ return result.status==='projected'&&result.review.conflicts.length===0&&hasDraftContent(result.view);
 }
 // A recovered edit may retain independent issues in an already saved trip.
 // Match full diagnostics, consuming each previous occurrence only once.

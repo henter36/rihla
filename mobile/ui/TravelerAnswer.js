@@ -159,7 +159,7 @@ function Program({model,editing,controls}){
  const [index,setIndex]=useState(null);
  const {view:v,review}=model;
  const gaps=[...v.unresolved,...review.unresolved.map(f=>explain(v,f))];
- const incomplete=gaps.length||v.question||v.days.some(d=>!d.schedule.length);
+ const incomplete=gaps.length||v.question||!v.days.length||v.days.some(d=>!d.schedule.length);
  return <>
   <View style={s.hero}><Txt weight="bold" style={s.heading}><Readable>{v.overview||'برنامج الرحلة'}</Readable></Txt>
    <Txt style={s.light}>{span(v.period?.startDate,v.period?.endDate)}</Txt></View>
