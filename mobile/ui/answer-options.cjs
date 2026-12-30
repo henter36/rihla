@@ -54,10 +54,10 @@ function optionApi(post,read,equal){
 // Match the projection's explicit timestamps. Date.parse alone rolls invalid dates forward.
 const explicitTime=/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/;
 function instant(value){
- if(typeof value!=='string'||!explicitTime.test(value))return NaN;
+ if(typeof value!=='string'||!explicitTime.test(value))return Number.NaN;
  const date=value.slice(0,10);
  const localDay=new Date(date);
- if(!Number.isFinite(localDay.getTime())||localDay.toISOString().slice(0,10)!==date)return NaN;
+ if(!Number.isFinite(localDay.getTime())||localDay.toISOString().slice(0,10)!==date)return Number.NaN;
  return Date.parse(value);
 }
 function minutesBetween(option){
