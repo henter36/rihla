@@ -109,6 +109,11 @@ def exercise(pw,width):
             consent=page.get_by_role('checkbox',name='أفهم')
             consent.wait_for()
             print(width, 'proposal to visible save consent (ms)', round((time.perf_counter()-started)*1000))
+            cards = page.get_by_test_id('schedule-visit')
+            assert cards.count() == 3
+            assert cards.get_by_role('link', name='في الخرائط').count() > 0
+            assert 'المصدر:' not in page.locator('body').inner_text()
+            assert page.get_by_test_id('visit-no-photo').count() == 0
             snap('plan')
             job=next(r for r in responses if r.url==BASE+'/itineraries/jobs')
             data=job.request.post_data_json
@@ -127,6 +132,7 @@ def exercise(pw,width):
             trip=result['trip']['id']
             click('رجوع إلى رحلاتي')
             page.get_by_text('افتح البرنامج',exact=True).first.wait_for()
+            assert page.get_by_text('بعد 5 أيام', exact=True).is_visible()
             snap('list')
             page.reload()
             connect(page,token)
