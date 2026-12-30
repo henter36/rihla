@@ -2,6 +2,7 @@ import React,{useState} from 'react';
 import {Pressable,StyleSheet,View} from 'react-native';
 import {Txt} from './components';
 import VisitCover from './VisitCover';
+const {cardLines}=require('./card-lines.cjs');
 const {color:c,size}=require('./tokens.cjs');
 const {choices,sourcesFor,stayEstimate,comparison,travelTime}=require('./offer-cards.cjs');
 
@@ -51,7 +52,7 @@ function Compare({set,journey,requestId}){
  return <View style={s.grid}>
   {set.items.map(({item,lines},i)=><View testID={stay?'stay-option':'travel-option'} key={item.id??i} style={[s.option,index===i&&s.selected]}>
    {stay?<Stay group={set.group} item={item} journey={journey} line={lines[0]}/>:<Travel item={item} alternative={i>0}/>}
-   {!stay&&lines.map((line,n)=><Txt key={n}>{line}</Txt>)}
+   {!stay&&cardLines(lines).map(({key,text})=><Txt key={key}>{text}</Txt>)}
    {sourcesFor(journey,set,i).length===0&&<Txt style={s.muted}>لم يرد مصدر لهذا الخيار</Txt>}
    <Txt style={s.muted}>تحقّق من التوفر والسعر قبل الحجز</Txt>
    <Pressable accessibilityRole="button" accessibilityState={{selected:index===i}} onPress={()=>select(i)} style={[s.choose,index===i&&s.chosen]}>
@@ -65,7 +66,7 @@ export default function OfferCards({row,journey,requestId}){
  const lines=sets.length?row.lines.slice(0,row.lines.length-sets.flatMap(set=>set.items.flatMap(entry=>entry.lines)).length):row.lines;
  return <View style={s.group}>
   <Txt weight="bold" style={s.heading}>{row.title}</Txt>
-  {lines.map((line,i)=><Txt key={i}>{line}</Txt>)}
+  {cardLines(lines).map(({key,text})=><Txt key={key}>{text}</Txt>)}
   {sets.length>0&&<Txt style={s.muted}>تفضيل للمقارنة في هذا التبويب فقط. لا يغيّر الجدول ولا ينفّذ حجزًا.</Txt>}
   {sets.map(set=><Compare key={JSON.stringify([requestId,set.kind,set.id])} {...{set,journey,requestId}}/>)}
  </View>;

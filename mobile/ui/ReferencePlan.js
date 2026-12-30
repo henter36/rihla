@@ -6,6 +6,7 @@ import {Linking,Pressable,StyleSheet,View} from 'react-native';
 import VisitCover from './VisitCover';
 import DayNavigation from './DayNavigation';
 import {Banner,Card,DayChips,Txt} from './components';
+const {cardLines}=require('./card-lines.cjs');
 const {color:c,space,size}=require('./tokens.cjs');
 
 const {dayChoices,dayNotices}=require('./program-days.cjs');
@@ -28,7 +29,7 @@ export function Visit({v,onOpen}){
   {facts.length>0&&<Txt style={s.facts}>{facts.map(t=>ltrIfClock(t)).join(' · ')}</Txt>}
   {v.about&&<Txt style={s.about}>{v.about}</Txt>}
   {v.status&&<Txt style={[s.caption,{color:TONE[v.status.tone]??c.muted}]}>{v.status.text}</Txt>}
-  {v.media?.lines.map((line,i)=><Txt key={i} style={s.caption}>{line}</Txt>)}
+  {v.media&&cardLines(v.media.lines).map(({key,text})=><Txt key={key} style={s.caption}>{text}</Txt>)}
   {onOpen&&<Pressable style={s.link} accessibilityRole="button" onPress={onOpen}>
    <Txt style={s.linkText}>تفاصيل الزيارة · {v.title}</Txt>
   </Pressable>}
