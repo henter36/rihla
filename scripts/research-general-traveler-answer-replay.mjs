@@ -18,6 +18,15 @@ import {fail,jsonHash,uuid} from '../server/reference-general-rehearsal-record.m
 
 const invalid=()=>fail('GENERAL_NATIVE_REPLAY_INVALID');
 const mismatch=()=>fail('GENERAL_NATIVE_REPLAY_SOURCE_CHANGED');
+// Only fixed labels from the replay code are reportable. Never emit the
+// underlying assertion/error text (it may contain private trip data).
+class ReplayPhaseError extends Error{
+ constructor(phase,cause){
+  super('GENERAL_NATIVE_REPLAY_FAILED',{cause});
+  this.phase=phase;
+ }
+}
+const failurePhase=error=>error instanceof ReplayPhaseError?error.phase:'copy_or_integrity';
 const digest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const refused=new Set(['REFERENCE_EDIT_INVALID','REFERENCE_EDIT_PROTECTED','REFERENCE_EDIT_WINDOW_CONFLICT']);
 const codes=items=>[...new Set(items.map(item=>item.code))].sort((a,b)=>a.localeCompare(b));
@@ -227,25 +236,38 @@ function scopedCopy(directory,owner,requestId,initial,testOnly){
  });
  return {settings,close(){connection?.close();connection=null}};
 }
-function runCopy({access,owner,reopen},initial,row){
+function runCopy(settings,initial,row){
+ let phase='recover';
+ try{return exerciseCopy(settings,initial,row,next=>{phase=next})}
+ catch(error){throw new ReplayPhaseError(phase,error)}
+}
+function exerciseCopy({access,owner,reopen},initial,row,phase){
   const api=access.forOwner(owner),state=api.recover(row.requestId),raw=api.result(row.requestId);
   assert.equal(state.receipt.receiptId,row.receiptId);
   assert.equal(raw.travelerAnswer.status,'projected');
+  phase('save_read');
   const saved=api.trips.save(row.requestId,state.binding,'draft');
   const first=api.trips.get(saved.trip.id);
   if(initial.saved)assert.deepEqual(saved.trip,{...initial.saved});
   else{assert.equal(first.revision,2);assert.deepEqual(first.view,raw.travelerAnswer.view)}
   assert.equal(first.archiveSha256,row.original.sha256);
   assert.deepEqual(api.trips.save(row.requestId,state.binding,'draft'),saved);
+  phase('appointment_protection');
   const fixed=protection(api.trips,first,initial.appointments??[]);
+  phase('travel_edit');
   const travelEdit=exercise(api.trips,first,optionCommands(first,'select_travel'),verifyOption);
+  phase('lodging_edit');
   const lodgingEdit=exercise(api.trips,travelEdit.after,optionCommands(travelEdit.after,'select_lodging'),verifyOption);
+  phase('time_edit');
   const timeEdit=exercise(api.trips,lodgingEdit.after,visitCommands(lodgingEdit.after),verifyVisit);
+  phase('activity_edit');
   const activityEdit=exercise(api.trips,timeEdit.after,activityCommands(timeEdit.after),
   (before,after,command)=>verifyActivity(before,after,command,raw.travelerAnswer.view));
  const final=activityEdit.after;
+  phase('appointment_recheck');
   assert.deepEqual(appointmentEntries(final,initial.appointments??[]).map(m=>m.map(x=>x.entry)),
    appointmentEntries(first,initial.appointments??[]).map(m=>m.map(x=>x.entry)));
+  phase('reopen_replay');
   reopen();
   const reopened=access.forOwner(owner),edits=[travelEdit,lodgingEdit,timeEdit,activityEdit];
   assert.deepEqual(reopened.trips.get(first.id),final);
@@ -317,8 +339,8 @@ async function replayClaim(directory,owner,row,ordinal,testOnly){
   return {ordinal,status:'passed',proof};
  }catch(error){
   // Do not emit a path, exception message, receipt ID or model content.
-  const reason=error?.code==='GENERAL_NATIVE_REPLAY_SOURCE_CHANGED'?'source_changed':'replay_failed';
-  return {ordinal,status:'failed',reason};
+  if(error?.code==='GENERAL_NATIVE_REPLAY_SOURCE_CHANGED')return {ordinal,status:'failed',reason:'source_changed'};
+  return {ordinal,status:'failed',reason:'replay_failed',phase:failurePhase(error)};
  }
 }
 function batchStatus(counts){
@@ -354,7 +376,8 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   }
   console.log(JSON.stringify(report,null,2));
  }catch(error){
-  console.error(['GENERAL_NATIVE_REPLAY_INVALID','GENERAL_NATIVE_REPLAY_SOURCE_CHANGED'].includes(error.code)?error.code:'GENERAL_NATIVE_REPLAY_FAILED');
+  if(['GENERAL_NATIVE_REPLAY_INVALID','GENERAL_NATIVE_REPLAY_SOURCE_CHANGED'].includes(error.code))console.error(error.code);
+  else console.error('GENERAL_NATIVE_REPLAY_FAILED',failurePhase(error));
   process.exitCode=1;
  }
 }
