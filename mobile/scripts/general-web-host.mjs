@@ -1,5 +1,5 @@
 import {openStoredPhotos} from './stored-answer-photos.mjs';
-import {optionEdit} from './traveler-answer-session.mjs';
+import {optionEdit,previewReason} from './traveler-answer-session.mjs';
 // Authenticated loopback only. The launcher supplies the owner session.
 import {createServer} from 'node:http';
 import {randomUUID,randomBytes} from 'node:crypto';
@@ -136,7 +136,7 @@ async function serve(directory,open,dropStages){
     res.write('{',()=>res.destroy());return;
    }
    send(res,200,answer);
-  }catch(error){send(res,error.status??422,{error:'REHEARSAL_REFUSED'})}
+  }catch(error){send(res,error.status??422,{error:previewReason(error)??'REHEARSAL_REFUSED'})}
  });
  async function close(){
   server.close();server.closeAllConnections();await api.close();sessions.close();

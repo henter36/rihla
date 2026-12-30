@@ -43,6 +43,19 @@ export async function changeAnswer(trips,current,action,body){
  return saved;
 }
 
+// Only an owner-checked preview can label a refusal. Never forward an arbitrary exception.
+const previewReasons=new WeakMap();
+export function previewReason(error){
+ return previewReasons.get(error);
+}
+function rejectPreview(error){
+ const code=error?.code;
+ if(!['REFERENCE_EDIT_WINDOW_CONFLICT','REFERENCE_EDIT_PROTECTED','REFERENCE_EDIT_STALE','REFERENCE_EDIT_INVALID'].includes(code))throw error;
+ const refusal=Object.assign(new Error('Preview rejected'),{status:409});
+ previewReasons.set(refusal,code);
+ throw refusal;
+}
+
 // Bind the edit to the same owner and request as the visible trip.
 // The operator revalidates revision, availability, conflicts and the preview digest.
 export async function optionEdit(host,model,approve,body){
@@ -52,10 +65,7 @@ export async function optionEdit(host,model,approve,body){
  check(current.requestId===host.id&&current.view?.costSummary?.scope==='selected_listed_items_only');
  if(!approve){
   try{return await host.trips.preview(command)}
-  catch(error){
-   if(['REFERENCE_EDIT_WINDOW_CONFLICT','REFERENCE_EDIT_PROTECTED','REFERENCE_EDIT_STALE','REFERENCE_EDIT_INVALID'].includes(error.code))throw Object.assign(new Error('Option timing conflict'),{status:409});
-   throw error;
-  }
+  catch(error){rejectPreview(error)}
  }
  check(typeof body.previewFingerprint==='string'&&isDeepStrictEqual(body,{command,previewFingerprint:body.previewFingerprint}));
  return host.trips.approve(command,body.previewFingerprint);
