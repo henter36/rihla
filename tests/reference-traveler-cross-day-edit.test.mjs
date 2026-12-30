@@ -11,9 +11,11 @@ function fixture({zone='Europe/Madrid',unknown=false,sameClock=false,start='01:4
  const answer=JSON.parse(raw.output[0].content[0].text);
  const [first,second]=answer.days;
  const entry=second.schedule[0];
+ const finish=sameClock?'01:45':'2027-06-02T01:30:00+02:00';
+ const duration=sameClock?30:120;
  first.schedule=[{...first.schedule[0],kind:'transport',title:'PRIVATE OVERNIGHT',place:null,mode:'train',
   start:sameClock?'01:15':'2027-06-01T23:30:00+02:00',
-  end:unknown?null:sameClock?'01:45':'2027-06-02T01:30:00+02:00',durationMinutes:unknown?null:sameClock?30:120}];
+  end:unknown?null:finish,durationMinutes:unknown?null:duration}];
  second.zone=zone;
  second.schedule=[{...entry,start,end,durationMinutes:30}];
  second.optionalIdeas=[{...entry,title:'PRIVATE ALTERNATIVE',start:'01:15',end:'01:45',durationMinutes:30}];
