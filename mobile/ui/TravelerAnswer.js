@@ -8,6 +8,7 @@ const {copy,timeChangeLabel}=require('./answer-copy.cjs');
 const {modeLabel,localStamp,localText,answerReader,explain,safeLink,canSave}=require('./traveler-answer.cjs');
 const {color:c,size,radius}=require('./tokens.cjs');
 const {elapsed,hasTimingGap,travelTimingGap}=require('./answer-options.cjs');
+const {durationLabel,previewMessage}=require('./answer-feedback.cjs');
 const basis={published:'منشور',estimate:'تقديري',traveler:'من المسافر',unknown:'غير محسوم'};
 const kinds={activity:'نشاط',transport:'انتقال',meal:'وجبة',rest:'راحة',other:'فقرة'};
 const join=(...parts)=>parts.filter(Boolean).join(' · ');
@@ -19,9 +20,8 @@ function timing(e){
  const complete=e.start&&e.end;
  const clock=complete?'\u2066'+range+'\u2069':range;
  if(complete&&e.kind==='activity'&&e.durationMinutes==null)return clock;
- return join(clock,duration(e.durationMinutes));
+ return join(clock,durationLabel(e.durationMinutes,modeLabel(e.mode)));
 }
-const duration=n=>n===null?'المدة غير محددة':n+' دقيقة';
 const span=(a,b)=>[localText(a)||'غير محدد',localText(b)||'غير محدد'].join(' — ');
 // Inline attribution remains in the surrounding narrative. Cards keep only
 // the readable wording and their separate booking action.
@@ -87,7 +87,7 @@ function Travel({segment,label,controls}){
    {travelTimingGap(segment,o,controls.warnings)&&<TimingNote/>}
    <Place label="من" item={o.departurePlace}/><FlightTime label="المغادرة" value={o.departure}/>
    <Place label="إلى" item={o.arrivalPlace}/><FlightTime label="الوصول" value={o.arrival}/>
-   <Line>{join(duration(elapsed(o)),...o.connections)}</Line><Details item={o} price={o.price} required/>
+   <Line>{join(durationLabel(elapsed(o),modeLabel(o.mode)),...o.connections)}</Line><Details item={o} price={o.price} required/>
    <Option group={segment} option={o} controls={controls} kind="select_travel"/>
   </Card>)}
  </>;
@@ -207,7 +207,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   lock.current=true;setBusy(true);setNotice(null);
   try{setPending(await answerReader(source).options.preview(model,kind,target,id))}
   catch(error){
-   const text=error.status===409?'يتعارض الخيار مع الوقت أو الموعد المحدد. لم يتغير اختيارك.':'تعذر التحقق من توافق الخيار مع الرحلة. لم يتغير اختيارك.';
+   const text=previewMessage(error,kind);
    setNotice({id,text});
   }
   finally{lock.current=false;setBusy(false)}
@@ -217,7 +217,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   lock.current=true;setBusy(true);setNotice(null);
   try{setPending(await answerReader(source).activities.preview(model,id,optionId))}
   catch(error){
-   const text=error.status===409?'يتعذر هذا التعديل. راجع الوقت والموعد أو افتح أحدث نسخة.':'تعذرت المعاينة. بقي الجدول كما هو.';
+   const text=previewMessage(error,optionId?'replace_activity':'remove_activity',model.view,id,optionId);
    setNotice({id,text});
   }finally{lock.current=false;setBusy(false)}
  }
@@ -258,6 +258,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   }catch{setError(true)}
  }
  return <View style={{flex:1}}><ScrollView contentContainerStyle={s.body}>
+  {!model&&!readFailed&&!error&&<View testID="program-loading" accessibilityLiveRegion="polite"><Txt>جارٍ فتح البرنامج…</Txt></View>}
   {readFailed&&!error&&<>
    <Txt style={s.error}>تعذر فتح البرنامج. يمكنك استرجاع النسخة نفسها دون إعداد برنامج جديد.</Txt>
    <Button title="استرجع البرنامج" onPress={()=>{setReadFailed(false);setAttempt(attempt+1)}}/>

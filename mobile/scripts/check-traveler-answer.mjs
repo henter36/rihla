@@ -302,7 +302,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   await click('تعديل Gallery');
   await click('استبدل Gallery');
   await click('عاين Clash');
-  await page.getByText(/يتعذر هذا التعديل/).waitFor();
+  await page.getByText(/يتداخل وقت البديل مع «Fixed museum» من 10:00 إلى 11:00/).waitFor();
   assert.equal(await button('اعتمد الاستبدال').count(),0);
   await click('عاين Unconfirmed event');
   await page.getByText(/راجع توقيت النشاط البديل.*Unconfirmed event/).first().waitFor();
@@ -337,7 +337,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   const summary=await program.innerText();
   if(!official){
    await checkClock(page);
-   assert.ok(summary.includes('360 دقيقة'));
+   assert.ok(summary.includes('6 ساعات'));
    const flight=await program.getByTestId('travel-option').first().innerText();
    assert.ok(flight.includes('من · Airport · Terminal 3 · الرياض · السعودية'));
    assert.ok(flight.includes('إلى · Arrival airport · Terminal 4 · مدريد · إسبانيا'));
@@ -407,7 +407,18 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   assert.equal((await ownerSession(access,owner,undefined,true)).previousOrigin,origin.city);
   assert.equal((await ownerSession(access,'another-owner',undefined,true)).previousOrigin,null);
   await page.close();await web.close();launches.pop();access.close();access=null;
-  await launch();await click('افتح البرنامج');await check();
+  await launch();
+  // Hold the first read, without replacing its response or changing the host.
+  const loading=page.getByTestId('program-loading');
+  let release;
+  const held=new Promise(resolve=>{release=resolve});
+  await page.route('**/trips/*/model',async route=>{await held;await route.continue()},{times:1});
+  try{
+   await click('افتح البرنامج');
+   await loading.waitFor();
+  }finally{release()}
+  await check();
+  assert.equal(await loading.count(),0);
   assert.equal(await button('احفظ في رحلاتي').count(),0);
   assert.equal(await page.getByRole('button',{name:/غيّر وقت Fixed museum/}).count(),0);
  }
@@ -423,7 +434,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   if(exerciseOptions){
    await page.getByText(/غرفة واحدة للمقارنة فقط.*400 EUR/).waitFor();
    await click('راجع اختيار Carrier B');
-   await page.getByText(/يتعارض الخيار مع الوقت/).waitFor();
+   await page.getByText(/يتعارض وقت السفر مع جدول الرحلة/).waitFor();
    assert.equal(await button('اعتمد الاختيار').count(),0);
    await click('راجع اختيار Hotel B');
    await page.getByText(/أعلى بمقدار 100 EUR/).waitFor();
