@@ -51,11 +51,29 @@ function optionApi(post,read,equal){
  }
  return {preview,approve};
 }
+// Match the projection's explicit timestamps. Date.parse alone rolls invalid dates forward.
+const explicitTime=/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/;
+function instant(value){
+ if(typeof value!=='string'||!explicitTime.test(value))return NaN;
+ const date=value.slice(0,10);
+ const localDay=new Date(date);
+ if(!Number.isFinite(localDay.getTime())||localDay.toISOString().slice(0,10)!==date)return NaN;
+ return Date.parse(value);
+}
+function minutesBetween(option){
+ return (instant(option.arrival)-instant(option.departure))/60000;
+}
 function elapsed(option){
  if(option.durationMinutes!=null)return option.durationMinutes;
- const stamps=[option.departure,option.arrival];
- if(!stamps.every(s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/.test(s)))return null;
- const minutes=(Date.parse(option.arrival)-Date.parse(option.departure))/60000;
+ const minutes=minutesBetween(option);
  return Number.isInteger(minutes)&&minutes>0?minutes:null;
 }
-module.exports={optionApi,subtotal,estimate,elapsed,ambiguous};
+function hasTimingGap(warnings,id,code){
+ return !!warnings?.some(f=>f.id===id&&f.code===code);
+}
+function travelTimingGap(segment,option,warnings){
+ // Unselected alternatives do not have their own projection findings.
+ if(!Number.isFinite(minutesBetween(option)))return true;
+ return segment.selectedOptionId===option.id&&hasTimingGap(warnings,segment.id,'TRAVEL_TIMING_UNRESOLVED');
+}
+module.exports={optionApi,subtotal,estimate,elapsed,ambiguous,hasTimingGap,travelTimingGap};

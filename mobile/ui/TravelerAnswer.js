@@ -7,6 +7,7 @@ import VisitCover,{VisitMediaProvider} from './VisitCover';
 const {copy,timeChangeLabel}=require('./answer-copy.cjs');
 const {modeLabel,localStamp,localText,answerReader,explain,safeLink,canSave}=require('./traveler-answer.cjs');
 const {color:c,size,radius}=require('./tokens.cjs');
+const {elapsed,hasTimingGap,travelTimingGap}=require('./answer-options.cjs');
 const basis={published:'منشور',estimate:'تقديري',traveler:'من المسافر',unknown:'غير محسوم'};
 const kinds={activity:'نشاط',transport:'انتقال',meal:'وجبة',rest:'راحة',other:'فقرة'};
 const join=(...parts)=>parts.filter(Boolean).join(' · ');
@@ -73,6 +74,9 @@ function Details({item,price,required}){
   <Booking value={item.bookingUrl}/>
  </>;
 }
+function TimingNote(){
+ return <Txt testID="timing-note" style={s.timingNote} weight="semibold">التوقيت غير محسوم · تحقّق منه قبل الاعتماد عليه</Txt>;
+}
 function Travel({segment,label,controls}){
  if(!segment)return <Line>{label} · غير محدد</Line>;
  return <>
@@ -80,9 +84,10 @@ function Travel({segment,label,controls}){
   {!segment.recommended&&<Line>الخيار المقترح غير محدد</Line>}
   {[segment.recommended,...segment.alternatives].map((o,i)=>o&&<Card testID="travel-option" key={o.id} style={s.card}>
    <Title>{join(i?'بديل '+i:'المقترح',modeLabel(o.mode),o.carrier,o.serviceNumber)}</Title>
+   {travelTimingGap(segment,o,controls.warnings)&&<TimingNote/>}
    <Place label="من" item={o.departurePlace}/><FlightTime label="المغادرة" value={o.departure}/>
    <Place label="إلى" item={o.arrivalPlace}/><FlightTime label="الوصول" value={o.arrival}/>
-   <Line>{join(duration(require('./answer-options.cjs').elapsed(o)),...o.connections)}</Line><Details item={o} price={o.price} required/>
+   <Line>{join(duration(elapsed(o)),...o.connections)}</Line><Details item={o} price={o.price} required/>
    <Option group={segment} option={o} controls={controls} kind="select_travel"/>
   </Card>)}
  </>;
@@ -101,14 +106,17 @@ function Stay({stay,controls}){
  </>;
 }
 function Entry({entry:e,day,editing,controls,testID,mediaId=e.id}){
+ const note=hasTimingGap(controls?.warnings,e.id,'ENTRY_TIMING_UNRESOLVED')&&<TimingNote/>;
  if(e.kind==='transport')return <Card testID={testID} style={s.leg}>
   <Line>{join(modeLabel(e.mode),e.title)}</Line>
+  {note}
   <Line>{timing(e)}</Line>
   <TransferEnds from={e.from} to={e.to}/>
   <Place item={e.place} title={e.title}/>
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
  </Card>;
  return <Card testID={testID} style={s.card}>
+  {note}
   <Txt weight="semibold">{join(kinds[e.kind],timing(e))}</Txt>
   <Title>{e.title}</Title>
   {(e.kind==='activity'||e.kind==='meal')&&<VisitCover compact media={{dayId:day.id,visitId:mediaId,
@@ -275,6 +283,7 @@ const s=StyleSheet.create({
  overview:{...block,backgroundColor:c.surface},day:{color:c.primary},footer:{padding:10,backgroundColor:c.surface},
  hero:{...block,backgroundColor:c.header},heading:{fontSize:size.xl,color:c.onHeader},light:{color:c.onHeaderMuted},
  title:{fontSize:size.lg,color:c.primary},line:{color:c.text},url:{color:c.primary,textDecorationLine:'underline'},
+ timingNote:{backgroundColor:c.warnBg,padding:6},
  warn:{...block,backgroundColor:c.warnBg},error:{color:c.dangerFg},time:{flexDirection:'row-reverse',flexWrap:'wrap',columnGap:10,alignItems:'center'},
  clock:{writingDirection:'ltr',color:c.primary}
 });
