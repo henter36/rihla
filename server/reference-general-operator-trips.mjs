@@ -9,6 +9,11 @@ import {fail,uuid} from './reference-general-rehearsal-record.mjs';
 export function generalOperatorTripAccess(db,owner,recover,directory,scope){
  const legacy=generalRehearsalTripAccess(db,owner,recover,scope),native=travelerAnswerTripAccess(db,owner,recover,directory,scope);
  const records=ownedTripRecordReader(db,owner);
+ // Filter by the canonical owned request before decoding/projecting trips.
+ // An unrelated missing archive must not block the selected request's host.
+ const byRequest=db.prepare(`SELECT id FROM owned_trips WHERE owner_id=? AND CASE WHEN json_valid(body) THEN
+  json_extract(body,'$.kind')='private_reference_trip' AND json_extract(body,'$.schemaVersion') IN (5,6)
+  AND json_extract(body,'$.trip.requestId')=? ELSE 0 END ORDER BY rowid DESC`);
  function tripStore(id){
   if(!uuid(id))throw fail('GENERAL_TRIP_NOT_FOUND');
   const record=records.read(id);
@@ -23,6 +28,10 @@ export function generalOperatorTripAccess(db,owner,recover,directory,scope){
   list(){
    const byId=new Map([...legacy.list(),...native.list()].map(trip=>[trip.id,trip]));
    return records.list().map(record=>byId.get(record.trip.id)).filter(Boolean);
+  },
+  listForRequest(id){
+   const {requestId}=recover(id);
+   return byRequest.all(owner,requestId).map(row=>tripStore(row.id).get(row.id));
   },
   get:id=>tripStore(id).get(id),
   previewEdit:command=>tripStore(command?.tripId).previewEdit(command),
