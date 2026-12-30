@@ -121,7 +121,8 @@ export function sessionTrips(host){
   return {...mediaFor(activityMedia,host.id),...(decision?{decision}:{}),id:key,kind:'private_reference_trip',requestId:host.id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints,host.mode,response,trip.dateProposal)};
  }
  async function list(){
-  const items=await trips.list();
+  // A duplicate can switch the trusted session to its canonical request after launch.
+  const items=await trips.list(host.id);
   const matching=items.filter(item=>item.requestId===host.id);
   return {trips:await Promise.all(matching.map(async item=>{
    const current=await model(item.id,false);
