@@ -26,9 +26,14 @@ test('a confirmed preview conflict identifies only visible same-day local overla
 test('only known preview reasons survive HTTP 409 without leaking text or retrying',async()=>{
  let reason,calls=0;
  const source=await openGeneralWebSource({location:{origin:'http://127.0.0.1:8000'},fetch:async url=>{
-  if(url.endsWith('/sessions'))return {ok:true,json:()=>({mode:'rehearsal',networkExecuted:false,dispatchApproved:false,requestId:'a',runId:'b'})};
+  if(url.endsWith('/sessions')){
+   return {ok:true,json:()=>({mode:'rehearsal',networkExecuted:false,dispatchApproved:false,requestId:'a',runId:'b'})};
+  }
   calls++;
-  return {ok:false,status:409,json:()=>{if(!reason)throw new Error('private');return {error:reason}}};
+  return {ok:false,status:409,json:()=>{
+   if(!reason){throw new Error('private')}
+   return {error:reason};
+  }};
  }});
  for(const [code,expected] of [['REFERENCE_EDIT_STALE',/أحدث نسخة/],['REFERENCE_EDIT_PROTECTED',/محمي/],['REFERENCE_EDIT_INVALID',/غير متاح/],['REFERENCE_EDIT_WINDOW_CONFLICT',/وقت السفر/],['private',/معاينة/],[null,/معاينة/]]){
   reason=code;

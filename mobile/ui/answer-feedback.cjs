@@ -11,7 +11,7 @@ function durationLabel(value,mode){
 // The host decides whether to reject a preview. Only describe a visible
 // overlap for two complete local ranges on the same day.
 const clock=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
-const localRange=e=>clock.test(e?.start)&&clock.test(e?.end)&&e.start<e.end;
+const localRange=e=>e!=null&&clock.test(e.start)&&clock.test(e.end)&&e.start<e.end;
 function overlapLabel(view,id,optionId){
  const day=view?.days.find(d=>d.schedule.some(e=>e.id===id));
  const idea=day?.optionalIdeas.find(o=>o.id===optionId);
