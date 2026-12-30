@@ -30,6 +30,9 @@ export function deriveTravelerOptionEdit(projected,context,command){
  if(!target||target.selectedOptionId===command.optionId||!options.some(o=>o?.id===command.optionId))throw fail('REFERENCE_EDIT_INVALID');
  const changed=projectTravelerAnswer(projected.original,context,{...projected.selections,[target.id]:command.optionId},projected.activityChanges);
  const existing=new Set(projected.review.conflicts.map(f=>jsonHash(f)));
- if(changed.review.conflicts.some(f=>!existing.has(jsonHash(f))))throw fail('REFERENCE_EDIT_WINDOW_CONFLICT');
+ const added=changed.review.conflicts.filter(f=>!existing.has(jsonHash(f)));
+ // Findings hold a fixed code and a slot/appointment ID only. They let the
+ // owner's screen name the affected visit without a title in the error.
+ if(added.length)throw Object.assign(fail('REFERENCE_EDIT_WINDOW_CONFLICT'),{conflicts:added.map(({code,id})=>({code,id}))});
  return {changed,previousOptionId:target.selectedOptionId};
 }
