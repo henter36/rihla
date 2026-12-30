@@ -110,10 +110,13 @@ test('operator recovery displays a read-only path even if the original inputs ar
  const read=flow.slice(flow.indexOf('const checkPrevious=()=>{'),flow.indexOf('const back='));
  assert.match(read,/return readBack\(attempt\)/);
  assert.doesNotMatch(read,/generate\(|submit\(|nt\.check|api\.requestId/);
- const outcome=flow.slice(flow.indexOf("{step==='outcome'&&outcome&&<>"),flow.indexOf("{step==='route'&&note"));
+ const panel=flow.slice(flow.indexOf("{step==='outcome'"),flow.indexOf("{step==='route'&&note"));
+ assert.ok(panel.includes('outcome&&<IncompleteProgram api={api} outcome={outcome} attempt={attempt}'));
+ assert.ok(panel.includes('checkPrevious={checkPrevious} onExit={exitOutcome}'));
+ const outcome=flow.slice(flow.indexOf('function IncompleteProgram('),flow.indexOf('function GenerationProgress('));
  assert.match(outcome,/api\.operatorPilot\?'لم يُحفظ هذا البرنامج\. يمكنك قراءة نتيجة المعايرة نفسها دون إرسال جديد\.':outcome\.hint/);
  assert.match(outcome,/api\.operatorPilot&&attempt&&<Button.*onPress=\{checkPrevious\}/);
- assert.doesNotMatch(outcome,/approveReference|saveReference|onPress=\{generate\}/);
+ assert.doesNotMatch(panel+outcome,/approveReference|saveReference|onPress=\{generate\}/);
 });
 
 const {discoverPilot,pilotReminder,pilotStatusText,pilotWaitView}=await import('../mobile/ui/operator-recovery.cjs');
