@@ -1,5 +1,6 @@
 // Adapter over the same owner-scoped operator session as V4. No local store.
 import {isDeepStrictEqual} from 'node:util';
+import conflicts from '../ui/travel-conflicts.cjs';
 import answers from '../ui/traveler-answer.cjs';
 
 function check(ok){
@@ -46,13 +47,23 @@ export async function changeAnswer(trips,current,action,body){
 // Only an owner-checked preview can label a refusal. Never forward an arbitrary exception.
 const previewReasons=new WeakMap();
 export function previewReason(error){
- return previewReasons.get(error);
+ return previewReasons.get(error)?.error;
 }
-function rejectPreview(error){
+export function previewFailure(error){
+ return previewReasons.get(error)??{error:'REHEARSAL_REFUSED'};
+}
+function rejectPreview(error,kind,current){
+
  const code=error?.code;
  if(!['REFERENCE_EDIT_WINDOW_CONFLICT','REFERENCE_EDIT_PROTECTED','REFERENCE_EDIT_STALE','REFERENCE_EDIT_INVALID'].includes(code))throw error;
  const refusal=Object.assign(new Error('Preview rejected'),{status:409});
- previewReasons.set(refusal,code);
+ const failure={error:code};
+ if(code==='REFERENCE_EDIT_WINDOW_CONFLICT'&&kind==='select_travel'){
+  const ids=new Set((current.view.days??[]).flatMap(day=>day.schedule.filter(e=>e.kind==='activity').map(e=>e.id)));
+  const affected=conflicts.travelConflicts(error.conflicts).filter(item=>ids.has(item.id));
+  if(affected.length)failure.conflicts=affected;
+ }
+ previewReasons.set(refusal,failure);
  throw refusal;
 }
 
@@ -65,7 +76,7 @@ export async function optionEdit(host,model,approve,body){
  check(current.requestId===host.id&&current.view?.costSummary?.scope==='selected_listed_items_only');
  if(!approve){
   try{return await host.trips.preview(command)}
-  catch(error){rejectPreview(error)}
+  catch(error){rejectPreview(error,command.kind,current)}
  }
  check(typeof body.previewFingerprint==='string'&&isDeepStrictEqual(body,{command,previewFingerprint:body.previewFingerprint}));
  return host.trips.approve(command,body.previewFingerprint);

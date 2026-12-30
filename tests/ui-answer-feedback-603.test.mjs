@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {durationLabel,previewMessage} from '../mobile/ui/answer-feedback.cjs';
 import {openGeneralWebSource} from '../mobile/ui/general-host.cjs';
-import {optionEdit,previewReason} from '../mobile/scripts/traveler-answer-session.mjs';
+import {optionEdit,previewReason,previewFailure} from '../mobile/scripts/traveler-answer-session.mjs';
 
 test('only flight minutes are grouped into Arabic hours and minutes',()=>{
  for(const [value,label] of [[null,'المدة غير محددة'],[45,'45 دقيقة'],[60,'ساعة واحدة'],[120,'ساعتان'],[182,'3 ساعات ودقيقتان'],[360,'6 ساعات'],[665,'11 ساعة و5 دقائق']]){
@@ -60,4 +60,48 @@ test('only the verified owner preview exposes a known reason, never the server m
  error.code='PRIVATE';
  await assert.rejects(optionEdit(host,model,false,body),e=>e===error&&!previewReason(e));
  assert.equal(previewReason({code,status:409}),undefined);
+});
+
+test('flight refusal sends only affected scheduled activity IDs and names them from the open trip',async()=>{
+ const code='SELECTED_TRAVEL_ACTIVITY_CONFLICT';
+ const first={id:'day-1-entry-1',kind:'activity',title:'[المتحف](https://example.test)',start:'10:00',end:'11:00'};
+ const second={id:'day-2-entry-1',kind:'activity',title:'المنتزه',start:null,end:null};
+ const transfer={id:'day-1-entry-2',kind:'transport',title:'قطار'};
+ const view={costSummary:{scope:'selected_listed_items_only'},days:[
+  {schedule:[first,transfer],optionalIdeas:[]},{schedule:[second],optionalIdeas:[]}
+ ]};
+ const findings=[{code,id:second.id,extra:'secret'},{code,id:first.id},{code,id:first.id},
+  {code,id:transfer.id},{code,id:'day-9-entry-9'},{code:'APPOINTMENT_TRAVEL_CONFLICT',id:'private'},null];
+ const host={id:'request',trips:{preview(){
+  throw Object.assign(new Error('private'),{code:'REFERENCE_EDIT_WINDOW_CONFLICT',conflicts:findings});
+ }}};
+ const model=async()=>({requestId:'request',view});
+ const body={kind:'select_travel',tripId:'trip'};
+ let payload;
+ await assert.rejects(optionEdit(host,model,false,body),e=>{
+  payload=previewFailure(e);
+  return e.status===409;
+ });
+ assert.deepEqual(payload,{error:'REFERENCE_EDIT_WINDOW_CONFLICT',conflicts:[{code,id:second.id},{code,id:first.id}]});
+ const source=await openGeneralWebSource({location:{origin:'http://127.0.0.1:8000'},fetch:async url=>{
+  if(url.endsWith('/sessions')){
+   return {ok:true,json:()=>({mode:'rehearsal',networkExecuted:false,dispatchApproved:false,requestId:'a',runId:'b'})};
+  }
+  return {ok:false,status:409,json:()=>payload};
+ }});
+ await assert.rejects(source.post('/general/trips/edit-preview',body),error=>{
+  const label=previewMessage(error,'select_travel',view);
+  assert.match(label,/«المتحف» في اليوم 1 من 10:00 إلى 11:00.*«المنتزه» في اليوم 2/);
+  assert.doesNotMatch(label,/https|قطار|private|secret|entry-|SELECTED/);
+  assert.doesNotMatch(previewMessage(error,'select_lodging',view),/المتحف/);
+  return true;
+ });
+ await assert.rejects(optionEdit(host,model,false,{...body,kind:'select_lodging'}),e=>!previewFailure(e).conflicts);
+ assert.deepEqual(previewFailure({conflicts:findings}),{error:'REHEARSAL_REFUSED'});
+});
+test('missing or unmatched flight IDs keep the general refusal',()=>{
+ for(const conflicts of [undefined,{},[],[null],[{code:'SELECTED_TRAVEL_ACTIVITY_CONFLICT',id:'day-8-entry-1'}]]){
+  const error={editReason:'REFERENCE_EDIT_WINDOW_CONFLICT',conflicts};
+  assert.match(previewMessage(error,'select_travel',{days:[]}),/جدول الرحلة/);
+ }
 });

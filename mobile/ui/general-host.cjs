@@ -9,12 +9,15 @@ function validate(state,session){
  if(session&&(state.mode!==session.mode||state.requestId!==session.requestId||state.runId!==session.runId))throw new Error('Session changed');
  return state;
 }
+const {travelConflicts}=require('./travel-conflicts.cjs');
 const editReasons=new Set(['REFERENCE_EDIT_WINDOW_CONFLICT','REFERENCE_EDIT_PROTECTED','REFERENCE_EDIT_STALE','REFERENCE_EDIT_INVALID']);
 async function rejection(response,path){
  const failure=Object.assign(new Error('Rehearsal unavailable'),{status:response.status});
  if(path==='/general/trips/edit-preview'&&response.status===409){
   try{
-   const reason=(await response.json())?.error;
+   const reply=await response.json();
+   const reason=reply?.error;
+   if(reason==='REFERENCE_EDIT_WINDOW_CONFLICT')failure.conflicts=travelConflicts(reply.conflicts);
    if(editReasons.has(reason))failure.editReason=reason;
   }catch{ /* A malformed rejection still has a known HTTP status. */ }
  }
