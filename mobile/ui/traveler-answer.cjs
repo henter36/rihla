@@ -82,7 +82,7 @@ function hasDraftContent(view){
  if(view.days.some(day=>day.schedule.length||day.optionalIdeas?.some(idea=>idea.title?.trim())))return true;
  if(view.lodging?.some(stay=>stay.options.some(option=>option.name?.trim())))return true;
  const travel=[view.outbound,...(view.intercity??[]),view.return];
- return travel.some(segment=>hasTravelDetails(segment?.recommended)||segment?.alternatives?.some(hasTravelDetails));
+ return travel.some(segment=>hasTravelDetails(segment?.recommended)||segment?.alternatives?.some(option=>hasTravelDetails(option)));
 }
 function canSave(result){
  return result.status==='projected'&&result.review.conflicts.length===0&&hasDraftContent(result.view);
