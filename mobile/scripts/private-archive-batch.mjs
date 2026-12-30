@@ -1,16 +1,18 @@
 // Keep receipts, owner IDs and file names inside the local replay process.
 import {isDeepStrictEqual} from 'node:util';
+import {journeyStatus} from './private-answer-cards.mjs';
 
 export const viewports=[{width:320,height:740},{width:360,height:800},{width:390,height:844}];
 function verified(cases){
- const valid=cases.filter(c=>c.status==='passed'&&c.sourceUnchanged&&c.archiveUnchanged&&c.claimLedgerUnchanged);
- let passed=0;
- for(const {width,height} of viewports){
-  for(const lost of [false,true]){
-   if(valid.some(c=>c.viewport.width===width&&c.viewport.height===height&&c.lost===lost))passed++;
-  }
- }
- return passed;
+ const valid=cases.filter(c=>c.status==='passed'&&c.proof&&journeyStatus(c.proof)==='passed'&&c.sourceUnchanged&&c.archiveUnchanged&&c.claimLedgerUnchanged);
+ const matched=viewports.flatMap(({width,height})=>[false,true].map(lost=>
+  valid.find(c=>c.viewport.width===width&&c.viewport.height===height&&c.lost===lost)
+ )).filter(Boolean);
+ const passed=matched.length;
+ const edited=matched.filter(row=>row.proof.edited).length;
+ const noCandidate=matched.filter(row=>!row.proof.edited&&row.proof.editReason==='no_candidate').length;
+ const status=passed===viewports.length*2&&cases.length===passed?'passed':'failed';
+ return {status,cases:cases.length,passed,edited,noCandidate};
 }
 function ineligible(row){
  if(row.status==='readback_error')return 'readback_error';
@@ -28,12 +30,13 @@ async function inspect(row,ordinal,exercise){
  }
  try{
   const cases=await exercise(ordinal,row.requestId,row.original.sha256);
-  const passed=verified(cases);
-  const status=passed===viewports.length*2&&cases.length===passed?'passed':'failed';
-  return {ordinal,status,cases:cases.length,passed};
+  const coverage=verified(cases);
+  const reason=['not_reopened','no_verified_edit','not_saved','save_blocked'].find(code=>cases.some(c=>c.status===code));
+  return {ordinal,...coverage,...(reason?{reason}:{})};
  }catch(error){
   if(error?.code==='GENERAL_NATIVE_REPLAY_SOURCE_CHANGED')throw error;
-  return {ordinal,status:'failed',reason:'replay_failed'};
+  const failure=['not_reopened','no_verified_edit'].includes(error?.replayFailure)?error.replayFailure:'replay_failed';
+  return {ordinal,status:'failed',reason:failure};
  }
 }
 export async function runArchiveChecks(read,exercise){

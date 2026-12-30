@@ -12,6 +12,8 @@ import {openGeneralOperatorArchive} from '../../server/reference-general-operato
 import {jsonHash} from '../../server/reference-general-rehearsal-record.mjs';
 import {generalOperatorLaunchOptions} from '../../scripts/research-general-operator-web.mjs';
 import {syntheticTravelerAnswerTransport} from '../../scripts/research-general-traveler-answer-fixture.mjs';
+const protectedOnly=process.argv.includes('--protected-only');
+const untimed=protectedOnly||process.argv.includes('--untimed-archive');
 const official=process.argv.includes('--test-answer');
 const supportsOptions=!process.argv.includes('--legacy-server');
 const exerciseOptions=supportsOptions&&!official;
@@ -58,9 +60,9 @@ function sample(){
   entry('Fixed museum','10:00','11:00',museum),
   entry('Rest','11:00','11:30',museum,{kind:'rest'}),
   entry('To park','11:30','12:00',null,{kind:'transport',from:museum,to:park}),
-  entry('Park visit','12:30','13:00',park)
+  entry('Park visit',untimed?null:'12:30',untimed?null:'13:00',park)
  ];
- const optionalIdeas=[entry('Unconfirmed event',null,null,park)];
+ const optionalIdeas=untimed&&process.argv.includes('--no-alternative')?[]:[entry('Unconfirmed event',null,null,park)];
  if(activities){
   schedule.push(entry('[Gallery](https://example.test/gallery)','14:00','14:30',park),entry('River','15:00','15:30',park));
   optionalIdeas.push(entry('Unconfirmed event II',null,null,park),entry('Clash','10:15','10:45',museum));
@@ -72,7 +74,7 @@ function sample(){
   return:segment(madrid,origin,'Carrier C','Carrier D','2027-05-08T10:00+02:00','2027-05-08T17:00+03:00'),intercity:[],
   lodging:[{city:madrid.city,options,checkIn:startDate,checkOut:endDate,note:null}],
   days:[{date:'2027-05-05',city:madrid.city,zone:madrid.zone,overnightCity:madrid.city,startPlace:hotel,endPlace:park,
-   schedule,optionalIdeas,note:null}],
+   schedule:protectedOnly?[schedule[1]]:schedule,optionalIdeas:protectedOnly?[]:optionalIdeas,note:null}],
   unresolved:['أسعار الطيران غير محسومة'],notes:['No confirmed booking']};
 }
 const model='gpt-test-only';
@@ -490,6 +492,13 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   assert.match(actions[1],/^\/trips\/[a-f0-9-]+\/reference-visit-edit\/approve$/);
  }
  try{
+  if(untimed){
+   await launch();
+   await page.getByTestId('traveler-program').waitFor();
+   await page.close();await web.close();launches.pop();access.close();access=null;
+   await verifyUntimedArchive(browser,root,owner);
+   return;
+  }
   const {ms,throughSubmit}=await checkDraft();
   await saveAndOpen();
   if(afterOpen)await afterOpen(page,libraryIndex);
@@ -509,9 +518,39 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   rmSync(root,{recursive:true,force:true});
  }
 }
+async function verifyUntimedArchive(browser,store,owner){
+ const {checkArchiveMatrix,checkAllArchives}=await import('./check-private-answer.mjs');
+ const {readGeneralOperatorStore}=await import('../../scripts/research-general-operator-readback.mjs');
+ const [claim]=readGeneralOperatorStore(store,owner,{testOnly:true}).claims;
+ const directory=mkdtempSync(join(tmpdir(),'rihla-untimed-'));
+ const kind=process.argv.includes('--no-alternative')?'remove_activity':'replace_activity';
+ try{
+  if(protectedOnly){
+   const summary=await checkAllArchives({store,owner,browser,site:process.argv[2],testOnly:true},directory);
+   assert.equal(summary.status,'passed');
+   assert.deepEqual(summary.results,[{ordinal:1,status:'passed',cases:6,passed:6,edited:0,noCandidate:6}]);
+   console.log(JSON.stringify(summary));
+   return;
+  }
+  const cases=await checkArchiveMatrix({store,owner,browser,site:process.argv[2],testOnly:true,
+   requestId:claim.requestId,digest:claim.original.sha256},directory);
+  assert.equal(cases.length,6);
+  for(const row of cases){
+   assert.equal(row.status,'passed');
+   assert.ok(row.sourceUnchanged&&row.archiveUnchanged&&row.claimLedgerUnchanged);
+   assert.equal(row.proof.editKind,kind);
+   assert.deepEqual(row.proof.losses,row.lost?['save',kind]:[]);
+   assert.equal(row.proof.rejected,0);
+   console.log(JSON.stringify({kind,width:row.viewport.width,lost:row.lost,clicks:row.proof.journeyClicks,tableMs:row.proof.tableMs}));
+  }
+ }finally{rmSync(directory,{recursive:true,force:true})}
+}
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
 try{
- if(process.argv.includes('--shared-photo')){
+ if(untimed){
+  assert.ok(!official&&!activities&&!withLibrary);
+  await exercise(browser,false,{width:390,height:844});
+ }else if(process.argv.includes('--shared-photo')){
   assert.ok(stored&&!broken,'Shared check requires --activities --stored-prado with a valid photo');
   await exercise(browser,false,{width:360,height:800},{
    afterOpen:(first,sharedIndex)=>exercise(browser,false,{width:390,height:844},{
