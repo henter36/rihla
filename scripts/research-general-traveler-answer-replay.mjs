@@ -2,6 +2,8 @@
 // Private owner acceptance on a disposable local copy. No provider, approval,
 // credentials or writes to the original ledger/response. A trusted local
 // browser runner may use the same bounded copy lifetime as the CLI.
+// Optional --full-options before --all or the single request arguments:
+// preview every option per group and save one valid choice per group.
 // A forced process exit (including Ctrl-C) may leave a private temporary
 // rihla-native-replay-* directory. After confirming the process has stopped,
 // check for its abandoned copy locally; never delete the original store.
@@ -105,13 +107,14 @@ function protection(trips,trip,appointments){
  return {owned:appointments.length,represented:unique.length,rejected,structuralRejected,unresolved:appointments.length-unique.length};
 }
 const travel=trip=>[trip.view.outbound,...trip.view.intercity,trip.view.return].filter(Boolean);
+function optionTargetCommands(trip,target,kind){
+ const options=kind==='select_travel'?[target.recommended,...target.alternatives]:target.options;
+ return options.filter(o=>o&&o.id!==target.selectedOptionId).map(option=>({tripId:trip.id,baseRevision:trip.revision,
+  kind,targetId:target.id,optionId:option.id}));
+}
 function optionCommands(trip,kind){
  const targets=kind==='select_travel'?travel(trip):trip.view.lodging;
- return targets.flatMap(target=>{
-  const options=kind==='select_travel'?[target.recommended,...target.alternatives]:target.options;
-  return options.filter(o=>o&&o.id!==target.selectedOptionId).map(option=>({tripId:trip.id,baseRevision:trip.revision,
-   kind,targetId:target.id,optionId:option.id}));
- });
+ return targets.flatMap(target=>optionTargetCommands(trip,target,kind));
 }
 function visitCommands(trip){
  return trip.choices.map(choice=>({tripId:trip.id,baseRevision:trip.revision,activityId:choice.id,proposedStart:choice.proposedStart}));
@@ -191,6 +194,54 @@ function exercise(trips,trip,commands,verify){
  }
  return {after:trip,proof:{status:commands.length?'no_eligible_candidate':'no_candidate',candidates:commands.length,blocked},replay:null};
 }
+function previewOptionGroup(trips,trip,commands){
+ let eligible=0,chosen=null;
+ const refusals={};
+ for(const command of commands){
+  try{
+   const preview=trips.previewEdit(command);
+   eligible++;
+   chosen??={command,fingerprint:preview.previewFingerprint};
+  }catch(error){
+   if(!refused.has(error.code))throw error;
+   refusals[error.code]=(refusals[error.code]??0)+1;
+  }
+ }
+ assert.deepEqual(trips.get(trip.id),trip);
+ return {eligible,chosen,blocked:commands.length-eligible,refusals};
+}
+const groupStatus=(saved,count)=>saved?'saved':count?'no_eligible_candidate':'no_candidate';
+function groupType(kind,id){
+ if(kind==='select_lodging')return 'lodging';
+ if(id==='outbound')return 'outbound';
+ return id==='return'?'return':'intercity';
+}
+// Full coverage previews every non-selected option in a group against the
+// same revision, then keeps the first valid choice on the disposable copy.
+// The following group sees that edited revision, not an independent baseline.
+function exerciseOptionGroups(trips,first,kind){
+ const targets=kind==='select_travel'?travel(first):first.view.lodging;
+ let after=first;
+ const groups=[],edits=[];
+ for(const [index,target] of targets.entries()){
+  const before=after,commands=optionTargetCommands(before,target,kind);
+  const {eligible,chosen,blocked,refusals}=previewOptionGroup(trips,before,commands);
+  if(chosen){
+   const saved=trips.approveEdit(chosen.command,chosen.fingerprint);
+   after=trips.get(before.id);
+   assert.equal(after.revision,before.revision+1);
+   assert.equal(saved.trip.revision,after.revision);
+   verifyOption(before,after,chosen.command);
+   edits.push({replay:{...chosen,saved}});
+  }
+  groups.push({ordinal:index+1,type:groupType(kind,target.id),candidates:commands.length,eligible,blocked,refusals,
+   status:groupStatus(chosen!==null,commands.length)});
+ }
+ const sum=field=>groups.reduce((total,group)=>total+group[field],0);
+ const candidates=sum('candidates');
+ return {after,edits,proof:{status:groupStatus(edits.length>0,candidates),
+  candidates,eligible:sum('eligible'),blocked:sum('blocked'),groups}};
+}
 // The callback receives capabilities, never the copy directory or raw ledger.
 function scopedCopy(directory,owner,requestId,initial,testOnly){
  const open=()=>openGeneralOperatorAccess(directory,{
@@ -236,12 +287,12 @@ function scopedCopy(directory,owner,requestId,initial,testOnly){
  });
  return {settings,close(){connection?.close();connection=null}};
 }
-function runCopy(settings,initial,row){
+function runCopy(settings,initial,row,fullOptions){
  let phase='recover';
- try{return exerciseCopy(settings,initial,row,next=>{phase=next})}
+ try{return exerciseCopy(settings,initial,row,next=>{phase=next},fullOptions)}
  catch(error){throw new ReplayPhaseError(phase,error)}
 }
-function exerciseCopy({access,owner,reopen},initial,row,phase){
+function exerciseCopy({access,owner,reopen},initial,row,phase,fullOptions){
   const api=access.forOwner(owner),state=api.recover(row.requestId),raw=api.result(row.requestId);
   assert.equal(state.receipt.receiptId,row.receiptId);
   assert.equal(raw.travelerAnswer.status,'projected');
@@ -255,9 +306,11 @@ function exerciseCopy({access,owner,reopen},initial,row,phase){
   phase('appointment_protection');
   const fixed=protection(api.trips,first,initial.appointments??[]);
   phase('travel_edit');
-  const travelEdit=exercise(api.trips,first,optionCommands(first,'select_travel'),verifyOption);
+  const travelEdit=fullOptions?exerciseOptionGroups(api.trips,first,'select_travel'):
+   exercise(api.trips,first,optionCommands(first,'select_travel'),verifyOption);
   phase('lodging_edit');
-  const lodgingEdit=exercise(api.trips,travelEdit.after,optionCommands(travelEdit.after,'select_lodging'),verifyOption);
+  const lodgingEdit=fullOptions?exerciseOptionGroups(api.trips,travelEdit.after,'select_lodging'):
+   exercise(api.trips,travelEdit.after,optionCommands(travelEdit.after,'select_lodging'),verifyOption);
   phase('time_edit');
   const timeEdit=exercise(api.trips,lodgingEdit.after,visitCommands(lodgingEdit.after),verifyVisit);
   phase('activity_edit');
@@ -269,7 +322,7 @@ function exerciseCopy({access,owner,reopen},initial,row,phase){
    appointmentEntries(first,initial.appointments??[]).map(m=>m.map(x=>x.entry)));
   phase('reopen_replay');
   reopen();
-  const reopened=access.forOwner(owner),edits=[travelEdit,lodgingEdit,timeEdit,activityEdit];
+  const reopened=access.forOwner(owner),edits=[...(travelEdit.edits??[travelEdit]),...(lodgingEdit.edits??[lodgingEdit]),timeEdit,activityEdit];
   assert.deepEqual(reopened.trips.get(first.id),final);
   for(const {replay} of edits)if(replay)assert.deepEqual(
    reopened.trips.approveEdit(replay.command,replay.fingerprint),replay.saved);
@@ -279,7 +332,7 @@ function exerciseCopy({access,owner,reopen},initial,row,phase){
   assert.equal(reopened.trips.save(row.requestId,state.binding,'draft').trip.id,first.id);
   return {savedPreviously:initial.saved!==null,initialRevision:first.revision,finalRevision:final.revision,
    days:final.view.days.length,entries:entries(final).length,
-   travel:travelEdit.proof,lodging:lodgingEdit.proof,visitTime:timeEdit.proof,
+   ...(fullOptions?{optionMode:'all_groups_sequential'}:{}),travel:travelEdit.proof,lodging:lodgingEdit.proof,visitTime:timeEdit.proof,
    activityEdit:{...activityEdit.proof,kind:activityEdit.replay?.command.kind??null},appointments:fixed,
    conflicts:codes(final.review.conflicts),unresolved:codes(final.review.unresolved),
    exactReplays:edits.filter(e=>e.replay).length,reopened:true};
@@ -319,8 +372,9 @@ export function withNativeTravelerArchiveCopy(directory,owner,requestId,sha256,e
  if(typeof exercise!=='function')throw invalid();
  return withVerifiedCopy(directory,owner,requestId,sha256,settings=>exercise(settings),options);
 }
-export async function replayNativeTravelerArchive(directory,owner,requestId,sha256,options){
- const {proof,...integrity}=await withVerifiedCopy(directory,owner,requestId,sha256,runCopy,options);
+export async function replayNativeTravelerArchive(directory,owner,requestId,sha256,{fullOptions=false,...options}={}){
+ if(typeof fullOptions!=='boolean')throw invalid();
+ const {proof,...integrity}=await withVerifiedCopy(directory,owner,requestId,sha256,(settings,initial,row)=>runCopy(settings,initial,row,fullOptions),options);
  return {...integrity,networkRequests:0,...proof};
 }
 function unavailable(row){
@@ -331,11 +385,11 @@ function unavailable(row){
  if(row.review.canSaveDraft!==true)return 'draft_unavailable';
  return null;
 }
-async function replayClaim(directory,owner,row,ordinal,testOnly){
+async function replayClaim(directory,owner,row,ordinal,testOnly,fullOptions){
  const reason=unavailable(row);
  if(reason)return {ordinal,status:['readback_error','archive_unavailable'].includes(reason)?'failed':'skipped',reason};
  try{
-  const proof=await replayNativeTravelerArchive(directory,owner,row.requestId,row.original.sha256,{testOnly});
+  const proof=await replayNativeTravelerArchive(directory,owner,row.requestId,row.original.sha256,{testOnly,fullOptions});
   return {ordinal,status:'passed',proof};
  }catch(error){
   // Do not emit a path, exception message, receipt ID or model content.
@@ -350,12 +404,12 @@ function batchStatus(counts){
 }
 // Stop the original host before running. Recover each owned receipt in its
 // own disposable copy; never use a failed/missing receipt to generate again.
-export async function replayAllNativeTravelerArchives(directory,owner,{testOnly=false}={}){
- if(typeof testOnly!=='boolean')throw invalid();
+export async function replayAllNativeTravelerArchives(directory,owner,{testOnly=false,fullOptions=false}={}){
+ if(typeof testOnly!=='boolean'||typeof fullOptions!=='boolean')throw invalid();
  const read=()=>readGeneralOperatorStore(directory,owner,{testOnly}).claims;
  const rows=read(),file=dbName(testOnly),before=await evidence(directory,file);
  const results=[];
- for(const [index,row] of rows.entries())results.push(await replayClaim(directory,owner,row,index+1,testOnly));
+ for(const [index,row] of rows.entries())results.push(await replayClaim(directory,owner,row,index+1,testOnly,fullOptions));
  if(jsonHash(before)!==jsonHash(await evidence(directory,file))||jsonHash(rows)!==jsonHash(read()))throw mismatch();
  const counts={total:rows.length,passed:0,skipped:0,failed:0};
  for(const result of results)counts[result.status]++;
@@ -364,15 +418,16 @@ export async function replayAllNativeTravelerArchives(directory,owner,{testOnly=
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
   process.umask(0o077);
-  const args=process.argv.slice(2);
+  const args=process.argv.slice(2),fullOptions=args[0]==='--full-options';
+  if(fullOptions)args.shift();
   const owner=process.env.RIHLA_GENERAL_OWNER_ID;
   let report;
   if(args.length===2&&args[0]==='--all'){
-   report=await replayAllNativeTravelerArchives(args[1],owner);
+   report=await replayAllNativeTravelerArchives(args[1],owner,{fullOptions});
    if(report.status!=='passed')process.exitCode=1;
   }else{
    if(args.length!==3)throw invalid();
-   report=await replayNativeTravelerArchive(args[0],owner,args[1],args[2]);
+   report=await replayNativeTravelerArchive(args[0],owner,args[1],args[2],{fullOptions});
   }
   console.log(JSON.stringify(report,null,2));
  }catch(error){
