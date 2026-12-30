@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {durationLabel,previewMessage} from '../mobile/ui/answer-feedback.cjs';
 import {openGeneralWebSource} from '../mobile/ui/general-host.cjs';
+import {optionEdit,previewReason} from '../mobile/scripts/traveler-answer-session.mjs';
 
 test('only flight minutes are grouped into Arabic hours and minutes',()=>{
  for(const [value,label] of [[null,'المدة غير محددة'],[45,'45 دقيقة'],[60,'ساعة واحدة'],[120,'ساعتان'],[182,'3 ساعات ودقيقتان'],[360,'6 ساعات'],[665,'11 ساعة و5 دقائق']]){
@@ -41,4 +42,17 @@ test('only known preview reasons survive HTTP 409 without leaking text or retryi
  reason='REFERENCE_EDIT_STALE';
  await assert.rejects(source.post('/general/trips/edit-approve',{}),e=>e.status===409&&!e.editReason);
  assert.equal(calls,7);
+});
+
+test('only the verified owner preview exposes a known reason, never the server message',async()=>{
+ const body={kind:'select_travel',tripId:'trip'};
+ const code='REFERENCE_EDIT_WINDOW_CONFLICT';
+ const error=Object.assign(new Error('Private details'),{code});
+ const host={id:'request',trips:{preview:()=>{throw error}}};
+ const model=async()=>({requestId:host.id,view:{costSummary:{scope:'selected_listed_items_only'}}});
+ await assert.rejects(optionEdit(host,model,false,body),e=>e.status===409&&previewReason(e)===code&&!e.message.includes('Private'));
+ await assert.rejects(optionEdit(host,async()=>({requestId:'another'}),false,body),e=>e.status===409&&!previewReason(e));
+ error.code='PRIVATE';
+ await assert.rejects(optionEdit(host,model,false,body),e=>e===error&&!previewReason(e));
+ assert.equal(previewReason({code,status:409}),undefined);
 });
