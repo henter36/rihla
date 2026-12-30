@@ -1,4 +1,4 @@
-const {fullDate}=require('./format.cjs');
+const {fullDate,clock}=require('./format.cjs');
 const modes=new Map(Object.entries({
  walk:'مشي',walking:'مشي',on_foot:'مشي',flight:'طيران',air:'طيران',plane:'طيران',fly:'طيران',
  train:'قطار',rail:'قطار',metro:'مترو',subway:'مترو',tram:'ترام',bus:'حافلة',coach:'حافلة',
@@ -86,10 +86,38 @@ function noNewConflicts(before,after){
   return true;
  });
 }
+function shifted(value,delta){
+ if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(value))return null;
+ const minutes=Number(value.slice(0,2))*60+Number(value.slice(3))+delta;
+ return minutes<1440?clock(minutes):null;
+}
+function matchesTimeEdit(before,saved,choice){
+ if(saved.status!=='projected'||!Number.isInteger(choice.delta))return false;
+ const view=structuredClone(before.view);
+ const entries=view.days.flatMap(day=>day.schedule).filter(entry=>entry.id===choice.id);
+ if(entries.length!==1)return false;
+ const [entry]=entries;
+ entry.start=shifted(entry.start,choice.delta);
+ if(!entry.start||entry.start!==choice.start)return false;
+ if(entry.end!=null){
+  entry.end=shifted(entry.end,choice.delta);
+  if(!entry.end)return false;
+ }
+ return sameJson(view,saved.view);
+}
 function answerReader({get,post,generalPreview}){
  const id=generalPreview.requestId;
- async function read(trip){
-  const model=trip?await get('/trips/'+encodeURIComponent(trip.id)+'/model'):await generalPreview.read();
+ // Only a broken GET after a write can be retried. Never repeat an approval.
+ async function receiptGet(path){
+  try{return await get(path)}
+  catch(error){
+   if(error?.unverifiedReceipt!==false||error.status!=null)throw error;
+   return get(path);
+  }
+ }
+ const readReceipt=trip=>read(trip,receiptGet);
+ async function read(trip,fetchTrip=get){
+  const model=trip?await fetchTrip('/trips/'+encodeURIComponent(trip.id)+'/model'):await generalPreview.read();
   if(model.requestId!==id||model.id!==trip?.id||model.revision!==(trip?.revision??1))throw new Error('Answer changed');
   return model;
  }
@@ -97,9 +125,9 @@ function answerReader({get,post,generalPreview}){
   if(!canSave(draft)||draft.requestId!==id||draft.revision!==1)throw new Error('Invalid draft');
   try{await post('/itineraries/'+id+'/approve',{saveMode:'draft',baseRevision:1,acceptTentativeActivities:true})}
   catch(error){if(!error.unverifiedReceipt)throw error}
-  const matches=(await get('/me/trips')).trips.filter(t=>t.requestId===id);
+  const matches=(await receiptGet('/me/trips')).trips.filter(t=>t.requestId===id);
   if(matches.length!==1||!matches[0].id||matches[0].revision!==2)throw new Error('Missing receipt');
-  const model=await read(matches[0]);
+  const model=await readReceipt(matches[0]);
   if(model.status!=='projected'||!sameJson(model.view,draft.view)||!sameJson(model.review,draft.review))throw new Error('Answer mismatch');
   return model;
  }
@@ -108,11 +136,10 @@ function answerReader({get,post,generalPreview}){
   const command={activityId:choice.id,baseRevision:revision,delta:choice.delta};
   try{await post('/trips/'+encodeURIComponent(tripId)+'/reference-visit-edit/approve',command)}
   catch(error){if(!error.unverifiedReceipt)throw error}
-  const saved=await read({id:tripId,revision:revision+1});
-  const entry=saved.view.days.flatMap(d=>d.schedule).find(e=>e.id===choice.id);
-  if(entry?.start!==choice.start||!noNewConflicts(model.review.conflicts,saved.review.conflicts))throw new Error('Unverified change');
+  const saved=await readReceipt({id:tripId,revision:revision+1});
+  if(!matchesTimeEdit(model,saved,choice)||!noNewConflicts(model.review.conflicts,saved.review.conflicts))throw new Error('Unverified change');
   return saved;
  }
- return {read,save,edit,activities:require('./answer-activities.cjs').activityApi(post,read,sameJson),options:require('./answer-options.cjs').optionApi(post,read,sameJson)};
+ return {read,save,edit,activities:require('./answer-activities.cjs').activityApi(post,readReceipt,sameJson),options:require('./answer-options.cjs').optionApi(post,readReceipt,sameJson)};
 }
 module.exports={noNewConflicts,modeLabel,localStamp,localText,answerReader,explain,safeLink,canSave};
