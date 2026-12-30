@@ -1,6 +1,6 @@
 // Native private itinerary: structural edits are overlays on a stable slot.
 // An alternative is a model-provided idea from the same day, not a new search.
-import {projectTravelerAnswer} from './reference-traveler-answer-projection.mjs';
+import {projectTravelerAnswer,travelerEntryRange} from './reference-traveler-answer-projection.mjs';
 import {localInstant} from './research-transport.mjs';
 import {fail,jsonHash,uuid} from './reference-general-rehearsal-record.mjs';
 
@@ -91,8 +91,10 @@ function absoluteDayPoint(day,value){
  return p?.basis==='absolute'?p.at:null;
 }
 function certainWindow(day,entry){
- const start=absoluteDayPoint(day,entry.start),end=absoluteDayPoint(day,entry.end);
- return start!==null&&end!==null&&end>start?{start,end}:null;
+ // The projection already distinguishes valid instants from unresolved
+ // timestamps. Do not promote a normalized invalid date into a conflict.
+ const span=travelerEntryRange(day,entry);
+ return span?.basis==='absolute'&&span.end>span.start?span:null;
 }
 // Local-clock entries on distinct dates in the same known zone cannot
 // overlap. Explicit timestamps (including overnight travel) may do so.
