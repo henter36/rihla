@@ -90,6 +90,28 @@ function absoluteDayPoint(day,value){
  const p=point(day,value);
  return p?.basis==='absolute'?p.at:null;
 }
+function certainWindow(day,entry){
+ const start=absoluteDayPoint(day,entry.start),end=absoluteDayPoint(day,entry.end);
+ return start!==null&&end!==null&&end>start?{start,end}:null;
+}
+// Local-clock entries on distinct dates in the same known zone cannot
+// overlap. Explicit timestamps (including overnight travel) may do so.
+function separateLocalDates(day,entry,otherDay,other){
+ return day.date&&otherDay.date&&day.date!==otherDay.date&&day.zone&&day.zone===otherDay.zone&&
+  [entry.start,entry.end,other.start,other.end].every(value=>minute(value)!==null);
+}
+export function reviewCrossDayPlacement(projected,day,entry){
+ const target=certainWindow(day,entry);
+ if(!target)return;
+ for(const otherDay of projected.view.days){
+  if(otherDay.id===day.id)continue;
+  for(const other of otherDay.schedule){
+   if(!['activity','transport'].includes(other.kind)||separateLocalDates(day,entry,otherDay,other))continue;
+   const span=certainWindow(otherDay,other);
+   if(span&&target.start<span.end&&target.end>span.start)throw conflict();
+  }
+ }
+}
 function validateDay(day,idea){
  for(const field of ['start','end']){
   const value=idea[field];
