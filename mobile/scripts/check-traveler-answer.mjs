@@ -62,7 +62,7 @@ function sample(){
  ];
  const optionalIdeas=[entry('Unconfirmed event',null,null,park)];
  if(activities){
-  schedule.push(entry('Gallery','14:00','14:30',park),entry('River','15:00','15:30',park));
+  schedule.push(entry('[Gallery](https://example.test/gallery)','14:00','14:30',park),entry('River','15:00','15:30',park));
   optionalIdeas.push(entry('Unconfirmed event II',null,null,park),entry('Clash','10:15','10:45',museum));
  }
  const startDate='2027-05-04',endDate='2027-05-08';
@@ -271,6 +271,8 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   }
  }
  async function activityFlow(){
+  await button('غيّر وقت Gallery إلى 14:15').waitFor();
+  assert.equal(await page.getByRole('button',{name:/https?:/i}).count(),0);
   await click('تعديل River');
   await click('احذف River');
   const review=page.getByTestId('activity-review');
@@ -278,6 +280,8 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   assert.doesNotMatch(await review.innerText(),/لم يرد برنامج لهذه الفترة|أوقات السفر غير محسومة/);
   await click('إلغاء التعديل');
   await button('احذف River').waitFor();
+  const removed=page.getByText('حُذفت الزيارة من البرنامج. راجع التنقلات المتبقية.',{exact:true});
+  assert.equal(await removed.count(),0);
   await click('تعديل Gallery');
   await click('استبدل Gallery');
   await click('عاين Clash');
@@ -303,7 +307,11 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   await click('تأكيد حذف الزيارة');
   await button('تأكيد حذف الزيارة').waitFor({state:'detached'});
   assert.equal(await button('تعديل River').count(),0);
+  await removed.waitFor();
   await page.getByText(/بعد حذف الزيارة/).first().waitFor();
+  await click('ملخص الأيام');
+  assert.equal(await removed.count(),0);
+  await click('عرض اليوم 1');
  }
  async function check(returnUnknown=false){
   await page.getByTestId('traveler-program').waitFor();
