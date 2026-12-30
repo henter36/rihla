@@ -153,6 +153,7 @@ async function replay(ctx,settings){
  assert.equal(before.archiveSha256,digest);
  report.existingConflicts=before.review.conflicts.length;
  const target=candidate(before)??structuralTarget(before,api.trips);
+ if(!target&&before.choices.length===0&&before.activityChoices?.length===0)report.editReason='no_candidate';
  const stages=target?['edit']:[];
  if(target?.command)stages.splice(0,1,'preview',target.command.kind);
  await session({...ctx,target},settings,stages,async ui=>{
@@ -164,6 +165,7 @@ async function replay(ctx,settings){
   report.openMs=Math.round(ui.clock()-start);
   report.cards.opened=await inspect(ui,before.view,'opened');
   if(!target)return;
+  report.failureStage='no_verified_edit';
   await ui.click('عرض اليوم '+(target.index+1));
   if(target.command){
    await changeActivity(ui,target);
@@ -176,8 +178,10 @@ async function replay(ctx,settings){
   report.editKind=target.command?.kind??'time';
   await ui.shot('edited');
   report.edited=true;
+  delete report.failureStage;
  },'/trips/'+encodeURIComponent(before.id)+'/model');
  const final=current();
+ report.failureStage='not_reopened';
  report.remainingConflicts=final.review.conflicts.length;
  settings.reopen();
  await session(ctx,settings,[],async ui=>{
@@ -185,6 +189,7 @@ async function replay(ctx,settings){
   report.cards.reopened=await inspect(ui,final.view,'reopened');
   assert.deepEqual(current(),final);
   report.reopened=true;
+  delete report.failureStage;
  });
  return report;
 }
@@ -192,7 +197,13 @@ export async function checkArchive(options){
  const {withNativeTravelerArchiveCopy}=await import('../../scripts/research-general-traveler-answer-replay.mjs');
  const {store,owner,requestId,digest,testOnly=false}=options;
  const report={cards:{},recoveryMs:{},interactions:0,inspectionClicks:0,rejected:0,saved:false,edited:false,reopened:false,losses:[]};
- const result=await withNativeTravelerArchiveCopy(store,owner,requestId,digest,settings=>replay({...options,report},settings),{testOnly});
+ const result=await withNativeTravelerArchiveCopy(store,owner,requestId,digest,async settings=>{
+  try{return await replay({...options,report},settings)}
+  catch(error){
+   if(!report.failureStage||error?.code==='GENERAL_NATIVE_REPLAY_SOURCE_CHANGED')throw error;
+   throw Object.assign(new Error('Archive journey check failed',{cause:error}),{replayFailure:report.failureStage});
+  }
+ },{testOnly});
  report.journeyClicks=report.interactions-report.inspectionClicks;
  return {...result,integrityStatus:result.status,status:journeyStatus(result.proof)};
 }

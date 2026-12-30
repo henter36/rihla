@@ -12,7 +12,8 @@ import {openGeneralOperatorArchive} from '../../server/reference-general-operato
 import {jsonHash} from '../../server/reference-general-rehearsal-record.mjs';
 import {generalOperatorLaunchOptions} from '../../scripts/research-general-operator-web.mjs';
 import {syntheticTravelerAnswerTransport} from '../../scripts/research-general-traveler-answer-fixture.mjs';
-const untimed=process.argv.includes('--untimed-archive');
+const protectedOnly=process.argv.includes('--protected-only');
+const untimed=protectedOnly||process.argv.includes('--untimed-archive');
 const official=process.argv.includes('--test-answer');
 const supportsOptions=!process.argv.includes('--legacy-server');
 const exerciseOptions=supportsOptions&&!official;
@@ -73,7 +74,7 @@ function sample(){
   return:segment(madrid,origin,'Carrier C','Carrier D','2027-05-08T10:00+02:00','2027-05-08T17:00+03:00'),intercity:[],
   lodging:[{city:madrid.city,options,checkIn:startDate,checkOut:endDate,note:null}],
   days:[{date:'2027-05-05',city:madrid.city,zone:madrid.zone,overnightCity:madrid.city,startPlace:hotel,endPlace:park,
-   schedule,optionalIdeas,note:null}],
+   schedule:protectedOnly?[schedule[1]]:schedule,optionalIdeas:protectedOnly?[]:optionalIdeas,note:null}],
   unresolved:['أسعار الطيران غير محسومة'],notes:['No confirmed booking']};
 }
 const model='gpt-test-only';
@@ -491,12 +492,19 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
  }
 }
 async function verifyUntimedArchive(browser,store,owner){
- const {checkArchiveMatrix}=await import('./check-private-answer.mjs');
+ const {checkArchiveMatrix,checkAllArchives}=await import('./check-private-answer.mjs');
  const {readGeneralOperatorStore}=await import('../../scripts/research-general-operator-readback.mjs');
  const [claim]=readGeneralOperatorStore(store,owner,{testOnly:true}).claims;
  const directory=mkdtempSync(join(tmpdir(),'rihla-untimed-'));
  const kind=process.argv.includes('--no-alternative')?'remove_activity':'replace_activity';
  try{
+  if(protectedOnly){
+   const summary=await checkAllArchives({store,owner,browser,site:process.argv[2],testOnly:true},directory);
+   assert.equal(summary.status,'passed');
+   assert.deepEqual(summary.results,[{ordinal:1,status:'passed',cases:6,passed:6,edited:0,noCandidate:6}]);
+   console.log(JSON.stringify(summary));
+   return;
+  }
   const cases=await checkArchiveMatrix({store,owner,browser,site:process.argv[2],testOnly:true,
    requestId:claim.requestId,digest:claim.original.sha256},directory);
   assert.equal(cases.length,6);

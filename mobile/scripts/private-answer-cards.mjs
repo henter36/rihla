@@ -85,6 +85,7 @@ export async function checkDay(program,day){
 export function journeyStatus(proof){
  if(proof.blocked)return 'save_blocked';
  if(!proof.previouslySaved&&!proof.saved)return 'not_saved';
- if(!proof.edited)return 'no_verified_edit';
- return proof.reopened?'passed':'not_reopened';
+ if(!proof.reopened)return 'not_reopened';
+ if(proof.edited||proof.editReason==='no_candidate')return 'passed';
+ return 'no_verified_edit';
 }
