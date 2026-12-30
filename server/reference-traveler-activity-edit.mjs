@@ -1,6 +1,6 @@
 // Native private itinerary: structural edits are overlays on a stable slot.
 // An alternative is a model-provided idea from the same day, not a new search.
-import {projectTravelerAnswer,travelerEntryRange} from './reference-traveler-answer-projection.mjs';
+import {projectTravelerAnswer,travelerEntryRange,travelerExplicitInstant} from './reference-traveler-answer-projection.mjs';
 import {localInstant} from './research-transport.mjs';
 import {fail,jsonHash,uuid} from './reference-general-rehearsal-record.mjs';
 
@@ -141,7 +141,7 @@ function reviewTravelBounds(projected,day,idea,context){
  if(latest!==null&&scenario?.departure&&latest>Date.parse(scenario.departure.latest))throw conflict();
  const segments=[projected.view.outbound,...projected.view.intercity,projected.view.return];
  for(const segment of segments){
-  const departure=literalInstant(segment?.selectedOption?.departure),arrival=literalInstant(segment?.selectedOption?.arrival);
+  const departure=travelerExplicitInstant(segment?.selectedOption?.departure),arrival=travelerExplicitInstant(segment?.selectedOption?.arrival);
   if(withinTravel(start,end,departure,arrival))throw conflict();
   if(segment?.id==='outbound'&&equal(day.city,segment.to?.city)&&arrival!==null&&(start??end)!==null&&(start??end)<arrival)throw conflict();
   if(segment?.id==='return'&&equal(day.city,segment.from?.city)&&departure!==null&&(end??start)!==null&&(end??start)>departure)throw conflict();
