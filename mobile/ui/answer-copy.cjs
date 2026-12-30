@@ -20,4 +20,7 @@ function copy(value){
  text+=value.slice(cursor);
  return {text:text.replaceAll('()','').trim(),sources:[...sources]};
 }
-module.exports={copy};
+function timeChangeLabel(title,start){
+ return 'غيّر وقت '+(copy(title).text||'الزيارة')+' إلى '+start;
+}
+module.exports={copy,timeChangeLabel};
