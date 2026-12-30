@@ -691,7 +691,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    {attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={checkPrevious}/>}
    {!api.operatorPilot&&attempt&&error===nt.UNVERIFIED&&<Button variant="quiet" title="ابدأ طلبًا جديدًا" disabled={busy||!!formError} onPress={startOver}/>}</>}</>}
 
-  {step==='generating'&&<GenerationProgress wait={wait} onCancel={onCancel}/>
+  {step==='generating'&&<GenerationProgress wait={wait} onCancel={onCancel}/>}
 
   {step==='draft'&&dv&&edit&&<EditPanel edit={edit} busy={busy} onPick={pickOption} onAccept={acceptEdit} onClose={()=>setEdit(null)}/>}
   {step==='draft'&&dv&&!edit&&<DraftReview dv={dv} busy={busy} startEdit={startEdit} startRoute={startRoute}
@@ -708,7 +708,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   </>}
 
   {step==='outcome'&&outcome&&<IncompleteProgram api={api} outcome={outcome} attempt={attempt}
-   busy={busy} checkPrevious={checkPrevious} onExit={exitOutcome}/>
+   busy={busy} checkPrevious={checkPrevious} onExit={exitOutcome}/>}
 
   {step==='route'&&note&&<Banner tone="info" text={note}/>}
   {step==='route'&&routeView&&<><RouteStep view={routeView} locality={locality} search={api.search} open={open} onOpen={setOpen} onPick={pick} onMode={mode}
