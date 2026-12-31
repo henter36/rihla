@@ -117,7 +117,13 @@ function matchesTimeEdit(before,saved,choice){
  }
  return sameJson(view,saved.view);
 }
-function answerReader({get,post,generalPreview}){
+function answerReader({get,post,generalPreview},rememberRead){
+ // A second outage can outlast receiptGet. Retain only the GET and the
+ // exact verification for this operation, never the approval itself.
+ function verify(check){
+  rememberRead?.(check);
+  return check();
+ }
  const id=generalPreview.requestId;
  // Only a broken GET after a write can be retried. Never repeat an approval.
  async function receiptGet(path){
@@ -137,6 +143,9 @@ function answerReader({get,post,generalPreview}){
   if(!canSave(draft)||draft.requestId!==id||draft.revision!==1)throw new Error('Invalid draft');
   try{await post('/itineraries/'+id+'/approve',{saveMode:'draft',baseRevision:1,acceptTentativeActivities:true})}
   catch(error){if(!error.unverifiedReceipt)throw error}
+  return verify(()=>verifySave(draft));
+ }
+ async function verifySave(draft){
   const matches=(await receiptGet('/me/trips')).trips.filter(t=>t.requestId===id);
   if(matches.length!==1||!matches[0].id||matches[0].revision!==2)throw new Error('Missing receipt');
   const model=await readReceipt(matches[0]);
@@ -148,10 +157,13 @@ function answerReader({get,post,generalPreview}){
   const command={activityId:choice.id,baseRevision:revision,delta:choice.delta};
   try{await post('/trips/'+encodeURIComponent(tripId)+'/reference-visit-edit/approve',command)}
   catch(error){if(!error.unverifiedReceipt)throw error}
-  const saved=await readReceipt({id:tripId,revision:revision+1});
+  return verify(()=>verifyEdit(model,choice));
+ }
+ async function verifyEdit(model,choice){
+  const saved=await readReceipt({id:model.id,revision:model.revision+1});
   if(!matchesTimeEdit(model,saved,choice)||!noNewConflicts(model.review.conflicts,saved.review.conflicts))throw new Error('Unverified change');
   return saved;
  }
- return {read,save,edit,activities:require('./answer-activities.cjs').activityApi(post,readReceipt,sameJson),options:require('./answer-options.cjs').optionApi(post,readReceipt,sameJson)};
+ return {read,save,edit,activities:require('./answer-activities.cjs').activityApi(post,readReceipt,sameJson,verify),options:require('./answer-options.cjs').optionApi(post,readReceipt,sameJson,verify)};
 }
 module.exports={noNewConflicts,modeLabel,localStamp,localText,answerReader,explain,safeLink,canSave};
