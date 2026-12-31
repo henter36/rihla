@@ -198,7 +198,7 @@ function savedNotice({kind,activityId,optionId}){
  if(kind==='remove_activity')return {removed:true,text:'حُذفت الزيارة من البرنامج. راجع التنقلات المتبقية.'};
  return {id:activityId||optionId,text:activityId?'حُفظ تعديل الزيارة.':'حُفظ الاختيار دون حجز.'};
 }
-export default function TravelerAnswer({source,trip,onSaved,onBack}){
+export default function TravelerAnswer({source,trip,onSaved,onBack,onBegin}){
  const [model,setModel]=useState(null),[error,setError]=useState(false),[busy,setBusy]=useState(false);
  const [dates,setDates]=useState(false);
  const [readFailed,setReadFailed]=useState(false);
@@ -282,7 +282,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   {error&&!error.read&&<Txt style={s.error}>تعذر التحقق من النسخة. راجع رحلاتي قبل المحاولة مجددًا.</Txt>}
   {model?.status==='projected'?<View testID="traveler-program" style={s.stack}>
    <Title>{trip?'مسودة محفوظة':'مسودة البرنامج'}</Title>
-   {trip&&model.dateChoice&&!pending&&<Button title="اختيار تواريخ السفر" disabled={busy} onPress={()=>setDates(true)}/>}
+   {trip&&model.dateChoice&&!pending&&<Button title="اختيار تواريخ السفر" disabled={busy} onPress={()=>{onBegin?.();setDates(true)}}/>}
    <VisitMediaProvider key={model.requestId} value={model.activityMedia}>
     <Program controls={controls} model={model} editing={trip&&!pending&&model.choices?{choices:model.choices,busy,change}:null}/>
    </VisitMediaProvider>

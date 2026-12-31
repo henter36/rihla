@@ -94,6 +94,7 @@ async function exercise(browser,width,loss){
    assert.equal(current().revision,3);
    assert.equal(await button('غيّر التواريخ').count(),0);
    assert.equal(await page.getByText('قارن البرنامجين',{exact:true}).count(),0);
+   assert.equal(await page.getByText(/حُفظت المسودة في/).count(),0);
    await shot('unconfirmed');
    await click('استرجع نتيجة التواريخ');
   }
