@@ -28,6 +28,9 @@ function validTask(task){
 function validBody(snapshot){
  const {status,contractGaps,requestBody,requestFingerprint,taskIdentity}=snapshot;
  if(!Array.isArray(contractGaps)||!contractGaps.every(value=>label(value))||!validTask(taskIdentity))return false;
+ // The private conversion draft must never be wrapped in an ordinary plan
+ // snapshot to use the existing claim/grant. Its own path needs explicit authority.
+ if(taskIdentity.strategy==='traveler_answer_date_conversion')return false;
  if(status==='needs_contract')return contractGaps.length>0&&requestBody===null&&requestFingerprint===null;
  return status==='preview'&&contractGaps.length===0&&object(requestBody)&&
   requestFingerprint===jsonHash(requestBody)&&taskMatches(requestBody,taskIdentity)&&
