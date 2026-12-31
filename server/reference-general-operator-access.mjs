@@ -99,7 +99,7 @@ function ownerAccess(records,policy){
   return {claims:review?.claims??null,context:{input:state.snapshot?.input??null},
    review:publicReview(state),response:state.result?.response??null};
  }
- async function execute({state,claimToken,preserve}){
+ async function execute({state,claimToken,preserve},{complete=records.complete,recover=records.recover,display=publicView,requireRaw=false}={}){
   const id=state.requestId;
   let diagnostic=null,archived=false,completion=null,usageAttemptId=null;
   const intake=nativeLibraryIntake(libraryIndex,testOnly&&isTravelerAnswerSnapshot(state.snapshot));
@@ -113,10 +113,10 @@ function ownerAccess(records,policy){
   };
   const onResponse=raw=>{
    if(!archived){
-    if(!testOnly)throw fail('GENERAL_OPERATOR_ARCHIVE_INVALID');
+    if(!testOnly||requireRaw)throw fail('GENERAL_OPERATOR_ARCHIVE_INVALID');
     onRawResponse(Buffer.from(JSON.stringify(raw),'utf8'),diagnostic);
    }
-   completion=records.complete(id,claimToken,raw);
+   completion=complete(id,claimToken,raw);
   };
   try{
    const raw=await transport(state.snapshot.requestBody,{receipt:state.receipt,onDiagnostic,onRawResponse,onResponse,onMeterAttempt,
@@ -133,19 +133,24 @@ function ownerAccess(records,policy){
     errorCode:typeof error?.code==='string'&&/^[A-Z_]{1,80}$/.test(error.code)?error.code:'GENERAL_OPERATOR_EXECUTION_UNKNOWN'});
   }
   intake?.complete(completion);
-  return publicView(records.recover(id));
+  return display(recover(id));
  }
  async function run(id,expected){
   const claim=records.claim(id,expected);
   if(!claim.claimed)return publicView(claim.state);
   return execute(claim);
  }
+ async function runDateConversion(id,expected){
+  const claim=records.claimDateConversion(id,expected);
+  if(!claim.claimed)return claim.state;
+  return execute(claim,{complete:records.completeDateConversion,recover:records.recoverDateConversion,display:state=>state,requireRaw:true});
+ }
  // Separate private entry, not a route or ordinary finalized snapshot.
  const conversionSettings={model,rates,inputTokenAllowance:policy.grant?.inputTokenAllowance};
  const prepareDateConversionRequest=(command,expected)=>records.trips.prepareDateConversionRequest(command,expected,conversionSettings);
  const lockDateConversionRequest=(command,candidate,snapshot)=>records.trips.lockDateConversionRequest(command,candidate,snapshot,conversionSettings);
- return Object.freeze({createSession:()=>publicView(records.createSession()),preview,finalize,run,prepareDateConversionRequest,lockDateConversionRequest,
-  recoverDateConversionRequest:records.trips.recoverDateConversionRequest,
+ return Object.freeze({createSession:()=>publicView(records.createSession()),preview,finalize,run,prepareDateConversionRequest,lockDateConversionRequest,runDateConversion,
+  recoverDateConversionRequest:records.trips.recoverDateConversionRequest,dateConversionResult:records.dateConversionResult,
   recover:id=>publicView(records.recover(id)),result,trips:records.trips});
 }
 export function openGeneralOperatorAccess(directory,{testOnly=false,liveEnabled=false,reopen=false,recoveryOnly=false,

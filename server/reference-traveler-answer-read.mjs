@@ -1,5 +1,6 @@
 // The receipt's raw response is read-only. This module builds no schedule and
 // makes no network calls. It validates only the trusted local response schema.
+import {isDeepStrictEqual} from 'node:util';
 import {travelerAnswerTaskDefinition} from './reference-traveler-answer-definition.mjs';
 
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -30,8 +31,7 @@ function identityMatches(identity,definition){
  return identity!=null&&identity.task===definition.task&&identity.strategy===definition.strategy&&
   identity.version===definition.version&&identity.fingerprint===definition.fingerprint;
 }
-export function readTravelerAnswer(snapshot,raw){
- if(!identityMatches(snapshot?.taskIdentity,travelerAnswerTaskDefinition()))throw new Error('TRAVELER_ANSWER_DEFINITION_MISMATCH');
+function parseAnswer(raw){
  if(raw?.status!=='completed'||!Array.isArray(raw.output))throw new Error('TRAVELER_ANSWER_INCOMPLETE');
  const messages=raw.output.filter(item=>item?.type==='message');
  if(messages.some(item=>!Array.isArray(item.content)))throw new Error('TRAVELER_ANSWER_INVALID');
@@ -42,4 +42,16 @@ export function readTravelerAnswer(snapshot,raw){
  let answer;
  try{answer=JSON.parse(texts[0].text)}catch{throw new Error('TRAVELER_ANSWER_INVALID')}
  return validateTravelerAnswer(answer);
+}
+
+export function readTravelerAnswer(snapshot,raw){
+ if(!identityMatches(snapshot?.taskIdentity,travelerAnswerTaskDefinition()))throw new Error('TRAVELER_ANSWER_DEFINITION_MISMATCH');
+ return parseAnswer(raw);
+}
+// The exact task is separately receipt-bound by the conversion ledger;
+// nevertheless its output must use the same native answer schema.
+export function readDateConversionAnswer(snapshot,raw){
+ if(snapshot?.taskIdentity?.strategy!=='traveler_answer_date_conversion'||
+  !isDeepStrictEqual(snapshot.requestBody?.text?.format,travelerAnswerTaskDefinition().format))throw new Error('TRAVELER_ANSWER_DEFINITION_MISMATCH');
+ return parseAnswer(raw);
 }
