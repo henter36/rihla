@@ -32,7 +32,7 @@ function selected(view,command){
 }
 function check(ok){if(!ok)throw new Error('Unverified option')}
 const route='/general/trips/edit-';
-function optionApi(post,read,equal){
+function optionApi(post,read,equal,verify=checkRead=>checkRead()){
  async function preview(model,kind,targetId,optionId){
   const command={tripId:model.id,baseRevision:model.revision,kind,targetId,optionId};
   const result=await post(route+'preview',command);
@@ -41,10 +41,14 @@ function optionApi(post,read,equal){
    result.review.conflicts.length===0&&result.costSummary?.scope==='selected_listed_items_only');
   return {command,result};
  }
- async function approve({command,result}){
+ async function approve(pending){
+  const {command,result}=pending;
   try{
    await post(route+'approve',{command,previewFingerprint:result.previewFingerprint});
   }catch(error){if(!error.unverifiedReceipt)throw error}
+  return verify(()=>verifySaved(pending));
+ }
+ async function verifySaved({command,result}){
   const saved=await read({id:command.tripId,revision:command.baseRevision+1});
   check(selected(saved.view,command)===command.optionId&&equal(saved.view.costSummary,result.costSummary)&&equal(saved.review,result.review));
   return saved;
