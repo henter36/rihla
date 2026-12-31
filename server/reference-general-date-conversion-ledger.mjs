@@ -1,9 +1,11 @@
 // Private date conversion reservation in the existing request ledger.
-// No receipt, grant, claim, provider call or mutation of the original trip.
+// No live claim, provider call or mutation of the original trip.
 // A canonical snapshot and its aliases use the same immutable row columns
 // as the ordinary operator; ordinary snapshot validation cannot read them.
 import {isDeepStrictEqual} from 'node:util';
 import {fail,hashText,jsonHash,storedJson,uuid} from './reference-general-rehearsal-record.mjs';
+import {openGeneralOperatorArchive} from './reference-general-operator-archive.mjs';
+import {conversionExecutionState} from './reference-general-date-conversion-execution.mjs';
 
 const invalid=()=>fail('REFERENCE_CONVERSION_LEDGER_INVALID');
 const unavailable=()=>fail('REFERENCE_CONVERSION_TARGET_UNAVAILABLE');
@@ -24,7 +26,7 @@ function checkedDraft(owner,row,draft){
   !digest(snapshot.logicalFingerprint)||!digest(snapshot.candidateFingerprint)||!digest(snapshotFingerprint)||!selection?.chosen||
   !requestBody||typeof requestBody.instructions!=='string'||!requestBody.text?.format||
   target?.requestId!==row.request_id||target.runId!==row.run_id||target.createdAt!==row.created_at||
-  !noClaim(row)||snapshot.bookingExecuted!==false||snapshot.dispatchApproved!==false||snapshot.networkExecuted!==false||
+  (row.receipt===null||row.duplicate_request_id!==null)&&!noClaim(row)||snapshot.bookingExecuted!==false||snapshot.dispatchApproved!==false||snapshot.networkExecuted!==false||
   snapshotFingerprint!==jsonHash({owner,snapshot})||snapshot.requestFingerprint!==jsonHash(requestBody))throw invalid();
  const {task,strategy,version,fingerprint}=taskIdentity;
  if(fingerprint!==jsonHash({task,strategy,version,instructions:requestBody.instructions,format:requestBody.text.format}))throw invalid();
@@ -39,9 +41,10 @@ function sameConversion(a,b){
  return a.logicalFingerprint===b.logicalFingerprint&&isDeepStrictEqual(a.source,b.source)&&
   isDeepStrictEqual(a.selection.chosen,b.selection.chosen);
 }
-function locked(draft){
- return {status:'date_conversion_locked',requestId:draft.target.requestId,runId:draft.target.runId,
-  snapshot:draft,receipt:null,bookingExecuted:false,dispatchApproved:false,networkExecuted:false};
+export function auditConversionRow(row,scope,archive){
+ const draft=conversionFromRow(row.owner_id,row);
+ if(!draft||row.duplicate_request_id!==null)throw invalid();
+ return conversionExecutionState(row,draft,{scope,archive});
 }
 function expectedMatches(draft,command,candidateFingerprint,snapshotFingerprint){
  return draft.source.tripId===command.tripId&&draft.source.baseRevision===command.baseRevision&&
@@ -52,9 +55,11 @@ function expectedMatches(draft,command,candidateFingerprint,snapshotFingerprint)
 
 // Every method runs inside the caller's SQLite transaction. In particular
 // lookup-and-lock uses BEGIN IMMEDIATE together with the verified trip read.
-export function generalDateConversionLedger(db,owner){
+export function generalDateConversionLedger(db,owner,{directory,scope,archive=openGeneralOperatorArchive(directory)}){
  const lookup=db.prepare('SELECT * FROM general_operator_requests WHERE owner_id=? AND request_id=?');
- const candidates=db.prepare('SELECT * FROM general_operator_requests WHERE owner_id=? AND snapshot IS NOT NULL AND duplicate_request_id IS NULL');
+ const candidates=db.prepare(`SELECT * FROM general_operator_requests WHERE owner_id=? AND snapshot IS NOT NULL AND duplicate_request_id IS NULL
+  AND CASE WHEN json_valid(snapshot) THEN json_extract(snapshot,'$.status')='date_conversion_request_prepared'
+  OR json_extract(snapshot,'$.taskIdentity.strategy')='traveler_answer_date_conversion' ELSE 1 END`);
  const reserve=db.prepare(`UPDATE general_operator_requests SET snapshot=?,snapshot_hash=?,duplicate_request_id=?
   WHERE owner_id=? AND request_id=? AND snapshot IS NULL AND receipt IS NULL AND duplicate_request_id IS NULL`);
  function get(id){
@@ -64,15 +69,16 @@ export function generalDateConversionLedger(db,owner){
   return row;
  }
  function canonical(row,draft){
-  if(row.duplicate_request_id===null)return draft;
+  if(row.duplicate_request_id===null)return {row,draft};
   const prior=get(row.duplicate_request_id),root=conversionFromRow(owner,prior);
   if(!root||prior.duplicate_request_id!==null||!sameConversion(draft,root))throw invalid();
-  return root;
+  return {row:prior,draft:root};
  }
  function recover(id){
   const row=get(id),draft=conversionFromRow(owner,row);
   if(!draft)throw fail('REFERENCE_CONVERSION_NOT_LOCKED');
-  return locked(canonical(row,draft));
+  const root=canonical(row,draft);
+  return conversionExecutionState(root.row,root.draft,{scope,archive});
  }
  function replay(command,candidateFingerprint,snapshotFingerprint){
   const row=get(command.requestId),draft=conversionFromRow(owner,row);
@@ -81,7 +87,8 @@ export function generalDateConversionLedger(db,owner){
    return null;
   }
   if(!expectedMatches(draft,command,candidateFingerprint,snapshotFingerprint))throw stale();
-  return locked(canonical(row,draft));
+  const root=canonical(row,draft);
+  return conversionExecutionState(root.row,root.draft,{scope,archive});
  }
  function prior(draft){
   let found=null;
@@ -103,7 +110,7 @@ export function generalDateConversionLedger(db,owner){
   checkedDraft(owner,row,draft);
   const existing=prior(draft),bytes=JSON.stringify(draft);
   if(reserve.run(bytes,hashText(bytes),existing?.target.requestId??null,owner,row.request_id).changes!==1)throw unavailable();
-  return locked(existing??draft);
+  return recover(row.request_id);
  }
  return Object.freeze({recover,replay,lock});
 }

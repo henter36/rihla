@@ -73,3 +73,13 @@ export function prepareTravelerDateConversionRequest(owner,candidate,expectedFin
   bookingExecuted:false,dispatchApproved:false,networkExecuted:false};
  return {...snapshot,snapshotFingerprint:jsonHash({owner,snapshot})};
 }
+
+// The private dated input/context retains appointment IDs that were
+// deliberately omitted from the model-facing body. Bind it at claim time.
+export function dateConversionClaimContext(owner,candidate,acceptedEdits,draft){
+ const rebuilt=prepareTravelerDateConversionRequest(owner,candidate,draft.candidateFingerprint,acceptedEdits,
+  {model:draft.requestBody.model,rates:null,inputTokenAllowance:null});
+ if(rebuilt.requestFingerprint!==draft.requestFingerprint||rebuilt.logicalFingerprint!==draft.logicalFingerprint)throw fail('REFERENCE_CONVERSION_STALE');
+ const baseline=buildGeneralCalibrationPreview(candidate.input,{model:draft.requestBody.model,runId:draft.target.runId,createdAt:draft.target.createdAt});
+ return {input:baseline.input,context:JSON.parse(baseline.requestBody.input)};
+}

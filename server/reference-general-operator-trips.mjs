@@ -39,6 +39,7 @@ export function generalOperatorTripAccess(db,owner,recover,directory,scope){
   prepareDateConversionRequest:(command,expected,settings)=>native.prepareDateConversionRequest(command,expected,settings),
   lockDateConversionRequest:(command,candidate,snapshot,settings)=>native.lockDateConversionRequest(command,candidate,snapshot,settings),
   recoverDateConversionRequest:id=>native.recoverDateConversionRequest(id),
+  dateConversionSource:draft=>native.dateConversionSource(draft),
   previewEdit:command=>tripStore(command?.tripId).previewEdit(command),
   approveEdit:(command,fingerprint)=>tripStore(command?.tripId).approveEdit(command,fingerprint)
  });

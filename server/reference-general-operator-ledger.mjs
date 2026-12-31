@@ -5,11 +5,13 @@ import {openGeneralOperatorDatabase} from './reference-general-rehearsal-db.mjs'
 import {binding,checkedSnapshot,fail,hashText,jsonHash,matchesBinding,storedJson,uuid} from './reference-general-rehearsal-record.mjs';
 import {generalOperatorTripAccess} from './reference-general-operator-trips.mjs';
 import {operatorTravelerAnswer} from './reference-traveler-trip-store.mjs';
-import {generalOperatorEstimate,isSingleTravelerAnswerGrant} from './reference-general-operator-budget.mjs';
+import {generalOperatorEstimate,isSingleTravelerAnswerGrant,isSingleDateConversionTestGrant} from './reference-general-operator-budget.mjs';
 import {generalSnapshotDuplicateKey} from './reference-general-flexible-identity.mjs';
 import {isTravelerAnswerSnapshot} from './reference-traveler-answer-snapshot.mjs';
 import {archivedOperatorResponse,openGeneralOperatorArchive} from './reference-general-operator-archive.mjs';
-import {isDateConversionDraft} from './reference-general-date-conversion-ledger.mjs';
+import {auditConversionRow,generalDateConversionLedger,isDateConversionDraft} from './reference-general-date-conversion-ledger.mjs';
+import {conversionBinding,conversionOperationFingerprint,conversionReceiptDetails} from './reference-general-date-conversion-execution.mjs';
+import {recoverDateConversionResult} from './reference-traveler-date-conversion-result.mjs';
 
 const conflict=()=>fail('GENERAL_OPERATOR_CONFLICT');
 const missing=()=>fail('GENERAL_OPERATOR_NOT_FOUND');
@@ -68,7 +70,8 @@ function recovered(row,scope,archive){
 // For the private, read-only owner audit. Check the wire copy even when
 // SQLite already has a result; a parsed row is not the original bytes.
 export function auditGeneralOperatorRecord(row,scope,archive){
- const state=recovered(row,scope,archive);
+ const snapshot=row.snapshot===null?null:storedJson(row.snapshot,row.snapshot_hash);
+ const state=isDateConversionDraft(snapshot)?auditConversionRow(row,scope,archive):recovered(row,scope,archive);
  const copy=state.receipt?archive.read(state.receipt):null;
  const response=archivedOperatorResponse(copy);
  if(state.result&&copy&&(!response||jsonHash(response)!==jsonHash(state.result.response)))throw conflict();
@@ -85,6 +88,7 @@ function registerGrant(db,grant){
  });
 }
 function requireTaskAuthority(snapshot,scope,grant,validateGrant){
+ if(Object.hasOwn(grant??{},'conversionLogicalFingerprint'))throw unauth();
  const native=isTravelerAnswerSnapshot(snapshot),nativeGrant=Object.hasOwn(grant??{},'taskFingerprint');
  if(!native&&nativeGrant)throw unauth();
  if(!native)return;
@@ -113,21 +117,25 @@ function checkBudget(db,grant,estimate){
  const micros=rows.reduce((sum,row)=>sum+row.reserved_micros,0);
  if(rows.some(row=>!measuredWithinReservation(row))||rows.length>=grant.maxRequests||micros>grant.totalMicros-estimate.reservedMicros)throw fail('GENERAL_OPERATOR_BUDGET_EXCEEDED');
 }
-function claimNew(db,row,snapshot,grant,estimate,at,scope){
+function claimNew(db,row,snapshot,{grant,estimate,at,scope,conversion}){
  checkBudget(db,grant,estimate);
  const receiptId=randomUUID(),claimToken=randomUUID();
- const receipt={mode:'operator',scope,receiptId,grantId:grant.grantId,binding:binding(row,snapshot),issuedAt:at,estimate,timeoutMs:grant.timeoutMs};
+ const receipt={mode:'operator',scope,receiptId,grantId:grant.grantId,binding:conversion?conversionBinding(row,snapshot):binding(row,snapshot),issuedAt:at,estimate,timeoutMs:grant.timeoutMs,
+  ...(conversion?{conversion:conversionReceiptDetails(snapshot,conversion)}:{})};
+ const reservationKey=conversion?conversionOperationFingerprint(snapshot):snapshot.requestFingerprint;
  const bytes=JSON.stringify(receipt);
  changed(db.prepare(`UPDATE general_operator_requests SET grant_id=?,request_fingerprint=?,reserved_micros=?,
   receipt=?,receipt_hash=?,receipt_id=?,claim_id=?,claimed_at=? WHERE request_id=? AND owner_id=? AND receipt IS NULL AND claim_id IS NULL
-  AND duplicate_request_id IS NULL`).run(grant.grantId,snapshot.requestFingerprint,estimate.reservedMicros,
+  AND duplicate_request_id IS NULL`).run(grant.grantId,reservationKey,estimate.reservedMicros,
   bytes,hashText(bytes),receiptId,claimToken,at,row.request_id,row.owner_id));
  return claimToken;
 }
 function priorGeneralRequest(db,owner,snapshot){
  const key=generalSnapshotDuplicateKey(snapshot);
  if(key===null)return null;
- const candidates=db.prepare("SELECT * FROM general_operator_requests WHERE owner_id=? AND request_fingerprint IS NOT NULL ORDER BY claimed_at,request_id").all(owner);
+ const candidates=db.prepare(`SELECT * FROM general_operator_requests WHERE owner_id=? AND request_fingerprint IS NOT NULL
+  AND CASE WHEN json_valid(snapshot) THEN coalesce(json_extract(snapshot,'$.status'),'')<>'date_conversion_request_prepared'
+  AND coalesce(json_extract(snapshot,'$.taskIdentity.strategy'),'')<>'traveler_answer_date_conversion' ELSE 1 END ORDER BY claimed_at,request_id`).all(owner);
  return candidates.find(candidate=>generalSnapshotDuplicateKey(checkedRowSnapshot(candidate))===key)??null;
 }
 function resolveDuplicate(db,row,scope,archive){
@@ -135,16 +143,18 @@ function resolveDuplicate(db,row,scope,archive){
  const snapshot=checkedRowSnapshot(row);
  const prior=db.prepare('SELECT * FROM general_operator_requests WHERE owner_id=? AND request_fingerprint=?').get(row.owner_id,snapshot.requestFingerprint)??priorGeneralRequest(db,row.owner_id,snapshot);
  if(!prior)return null;
+ checkedRowSnapshot(prior);
  changed(db.prepare('UPDATE general_operator_requests SET duplicate_request_id=? WHERE owner_id=? AND request_id=? AND receipt IS NULL AND duplicate_request_id IS NULL').run(prior.request_id,row.owner_id,row.request_id));
  return recovered(prior,scope,archive);
 }
 function access(db,owner,{scope,grant,rates,clock,validateGrant,archive,directory}){
- const get=id=>ownedRow(db,owner,id);
+ const get=id=>ownedRow(db,owner,id),conversions=generalDateConversionLedger(db,owner,{directory,scope,archive});
  const recover=id=>{
   const row=get(id);
   if(row.duplicate_request_id!==null)checkedRowSnapshot(row);
   return recovered(row.duplicate_request_id===null?row:get(row.duplicate_request_id),scope,archive);
  };
+ const trips=generalOperatorTripAccess(db,owner,recover,directory,scope);
  function createSession(){
   const requestId=randomUUID(),runId=randomUUID(),at=clock();
   db.prepare('INSERT INTO general_operator_requests(owner_id,request_id,run_id,created_at) VALUES(?,?,?,?)').run(owner,requestId,runId,at);
@@ -173,14 +183,31 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant,archive,director
    // Only a new native claim needs its separately scoped exact approval.
    requireTaskAuthority(snapshot,scope,grant,validateGrant);
    const at=clock(),estimate=authorize(grant,owner,snapshot,at,rates,validateGrant);
-   const claimToken=claimNew(db,row,snapshot,grant,estimate,at,scope),state=recover(requestId);
+   const claimToken=claimNew(db,row,snapshot,{grant,estimate,at,scope}),state=recover(requestId);
    // Retain the checked receipt privately before the claim commits. The
    // callback is returned only after COMMIT, and can archive even if the
    // entire database becomes unreadable during the provider call.
-   const receipt=structuredClone(state.receipt);
-   const preserve=(bytes,metadata)=>archive.write(receipt,bytes,{httpStatus:metadata?.httpStatus??null,
-    providerRequestId:metadata?.providerRequestId??null,receivedAt:clock()});
-   return {state,claimed:true,claimToken,preserve};
+   return claimedState(state,claimToken);
+  });
+ }
+ function claimedState(state,claimToken){
+  const receipt=structuredClone(state.receipt);
+  const preserve=(bytes,metadata)=>archive.write(receipt,bytes,{httpStatus:metadata?.httpStatus??null,
+   providerRequestId:metadata?.providerRequestId??null,receivedAt:clock()});
+  return {state,claimed:true,claimToken,preserve};
+ }
+ function claimDateConversion(id,expected){
+  return atomic(db,()=>{
+   const state=conversions.recover(id),draft=state.snapshot;
+   if(expected!==draft.snapshotFingerprint)throw fail('REFERENCE_CONVERSION_STALE');
+   // Alias/restart recovery comes before any authority or source re-read.
+   if(state.receipt!==null)return {state,claimed:false};
+   if(scope!==scopes.test||!isSingleDateConversionTestGrant(grant)||
+    grant.taskFingerprint!==draft.taskIdentity.fingerprint||grant.conversionLogicalFingerprint!==draft.logicalFingerprint)throw unauth();
+   const at=clock(),estimate=authorize(grant,owner,draft,at,rates,validateGrant);
+   const conversion=trips.dateConversionSource(draft);
+   const claimToken=claimNew(db,get(state.requestId),draft,{grant,estimate,at,scope,conversion});
+   return claimedState(conversions.recover(state.requestId),claimToken);
   });
  }
  function requireClaim(id,token){
@@ -194,8 +221,7 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant,archive,director
    changed(db.prepare('UPDATE general_operator_requests SET diagnostic=?,diagnostic_hash=? WHERE owner_id=? AND request_id=? AND claim_id=?').run(bytes,hashText(bytes),owner,row.request_id,token));
   });
  }
- function complete(id,token,response){
-  const claimed=requireClaim(id,token),receipt=receiptOf(claimed,checkedRowSnapshot(claimed),scope);
+ function completeClaim(id,token,response,receipt,recoverState){
   const original=archivedOperatorResponse(archive.read(receipt));
   if(original===null||jsonHash(original)!==jsonHash(response))throw conflict();
   return atomic(db,()=>{
@@ -203,15 +229,25 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant,archive,director
    const result={origin:scope===scopes.live?'provider':'operator_test',response},bytes=JSON.stringify(result),hash=hashText(bytes);
    if(row.result!==null){
     if(row.result_hash!==hash)throw conflict();
-    return recover(id);
+    return recoverState(id);
    }
    const at=clock();
    changed(db.prepare('UPDATE general_operator_requests SET result=?,result_hash=?,completed_at=? WHERE owner_id=? AND request_id=? AND claim_id=? AND result IS NULL').run(bytes,hash,at,owner,id,token));
-   return recover(id);
+   return recoverState(id);
   });
  }
- return Object.freeze({createSession,lockSnapshot,claim,complete,diagnostic,recover,
-  answerResult:id=>operatorTravelerAnswer(directory,recover(id)),trips:generalOperatorTripAccess(db,owner,recover,directory,scope)});
+ function complete(id,token,response){
+  const claimed=requireClaim(id,token),receipt=receiptOf(claimed,checkedRowSnapshot(claimed),scope);
+  return completeClaim(id,token,response,receipt,recover);
+ }
+ function completeDateConversion(id,token,response){
+  requireClaim(id,token);
+  const state=conversions.recover(id);
+  if(!state.receipt||state.requestId!==id)throw conflict();
+  return completeClaim(id,token,response,state.receipt,conversions.recover);
+ }
+ return Object.freeze({createSession,lockSnapshot,claim,complete,diagnostic,recover,claimDateConversion,completeDateConversion,
+  recoverDateConversion:id=>conversions.recover(id),dateConversionResult:id=>recoverDateConversionResult(directory,conversions.recover(id)),answerResult:id=>operatorTravelerAnswer(directory,recover(id)),trips});
 }
 export function openGeneralOperatorLedger(directory,{testOnly,liveEnabled,reopen=false,grant,rates,validateGrant,clock=Date.now}){
  if(liveEnabled&&!reopen&&Object.hasOwn(grant??{},'taskFingerprint'))throw unauth();

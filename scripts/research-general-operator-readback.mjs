@@ -11,6 +11,8 @@ import {summarizeGeneralReadback} from './research-general-readback-diagnostics.
 import {summarizeSolCost} from './research-general-sol-cost.mjs';
 import {inputFingerprint} from '../server/reference-general-input-canonical.mjs';
 import {isTravelerAnswerSnapshot} from '../server/reference-traveler-answer-snapshot.mjs';
+import {isDateConversionDraft} from '../server/reference-general-date-conversion-ledger.mjs';
+import {projectDateConversionAnswer} from '../server/reference-traveler-date-conversion-result.mjs';
 import {fail,uuid} from '../server/reference-general-rehearsal-record.mjs';
 
 const invalid=()=>fail('GENERAL_OPERATOR_READBACK_INVALID');
@@ -65,13 +67,22 @@ function operationsEvidence(db,window){
  const rows=db.prepare("SELECT outcome,category,at,duration_ms FROM ops_events WHERE operation='provider_openai_discovery' AND at>=? AND at<? ORDER BY at LIMIT 2").all(...window);
  return {association:windowAssociation(rows),event:rows.length===1?rows[0]:null};
 }
+function reviewReadback(state,response){
+ if(!isDateConversionDraft(state.snapshot))return summarizeGeneralReadback(state.snapshot,response);
+ if(!response)return null;
+ try{
+  const projected=projectDateConversionAnswer(state,response);
+  return {status:projected.review.conflicts.length?'review_needed':'conditional',canApprove:false,dayCount:projected.view.days.length,
+   task:'traveler_answer_date_conversion',issues:projected.review.conflicts.map(item=>item.code),pending:projected.review.unresolved.map(item=>item.code)};
+ }catch{return {status:'review_needed',canApprove:false,task:'traveler_answer_date_conversion',issues:['GENERAL_MODEL_RESPONSE_INVALID']}}
+}
 function reportRow(row,{db,usage,operations,archive,scope,profiles}){
  const {state,original}=auditGeneralOperatorRecord(row,scope,archive);
  const window=eventWindow(db,row,state.receipt),diagnostic=state.diagnostic;
  const wire=original?{sha256:original.sha256,byteCount:original.byteCount,httpStatus:original.httpStatus,
   providerRequestId:original.providerRequestId,receivedAt:original.receivedAt}:null;
- return {requestId:state.requestId,receiptId:state.receipt.receiptId,case:calibrationLabel(state,profiles),
-  status:state.status,timing:state.timing,original:original?wire:null,review:summarizeGeneralReadback(state.snapshot,original?.response),
+ return {requestId:state.requestId,receiptId:state.receipt.receiptId,case:isDateConversionDraft(state.snapshot)?null:calibrationLabel(state,profiles),
+  status:state.status,timing:state.timing,original:original?wire:null,review:reviewReadback(state,original?.response),
   diagnostic:diagnostic?{outcome:diagnostic.outcome,recordedOutcome:diagnostic.recordedOutcome??null,httpStatus:diagnostic.httpStatus,providerRequestId:diagnostic.providerRequestId,
    errorCode:diagnostic.errorCode??null,failureStage:diagnostic.failureStage??null,transportErrorCode:diagnostic.transportErrorCode??null,
    billingReviewRequired:diagnostic.billingReviewRequired??null,reportedUsage:diagnostic.reportedUsage??null}:null,

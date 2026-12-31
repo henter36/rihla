@@ -36,10 +36,10 @@ function datedInput(snapshot,selection,target){
  // travel windows and the date-line rules). Never manufacture a context.
  return buildGeneralCalibrationPreview(input,{model:snapshot.requestBody.model,runId:target.runId,createdAt:target.createdAt}).input;
 }
-export function prepareTravelerDateConversion(owner,loaded,targetState,command){
+function buildCandidate(owner,loaded,target,command){
  const {record,snapshot,projected}=loaded,{trip}=record;
  if(trip.revision!==command.baseRevision)throw fail('REFERENCE_CONVERSION_STALE');
- const selection=dateSelection(snapshot,command),target=targetSession(targetState,command,trip);
+ const selection=dateSelection(snapshot,command);
  const input=datedInput(snapshot,selection,target);
  const source={tripId:trip.id,baseRevision:trip.revision,requestId:trip.requestId,receiptId:trip.receiptId,
   archiveSha256:trip.archiveSha256,inputFingerprint:snapshot.inputFingerprint,requestFingerprint:trip.requestFingerprint,
@@ -51,4 +51,17 @@ export function prepareTravelerDateConversion(owner,loaded,targetState,command){
   priorPlan:{view:structuredClone(projected.view),review:structuredClone(projected.review)},
   bookingExecuted:false,dispatchApproved:false,networkExecuted:false};
  return {...candidate,candidateFingerprint:jsonHash({owner,candidate})};
+}
+
+export function prepareTravelerDateConversion(owner,loaded,targetState,command){
+ return buildCandidate(owner,loaded,targetSession(targetState,command,loaded.record.trip),command);
+}
+// Rebuild from the current verified source and the already bound target.
+// This is not a fresh session and cannot replace the original wire bytes.
+export function recheckTravelerDateConversion(owner,loaded,draft){
+ const command=travelerDateConversionCommand({tripId:draft.source.tripId,baseRevision:draft.source.baseRevision,
+  requestId:draft.target.requestId,...draft.selection.chosen});
+ const candidate=buildCandidate(owner,loaded,draft.target,command);
+ if(candidate.candidateFingerprint!==draft.candidateFingerprint)throw fail('REFERENCE_CONVERSION_STALE');
+ return candidate;
 }

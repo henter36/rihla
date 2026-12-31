@@ -20,14 +20,24 @@ export function isSingleTravelerAnswerGrant(grant){
  return grant!=null&&grant.taskFingerprint===travelerAnswerTaskDefinition().fingerprint&&grant.maxRequests===1&&
   Array.isArray(grant.requestFingerprints)&&grant.requestFingerprints.length===1&&digest(grant.requestFingerprints[0]);
 }
+// A conversion may execute only on the synthetic operator. Both its exact
+// task/body and its source-specific logical identity need independent authority.
+export function isSingleDateConversionTestGrant(grant){
+ return grant?.scope==='operator_test'&&digest(grant.taskFingerprint)&&digest(grant.conversionLogicalFingerprint)&&
+  grant.maxRequests===1&&Array.isArray(grant.requestFingerprints)&&grant.requestFingerprints.length===1&&digest(grant.requestFingerprints[0]);
+}
 export function requireGeneralOperatorTaskGrant(grant,{testOnly,travelerAnswer}){
+ if(Object.hasOwn(grant??{},'conversionLogicalFingerprint')){
+  if(!testOnly||!travelerAnswer||!isSingleDateConversionTestGrant(grant))throw fail('GENERAL_OPERATOR_APPROVAL_REQUIRED');
+  return;
+ }
  const native=Object.hasOwn(grant??{},'taskFingerprint');
  if(native&&(!travelerAnswer||!isSingleTravelerAnswerGrant(grant))||!testOnly&&travelerAnswer&&!native)throw fail('GENERAL_OPERATOR_APPROVAL_REQUIRED');
 }
 export function generalOperatorGrant(value,{testOnly,model,rates,directory}){
- const native=Object.hasOwn(value??{},'taskFingerprint');
- if(!value||Object.keys(value).length!==keys.length+Number(native)||!keys.every(k=>Object.hasOwn(value,k))||
-  native&&!isSingleTravelerAnswerGrant(value))throw invalid();
+ const native=Object.hasOwn(value??{},'taskFingerprint'),conversion=Object.hasOwn(value??{},'conversionLogicalFingerprint');
+ if(!value||Object.keys(value).length!==keys.length+Number(native)+Number(conversion)||!keys.every(k=>Object.hasOwn(value,k))||
+  conversion&&(!testOnly||!isSingleDateConversionTestGrant(value))||!conversion&&native&&!isSingleTravelerAnswerGrant(value))throw invalid();
  const g=structuredClone(value);
  if(!uuid(g.grantId)||g.scope!==(testOnly?'operator_test':'operator_live')||g.storageDirectory!==directory||!label(g.ownerId)||!label(g.decisionRef)||
   g.model!==model||!positive(g.approvedAt)||!positive(g.expiresAt)||g.expiresAt<=g.approvedAt||
