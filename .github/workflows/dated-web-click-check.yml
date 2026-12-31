@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: a3ee33c9ab6208c31d18aad12ff881239a04fd70
+          ref: 75b68629f1d575c0bee06c0161e2ed89fcac3e21
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -26,9 +26,11 @@ jobs:
       - name: Verify checkout
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = a3ee33c9ab6208c31d18aad12ff881239a04fd70
+          test "$(git rev-parse HEAD)" = 75b68629f1d575c0bee06c0161e2ed89fcac3e21
           git rev-parse HEAD
           git rev-parse 'HEAD^{tree}'
+          git -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff e1b49ef0a7feb0273ed25ede646aedb25c93ffa4
+          git write-tree
           npm --prefix core ci --no-audit --no-fund
           npm --prefix mobile ci --no-audit --no-fund
           npm run build
@@ -38,7 +40,7 @@ jobs:
           google-chrome --version
           EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/general"
           mkdir -p "$RUNNER_TEMP/shots"
-          RIHLA_DATE_SHOTS="$RUNNER_TEMP/shots" node scripts/check-web-date-conversion.mjs "$RUNNER_TEMP/general"
+          RIHLA_DATE_SHOTS="$RUNNER_TEMP/shots" node scripts/check-web-date-conversion.mjs "$RUNNER_TEMP/general" --elapsed
           node scripts/check-undated-answer.mjs "$RUNNER_TEMP/general" --check-date-lock --proposed-dates --recheck-receipt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
