@@ -10,6 +10,7 @@ import {deriveTravelerAnswerEdit,replayTravelerAnswerEdit,travelerAnswerEditChoi
 import {isOptionEdit,travelerAnswerEditCommand} from './reference-traveler-option-edit.mjs';
 import {isActivityEdit,travelerActivityChoices} from './reference-traveler-activity-edit.mjs';
 import {fail,jsonHash,matchesBinding,uuid} from './reference-general-rehearsal-record.mjs';
+import {prepareTravelerDateConversion,travelerDateConversionCommand} from './reference-traveler-date-conversion.mjs';
 
 const conflict=()=>fail('GENERAL_TRIP_CONFLICT');
 const missing=()=>fail('GENERAL_TRIP_NOT_FOUND');
@@ -85,7 +86,7 @@ export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope
    state.receipt.receiptId!==trip.receiptId||state.snapshot.requestFingerprint!==trip.requestFingerprint)throw conflict();
   const root=rootOf(directory,state),context=state.snapshot.context,expected=summary(root,context);
   if(root.archive.bodySha256!==trip.archiveSha256||!Object.entries(expected).every(([key,value])=>isDeepStrictEqual(trip[key],value)))throw conflict();
-  return {record,context,projected:replay(owner,record,root,context)};
+  return {record,context,snapshot:state.snapshot,projected:replay(owner,record,root,context)};
  }
  function view(id){
   const {record,context,projected}=read(id),{edits,...trip}=record.trip;
@@ -121,6 +122,11 @@ export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope
   const candidate=readTravelerAnswerTripRecord({...record,trip:{...trip,revision:trip.revision+1,edits:[...trip.edits,edit]}});
   return {candidate,preview:{...editImpact(input,result),...input,previewFingerprint,bookingExecuted:false}};
  }
+ // Internal only: no route, snapshot lock, provider or approval operation.
+ function prepareDateConversion(command){
+  const input=travelerDateConversionCommand(command);
+  return atomic(db,()=>prepareTravelerDateConversion(owner,read(input.tripId),recover(input.requestId),input));
+ }
  function previewEdit(command){return atomic(db,()=>derive(command,read(command?.tripId)).preview)}
  function approveEdit(command,previewFingerprint){
   const input=travelerAnswerEditCommand(command);
@@ -139,5 +145,5 @@ export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope
    return editSaved(input,candidate.trip.revision);
   });
  }
- return Object.freeze({save,get:view,list:()=>records.list().filter(record=>isTravelerAnswerTrip(record)).map(r=>view(r.trip.id)),previewEdit,approveEdit});
+ return Object.freeze({save,get:view,list:()=>records.list().filter(record=>isTravelerAnswerTrip(record)).map(r=>view(r.trip.id)),previewEdit,approveEdit,prepareDateConversion});
 }
