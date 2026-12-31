@@ -9,6 +9,7 @@ import {join,resolve} from 'node:path';
 
 
 import {openSessions} from '../../server/account-sessions.mjs';
+import {conversionWeb} from './date-conversion-web.mjs';
 import {sessionTrips} from './general-session-trips.mjs';
 import {operatorSession,rehearsalSession} from './general-operator-session.mjs';
 import {startFlexiblePilotStaticWeb} from '../../server/flexible-pilot-web-static.mjs';
@@ -24,7 +25,9 @@ function travelerApi(host){
  const present=state=>({...publicState(state),...(host.answerEntry?{answerEntry:true}:{}),...(!state.locked&&host.previousOrigin?{previousOrigin:host.previousOrigin}:{}),recoveryOnly:host.recoveryOnly===true,testOnly:host.testOnly===true});
 
  const trips=sessionTrips(host);
+ const dates=host.dates?conversionWeb(host):null;
  async function get(path){
+  if(dates&&path.startsWith('/general/dates/'))return dates.recover(path.slice('/general/dates/'.length));
   if(path===host.path||path==='/general/sessions/'+host.id)return present(await host.recover());
   if(path==='/me/trips')return trips.list();
   if(path==='/health'&&host.mode==='rehearsal')return {providerResponses:'synthetic',fixture:true,openaiConfigured:false};
@@ -34,6 +37,7 @@ function travelerApi(host){
   throw denied(404);
  }
  async function post(path,body){
+  if(dates&&path.startsWith('/general/dates/'))return dates.post(path.slice('/general/dates/'.length),body);
   if(path==='/general/trips/edit-preview')return optionEdit(host,id=>trips.model(id,false),false,body);
   if(path==='/general/trips/edit-approve')return optionEdit(host,id=>trips.model(id,false),true,body);
   const promotion=/^\/trips\/([a-f0-9-]+)\/approve-draft$/.exec(path);
@@ -72,6 +76,7 @@ async function serveRead(req,res,api,authenticated){
  res.end(png);
 }
 function lossStage(path,body){
+ if(path.startsWith('/general/dates/'))return 'dates-'+path.split('/').at(-1);
  if(path.endsWith('/approve-draft'))return 'promote';
  if(path==='/general/finalize')return 'finalize';
  if(path==='/general/run')return 'run';
@@ -93,7 +98,8 @@ export function openGeneralOperatorWeb(directory,session,{dropStages=[],recovery
  const media=testOnly===true&&answerEntry===true&&libraryIndex?{libraryIndex,travelerAnswerMedia:libraryMedia}:{};
  return serve(directory,async()=>{
   const photos=await openStoredPhotos(session,media.libraryIndex);
-  return Object.assign(await operatorSession(session),{recoveryOnly,testOnly,answerEntry,photos},media);
+  const dates=testOnly===true&&answerEntry===true&&!recoveryOnly?session.dates:null;
+  return Object.assign(await operatorSession(session),{recoveryOnly,testOnly,answerEntry,photos,dates},media);
  },dropStages);
 }
 export function openGeneralWeb(directory,{loseResponse=false}={}){
