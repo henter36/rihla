@@ -1,0 +1,179 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,realpathSync,readFileSync,rmSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {generalOperatorLaunchOptions,launchConfiguredOwnerGeneralWeb} from '../scripts/research-general-operator-web.mjs';
+import {attachDateConversionTestHost} from '../scripts/research-general-date-conversion-test-host.mjs';
+import {syntheticTravelerAnswerTransport} from '../scripts/research-general-traveler-answer-fixture.mjs';
+import {openGeneralOperatorAccess} from '../server/reference-general-operator-access.mjs';
+
+const owner='test-conversion-host-owner',model='synthetic-only';
+const privateDirectory=t=>{
+ const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-date-host-')));
+ t.after(()=>rmSync(directory,{recursive:true,force:true}));
+ return directory;
+};
+const settings={CHROME_BIN:'/test/chrome',RIHLA_GENERAL_OWNER_ID:owner,OPENAI_API_KEY:'never-forward'};
+const setupFor=(directory,requestId,mode='--test-answer')=>{
+ const setup=generalOperatorLaunchOptions([mode,directory,...(requestId?[requestId]:[])],settings);
+ setup.options.testTransport=syntheticTravelerAnswerTransport;
+ return setup;
+};
+async function launch(setup,observe){
+ let observed=false;
+ await launchConfiguredOwnerGeneralWeb(setup,{exportSite:()=>{},report:()=>{},launch:async(_directory,context)=>{
+  observed=true;assert.equal(context.travelerAnswer,setup.options.travelerAnswer===true);await observe(context);
+ }});
+ assert.equal(observed,true);
+}
+const sourceForm={destination:'وجهة اختبار حرة',startDate:'2027-06-01',durationDays:3,
+ planning:{zone:'Europe/Madrid'},travelerScenario:{preferences:'برنامج ثقافي مرن'},
+ fixedAppointments:[{date:'2027-06-02',title:'موعد محمي',place:'متحف اختباري',start:600,duration:60}]};
+async function saveSource(api,requestId){
+ const input={...sourceForm,requestId},preview=api.preview(input);
+ api.finalize(input,preview.binding);
+ const state=await api.run(requestId,preview.binding);
+ assert.equal(state.status,'completed');assert.equal(state.networkExecuted,false);
+ const saved=api.trips.save(requestId,state.binding,'draft');
+ const trip=api.trips.get(saved.trip.id),choice=trip.choices[0];
+ assert.ok(choice);
+ const edit={tripId:trip.id,baseRevision:trip.revision,activityId:choice.id,proposedStart:choice.proposedStart};
+ api.trips.approveEdit(edit,api.trips.previewEdit(edit).previewFingerprint);
+ return {trip:api.trips.get(trip.id),state};
+}
+const choose=trip=>({tripId:trip.id,baseRevision:trip.revision,startDate:'2027-06-01',endDate:'2027-06-04'});
+const lockBody=p=>({command:p.command,candidateFingerprint:p.candidateFingerprint,snapshotFingerprint:p.snapshotFingerprint});
+const runBody=state=>({requestId:state.requestId,snapshotFingerprint:state.snapshotFingerprint});
+const approvalCommand=(saved,state)=>({tripId:saved.trip.id,baseRevision:saved.trip.revision,requestId:state.requestId});
+function counts(directory){
+ const db=new DatabaseSync(join(directory,'general-operator-test.sqlite'),{readOnly:true});
+ try{
+  return {grants:db.prepare('SELECT COUNT(*) n FROM general_operator_grants').get().n,
+   claims:db.prepare('SELECT request_id,grant_id,receipt FROM general_operator_requests WHERE claim_id IS NOT NULL ORDER BY claimed_at,request_id').all(),
+   trips:db.prepare('SELECT id,revision FROM owned_trips').all()};
+ }finally{db.close()}
+}
+function archive(directory,receipt){
+ return readFileSync(join(directory,'general-operator-response-single_operator_test_request-'+receipt+'.json'));
+}
+
+test('actual test-answer owner launcher bridges saved edited draft through exact synthetic conversion and recovered approval',async t=>{
+ const directory=privateDirectory(t),network=t.mock.method(globalThis,'fetch',()=>{throw new Error('provider forbidden')});
+ let saved,locked,aliasId,approval,originalBytes,convertedBytes;
+ const setup=setupFor(directory);
+ assert.equal(setup.options.env.OPENAI_API_KEY,undefined);
+ await launch(setup,async({access,requestId})=>{
+  const api=access.forOwner(owner),host=api.dateConversion;
+  assert.ok(host);assert.equal(access.forOwner('foreign-owner').dateConversion,undefined);
+  saved=await saveSource(api,requestId);
+  originalBytes=archive(directory,saved.state.receipt.receiptId);
+  assert.throws(()=>host.prepare({...choose(saved.trip),grant:setup.options.grant}),{code:'REFERENCE_CONVERSION_INVALID'});
+  const prepared=host.prepare(choose(saved.trip)),alias=host.prepare(choose(saved.trip));
+  aliasId=alias.command.requestId;
+  assert.equal(prepared.status,'date_conversion_request_prepared');
+  assert.ok(prepared.estimate.reservedMicros>0);
+  assert.equal(Object.hasOwn(prepared,'requestBody'),false);
+  assert.throws(()=>host.lock({...lockBody(prepared),requestBody:{}}),{code:'REFERENCE_CONVERSION_INVALID'});
+  locked=host.lock(lockBody(prepared));
+  assert.equal(locked.status,'date_conversion_locked');
+  assert.deepEqual(host.lock(lockBody(alias)),locked);
+  assert.deepEqual(host.recover(aliasId),locked);
+  assert.throws(()=>host.recover(saved.state.requestId),{code:'REFERENCE_CONVERSION_NOT_LOCKED'});
+  await assert.rejects(host.run({...runBody(locked),model:'not-synthetic'}),{code:'REFERENCE_CONVERSION_INVALID'});
+  await assert.rejects(host.run({...runBody(locked),snapshotFingerprint:'0'.repeat(64)}),{code:'REFERENCE_CONVERSION_STALE'});
+  assert.equal(counts(directory).claims.length,1);
+  assert.equal(counts(directory).grants,1);
+  // Discard the first successful return as if the web response were lost.
+  await host.run({...runBody(locked),requestId:aliasId});
+  const recovered=host.recover(aliasId);
+  assert.equal(recovered.status,'date_conversion_completed');assert.equal(recovered.requestId,locked.requestId);
+  assert.equal(recovered.comparison.status,'date_conversion_projected');
+  assert.equal(recovered.comparison.source.tripId,saved.trip.id);
+  assert.deepEqual(Object.keys(recovered.comparison.source).sort(),['baseRevision','requestId','tripId']);
+  assert.equal(recovered.comparison.proposed.period.endDate,'2027-06-04');
+  assert.equal(Object.hasOwn(recovered,'snapshot'),false);
+  assert.equal(Object.hasOwn(recovered,'result'),false);
+  assert.equal(Object.hasOwn(recovered.receipt,'conversion'),false);
+  assert.equal(recovered.networkExecuted,false);
+  const rows=counts(directory);
+  assert.equal(rows.claims.length,2);assert.equal(rows.grants,2);
+  const original=rows.claims.find(row=>row.request_id===saved.state.requestId),converted=rows.claims.find(row=>row.request_id===locked.requestId);
+  assert.notEqual(original.grant_id,converted.grant_id);
+  const receipt=JSON.parse(converted.receipt);
+  assert.equal(receipt.grantId,converted.grant_id);assert.equal(receipt.binding.requestId,locked.requestId);
+  assert.equal(receipt.scope,'single_operator_test_request');
+  convertedBytes=archive(directory,recovered.receipt.receiptId);
+  assert.deepEqual(await host.run(runBody(locked)),recovered);
+  assert.equal(counts(directory).grants,2);
+  assert.deepEqual(api.trips.get(saved.trip.id),saved.trip);
+  const command=approvalCommand(saved,recovered),preview=host.previewApproval(command);
+  assert.equal(preview.canApprove,true);assert.equal(Object.hasOwn(preview,'archive'),false);
+  assert.throws(()=>host.approve({command,previewFingerprint:preview.previewFingerprint,grant:{}}),{code:'REFERENCE_CONVERSION_INVALID'});
+  approval={command,previewFingerprint:preview.previewFingerprint};
+  // Discard approval response; next owner launcher must recover it.
+  host.approve(approval);
+  assert.equal(api.trips.get(saved.trip.id).revision,saved.trip.revision+1);
+ });
+ await launch(setupFor(directory,saved.state.requestId),async({access,requestId})=>{
+  const api=access.forOwner(owner),host=api.dateConversion;
+  assert.equal(requestId,saved.state.requestId);assert.ok(host);
+  const before=counts(directory),recovered=host.recover(aliasId);
+  assert.deepEqual(await host.run(runBody(locked)),recovered);
+  const receipt=host.previewApproval(approval.command);
+  assert.equal(receipt.status,'date_conversion_saved');
+  assert.deepEqual(host.approve(approval),receipt);
+  const trip=api.trips.get(saved.trip.id);assert.equal(trip.endDate,'2027-06-04');
+  assert.equal(trip.revision,saved.trip.revision+1);
+  assert.deepEqual(api.trips.save(saved.state.requestId,saved.state.binding,'draft').trip,{id:trip.id,revision:trip.revision});
+  assert.deepEqual(api.trips.listForRequest(saved.state.requestId),[trip]);
+  assert.equal(trip.readiness,'draft');assert.equal(trip.canApprove,false);
+  const protectedVisit=trip.view.days.flatMap(day=>day.schedule).find(entry=>entry.title==='موعد محمي');
+  assert.equal(protectedVisit.start,'10:00');
+  assert.throws(()=>api.trips.previewEdit({tripId:trip.id,baseRevision:trip.revision,activityId:protectedVisit.id,proposedStart:615}),{code:'REFERENCE_EDIT_PROTECTED'});
+  const choice=trip.choices[0];
+  const edit={tripId:trip.id,baseRevision:trip.revision,activityId:choice.id,proposedStart:choice.proposedStart};
+  api.trips.approveEdit(edit,api.trips.previewEdit(edit).previewFingerprint);
+  assert.deepEqual(host.approve(approval),receipt);
+  const after=counts(directory);assert.equal(after.grants,before.grants);assert.deepEqual(after.claims,before.claims);
+  assert.equal(after.trips.length,1);
+  assert.deepEqual(archive(directory,saved.state.receipt.receiptId),originalBytes);
+  assert.deepEqual(archive(directory,recovered.receipt.receiptId),convertedBytes);
+ });
+ assert.equal(network.mock.callCount(),0);
+ assert.equal(existsSync(join(directory,'general-operator.sqlite')),false);
+ assert.equal(existsSync(join(directory,'general-operator-usage.sqlite')),false);
+});
+
+test('restart can claim a previously locked conversion without an estimate from a recovery-only reader',async t=>{
+ const directory=privateDirectory(t);let saved,draft;
+ await launch(setupFor(directory),async({access,requestId})=>{
+  saved=await saveSource(access.forOwner(owner),requestId);
+ });
+ const read=openGeneralOperatorAccess(directory,{testOnly:true,travelerAnswer:true,model,reopen:true,recoveryOnly:true,env:{}});
+ try{
+  const api=read.forOwner(owner),command={...choose(saved.trip),requestId:api.createSession().requestId};
+  const candidate=api.trips.prepareDateConversion(command);
+  draft=api.prepareDateConversionRequest(command,candidate.candidateFingerprint);
+  assert.equal(draft.estimate,null);assert.equal(draft.ratesFingerprint,null);
+  api.lockDateConversionRequest(command,candidate.candidateFingerprint,draft.snapshotFingerprint);
+ }finally{read.close()}
+ await launch(setupFor(directory,saved.state.requestId),async({access})=>{
+  const host=access.forOwner(owner).dateConversion,state=host.recover(draft.target.requestId);
+  assert.equal(state.status,'date_conversion_locked');
+  const result=await host.run(runBody(state));assert.equal(result.status,'date_conversion_completed');
+  assert.equal(counts(directory).claims.length,2);
+ });
+});
+
+test('conversion host cannot attach to live, ordinary, recovery-only or foreign configuration',async t=>{
+ const directory=privateDirectory(t),base=setupFor(directory);
+ const fake={forOwner(){throw Error('must not open')},close(){}};
+ for(const setup of [
+  {...base,testOnly:false},{...base,recoveryOnly:true},{...base,owner:'other'},
+  {...base,options:{...base.options,liveEnabled:true}},{...base,options:{...base.options,travelerAnswer:false}},
+  {...base,options:{...base.options,model:'different-model'}},{...base,options:{...base.options,recoveryOnly:true}}
+ ])assert.throws(()=>attachDateConversionTestHost(fake,setup),{code:'GENERAL_OPERATOR_CONVERSION_TEST_HOST_REQUIRED'});
+ await launch(setupFor(directory,undefined,'--test'),async({access})=>assert.equal(access.forOwner(owner).dateConversion,undefined));
+});
