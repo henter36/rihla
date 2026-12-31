@@ -865,3 +865,30 @@ test('the explicitly declared date-line edge remains admissible in a converted d
   assert.equal(saved.trip.id,f.trip.id);assert.equal(trips.get(f.trip.id).endDate,f.command.endDate);
  }finally{access.close()}
 });
+
+test('unknown appointment zone with exact literal local date, identity and time is preserved without a new gate',async t=>{
+ const source={...form,planning:{}};
+ const f=await setup(t,{source,edit:false});
+ await completedConversion(f);
+ const access=readOnly(f.directory);
+ try{
+  const trips=access.forOwner(owner).trips,command=approvalCommand(f),preview=trips.previewDateConversionApproval(command);
+  assert.ok(preview.review.unresolved.some(finding=>finding.code==='APPOINTMENT_TIMING_UNRESOLVED'));
+  assert.equal(preview.canApprove,true);assert.deepEqual(preview.blockers,[]);
+  const result=trips.approveDateConversion(command,preview.previewFingerprint);
+  const visit=trips.get(result.trip.id).view.days.flatMap(day=>day.schedule).find(e=>e.title===form.fixedAppointments[0].title);
+  assert.equal(visit.start,'10:00');assert.equal(visit.end,'11:00');
+ }finally{access.close()}
+ const g=await setup(t,{source,edit:false});
+ await completedConversion(g,{alter(answer){
+  const visit=answer.days.flatMap(day=>day.schedule).find(e=>e.title===form.fixedAppointments[0].title);
+  visit.start='11:00';visit.end='12:00';
+ }});
+ const other=readOnly(g.directory);
+ try{
+  const trips=other.forOwner(owner).trips,command=approvalCommand(g),preview=trips.previewDateConversionApproval(command);
+  assert.equal(preview.canApprove,false);
+  assert.throws(()=>trips.approveDateConversion(command,preview.previewFingerprint),{code:'GENERAL_TRIP_REVIEW_REQUIRED'});
+  assert.deepEqual(trips.list(),[g.trip]);
+ }finally{other.close()}
+});

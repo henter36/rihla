@@ -21,11 +21,32 @@ function sourceMatches(state,loaded,command){
  return loaded.record.schemaVersion===6&&trip.id===command.tripId&&trip.revision===command.baseRevision&&
   source.tripId===trip.id&&source.baseRevision===trip.revision;
 }
+const label=value=>typeof value==='string'?value.normalize('NFKC').trim().toLowerCase():null;
+const localMinute=value=>typeof value==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)?Number(value.slice(0,2))*60+Number(value.slice(3)):null;
+function literalAppointmentPreserved(projected,appointment){
+ if(!appointment)return false;
+ const matches=projected.view.days.flatMap(day=>day.schedule.filter(entry=>entry.kind==='activity'&&
+  label(entry.title)===label(appointment.title)&&label(entry.place?.name)===label(appointment.place)&&day.date===appointment.date)
+  .map(entry=>({day,entry})));
+ if(matches.length!==1)return false;
+ const {day,entry}=matches[0],start=localMinute(entry.start),end=localMinute(entry.end);
+ // When one zone is unreported, retain the exact traveler-supplied local
+ // date/time and duration; do not assert an absolute instant.
+ return (appointment.zone===null||day.zone===null)&&start===appointment.start&&
+  (end===null?entry.durationMinutes:end-start)===appointment.durationMinutes;
+}
+function unresolvedProtection(projected,context){
+ return projected.review.unresolved.filter(f=>{
+  if(f.code==='APPOINTMENT_UNRESOLVED')return true;
+  if(f.code!=='APPOINTMENT_TIMING_UNRESOLVED')return false;
+  return !literalAppointmentPreserved(projected,(context.ownedAppointments??[]).find(a=>a.id===f.id));
+ });
+}
 function blockers(projected,chosen,context){
  const {original,review}=projected;
  // A missing/ambiguous protected appointment cannot replace the retained
  // source's protection. Other missing data is not a reason to block a draft.
- const protectedUnknown=review.unresolved.filter(f=>f.code.startsWith('APPOINTMENT_'));
+ const protectedUnknown=unresolvedProtection(projected,context);
  // Match the existing explicit date-line edge, not an inferred exception.
  const edge=context.travelerScenario?.dateLineCrossing===true?86400000:0;
  const first=Date.parse(chosen.startDate)-edge,last=Date.parse(chosen.endDate)+edge;
