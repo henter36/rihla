@@ -20,7 +20,7 @@ export function answerSummary(model){
  return {id,revision,requestId,kind:'private_reference_trip',phase:'before',...(model.proposedDates?{proposedDates:true}:{}),
   destination:view.stops.map(s=>s.city).join(' — ')||model.destination||view.days[0]?.city||'رحلتي',
   startDate:model.startDate,endDate:model.endDate,zone:view.days[0]?.zone??null,
-  travelers:null,travelerParty:null,actionCount:0,image:null,stages:{plan:progress,book:progress,link:progress,manage:progress}};
+  draftStage:'draft',travelers:null,travelerParty:null,actionCount:0,image:null,stages:{plan:progress,book:progress,link:progress,manage:progress}};
 }
 export function answerModel(trip){
  const {status,id,requestId,revision,view,review,choices,startDate,endDate,destination}=trip;
