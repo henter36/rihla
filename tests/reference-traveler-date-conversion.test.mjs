@@ -145,3 +145,16 @@ test('a known end date and protected return window are retained, while contradic
  }finally{access.close()}
  assert.equal(f.calls(),1);assert.deepEqual(contents(f.directory),before);
 });
+
+test('a missing source archive never prepares a conversion from the parsed database result alone',async t=>{
+ const f=await setup(t,{edit:false});
+ rmSync(join(f.directory,'general-operator-response-single_operator_test_request-'+f.trip.receiptId+'.json'));
+ const before=contents(f.directory),access=readOnly(f.directory);
+ try{
+  const api=access.forOwner(owner);
+  assert.throws(()=>api.trips.prepareDateConversion(f.command),{code:'GENERAL_TRIP_REVIEW_REQUIRED'});
+  assert.equal(api.recover(f.target).status,'session_open');
+  assert.equal(api.recover(f.target).receipt,null);
+ }finally{access.close()}
+ assert.equal(f.calls(),1);assert.deepEqual(contents(f.directory),before);
+});
