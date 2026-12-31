@@ -140,7 +140,12 @@ function ownerAccess(records,policy){
   if(!claim.claimed)return publicView(claim.state);
   return execute(claim);
  }
- return Object.freeze({createSession:()=>publicView(records.createSession()),preview,finalize,run,
+ // Separate private entry, not a route or ordinary finalized snapshot.
+ const conversionSettings={model,rates,inputTokenAllowance:policy.grant?.inputTokenAllowance};
+ const prepareDateConversionRequest=(command,expected)=>records.trips.prepareDateConversionRequest(command,expected,conversionSettings);
+ const lockDateConversionRequest=(command,candidate,snapshot)=>records.trips.lockDateConversionRequest(command,candidate,snapshot,conversionSettings);
+ return Object.freeze({createSession:()=>publicView(records.createSession()),preview,finalize,run,prepareDateConversionRequest,lockDateConversionRequest,
+  recoverDateConversionRequest:records.trips.recoverDateConversionRequest,
   recover:id=>publicView(records.recover(id)),result,trips:records.trips});
 }
 export function openGeneralOperatorAccess(directory,{testOnly=false,liveEnabled=false,reopen=false,recoveryOnly=false,
