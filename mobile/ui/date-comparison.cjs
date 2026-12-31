@@ -29,15 +29,15 @@ function entryLine(entry){
 }
 function daySummary(day){
  return {date:time(day.date),city:clean(day.city),overnight:clean(day.overnightCity)||'غير محدد',
-  entries:day.schedule.map(entryLine),empty:day.schedule.length===0};
+  entries:day.schedule.map(entry=>entryLine(entry)),empty:day.schedule.length===0};
 }
 function planSummary(view){
  return {period:range(view.period?.startDate,view.period?.endDate),
   outbound:journey(view.outbound,view.outbound?.selectedOption),
   intercity:view.intercity.map(item=>journey(item,item.selectedOption)),
   return:journey(view.return,view.return?.selectedOption),
-  lodging:view.lodging.map(lodging),days:view.days.map(daySummary),
-  question:clean(view.question),unresolved:view.unresolved.map(clean)};
+  lodging:view.lodging.map(group=>lodging(group)),days:view.days.map(day=>daySummary(day)),
+  question:clean(view.question),unresolved:view.unresolved.map(text=>clean(text))};
 }
 
 const editLabels=new Map([
@@ -54,7 +54,7 @@ function priorEdit({kind,before,after}){
  return {label:editLabels.get(kind)||'تعديل سابق',before:editValue(kind,before),after:editValue(kind,after)};
 }
 function available(view){
- return view&&[view.days,view.lodging,view.intercity,view.unresolved].every(Array.isArray)&&
+ return view&&[view.days,view.lodging,view.intercity,view.unresolved].every(items=>Array.isArray(items))&&
   view.days.every(day=>Array.isArray(day?.schedule));
 }
 function matches(result,trip,requestId){
@@ -68,12 +68,12 @@ function dateComparison(result,trip,requestId){
  if(!matches(result,trip,requestId))return {status:'mismatch',message:'تعذر مطابقة المقارنة مع النسخة المحفوظة.'};
  const {previous,proposed,review,acceptedEdits}=result;
  if(result.status!=='date_conversion_projected'||!available(previous)||!available(proposed)||
-  ![review?.conflicts,review?.unresolved,acceptedEdits].every(Array.isArray)){
+  ![review?.conflicts,review?.unresolved,acceptedEdits].every(items=>Array.isArray(items))){
   return {status:'unavailable',message:'المقارنة غير متاحة. يمكنك الرجوع إلى البرنامج المحفوظ.'};
  }
  const describe=finding=>clean(explain(proposed,finding));
  return {status:'comparison',saved:planSummary(previous),suggested:planSummary(proposed),
-  priorEdits:acceptedEdits.map(priorEdit),conflicts:review.conflicts.map(describe),
-  warnings:review.unresolved.map(describe)};
+  priorEdits:acceptedEdits.map(edit=>priorEdit(edit)),conflicts:review.conflicts.map(finding=>describe(finding)),
+  warnings:review.unresolved.map(finding=>describe(finding))};
 }
 module.exports={dateComparison};
