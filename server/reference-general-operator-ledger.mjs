@@ -9,6 +9,7 @@ import {generalOperatorEstimate,isSingleTravelerAnswerGrant} from './reference-g
 import {generalSnapshotDuplicateKey} from './reference-general-flexible-identity.mjs';
 import {isTravelerAnswerSnapshot} from './reference-traveler-answer-snapshot.mjs';
 import {archivedOperatorResponse,openGeneralOperatorArchive} from './reference-general-operator-archive.mjs';
+import {isDateConversionDraft} from './reference-general-date-conversion-ledger.mjs';
 
 const conflict=()=>fail('GENERAL_OPERATOR_CONFLICT');
 const missing=()=>fail('GENERAL_OPERATOR_NOT_FOUND');
@@ -28,7 +29,9 @@ function ownedRow(db,owner,id){
 }
 function checkedRowSnapshot(row){
  if(row.snapshot===null)return null;
- return checkedSnapshot(storedJson(row.snapshot,row.snapshot_hash),ids(row)).snapshot;
+ const snapshot=storedJson(row.snapshot,row.snapshot_hash);
+ if(isDateConversionDraft(snapshot))throw fail('REFERENCE_CONVERSION_SESSION_RESERVED');
+ return checkedSnapshot(snapshot,ids(row)).snapshot;
 }
 function receiptOf(row,snapshot,scope){
  if(row.receipt===null)return null;
@@ -139,6 +142,7 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant,archive,director
  const get=id=>ownedRow(db,owner,id);
  const recover=id=>{
   const row=get(id);
+  if(row.duplicate_request_id!==null)checkedRowSnapshot(row);
   return recovered(row.duplicate_request_id===null?row:get(row.duplicate_request_id),scope,archive);
  };
  function createSession(){
