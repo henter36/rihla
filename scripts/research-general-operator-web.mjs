@@ -12,6 +12,7 @@ import {openPublicIndex} from '../server/public-index.mjs';
 import {liveGeneralOperatorConfiguration} from '../server/reference-general-operator-approval.mjs';
 import {generalOperatorGrant,generalOperatorRates,requireGeneralOperatorTaskGrant} from '../server/reference-general-operator-budget.mjs';
 import {fail,jsonHash,uuid} from '../server/reference-general-rehearsal-record.mjs';
+import {attachDateConversionTestHost} from './research-general-date-conversion-test-host.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url)),mobile=join(root,'mobile'),core=join(root,'core');
 const compiler=join(core,'node_modules/typescript/bin/tsc'),expo=join(mobile,'node_modules/expo/bin/cli');
@@ -109,7 +110,7 @@ export function openOwnerTestLibrary(setup){
 }
 // Injectable only by trusted Node tests. Every CLI mode uses the real Astra
 // launcher; --test has only the isolated trusted synthetic transport.
-export async function launchOwnerGeneralWeb(access,{owner,requestId,executablePath,recoveryOnly=false,testOnly=false,libraryIndex},
+export async function launchOwnerGeneralWeb(access,{owner,requestId,executablePath,recoveryOnly=false,testOnly=false,libraryIndex,travelerAnswer},
  {exportSite=exportGeneralOperatorWeb,launch,report=console.log,prepareDesktop=()=>{}}){
  let directory;
  try{
@@ -120,7 +121,7 @@ export async function launchOwnerGeneralWeb(access,{owner,requestId,executablePa
   const state=requestId===undefined?api.createSession():api.recover(requestId);
   if(state.mode!=='operator'||!uuid(state.requestId))throw invalid();
   report('RIHLA requestId (private recovery): '+state.requestId);
-  await launch(directory,{access,owner,requestId:state.requestId,executablePath,recoveryOnly,testOnly,...(libraryIndex?{libraryIndex}:{})});
+  await launch(directory,{access,owner,requestId:state.requestId,executablePath,recoveryOnly,testOnly,...(travelerAnswer===undefined?{}:{travelerAnswer}),...(libraryIndex?{libraryIndex}:{})});
  }finally{
   try{await access.close()}finally{if(directory)rmSync(directory,{recursive:true,force:true})}
  }
@@ -130,7 +131,11 @@ export async function launchConfiguredOwnerGeneralWeb(setup,dependencies){
  try{
   const options=libraryIndex?{...setup.options,libraryIndex}:setup.options;
   const access=openGeneralOperatorAccess(setup.directory,options);
-  await launchOwnerGeneralWeb(access,{...setup,libraryIndex},dependencies);
+  let host=access;
+  try{
+   if(setup.testOnly===true&&options.travelerAnswer===true&&!setup.recoveryOnly)host=attachDateConversionTestHost(access,setup);
+  }catch(error){access.close();throw error}
+  await launchOwnerGeneralWeb(host,{...setup,libraryIndex,travelerAnswer:options.travelerAnswer===true},dependencies);
  }finally{libraryIndex?.close()}
 }
 function prerequisites(executablePath){
