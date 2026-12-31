@@ -334,6 +334,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   await page.getByTestId('traveler-program').waitFor();
   if(await button('ملخص الأيام').count())await click('ملخص الأيام');
   const program=page.getByTestId('traveler-program');
+  if(activities)assert.equal(await program.getByTestId('proposed-dates').count(),0);
   const summary=await program.innerText();
   if(!official){
    await checkClock(page);
@@ -414,6 +415,8 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   const held=new Promise(resolve=>{release=resolve});
   await page.route('**/trips/*/model',async route=>{await held;await route.continue()},{times:1});
   try{
+   await page.getByText('مسودة محفوظة · لم تُعتمد',{exact:true}).waitFor();
+   await page.getByText('4 – 8 مايو 2027',{exact:false}).first().waitFor();
    await click('افتح البرنامج');
    await loading.waitFor();
   }finally{release()}
