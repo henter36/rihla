@@ -14,7 +14,7 @@ function claims(directory){
  let count;
  try{count=db.prepare('SELECT COUNT(*) n FROM general_operator_requests WHERE claim_id IS NOT NULL').get().n}
  finally{db.close()}
- return count;
+ return Number(count);
 }
 async function exercise(browser,width,loss){
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-web-dates-')));
@@ -85,8 +85,18 @@ async function exercise(browser,width,loss){
    assert.equal(current().revision,2);
    await compare();
   }
+  // Drop only the first recovery GET. No response or scenario data is supplied by the browser.
+  if(loss==='double')await page.route(/\/general\/dates\/[0-9a-f-]{36}$/,route=>route.abort(),{times:1});
   const start=performance.now();
   await click('اعتمد التواريخ واحفظ المسودة');
+  if(loss==='double'){
+   await visible('نتيجة الحفظ غير مؤكدة');
+   assert.equal(current().revision,3);
+   assert.equal(await button('غيّر التواريخ').count(),0);
+   assert.equal(await page.getByText('قارن البرنامجين',{exact:true}).count(),0);
+   await shot('unconfirmed');
+   await click('استرجع نتيجة التواريخ');
+  }
   await button('عرض اليوم 1').waitFor();
   saveMs=Math.round(performance.now()-start);
   const trip=current();
@@ -120,6 +130,7 @@ async function exercise(browser,width,loss){
   await visit(async()=>{
    await reopen();
    await page.getByText(new RegExp(stamp+'.? — ')).first().waitFor();
+   await page.getByText(new RegExp(stamp+'.? — ')).first().evaluate(el=>el.scrollIntoView({block:'center'}));
    await shot('edited');
    const trip=current();
    assert.equal(trip.id,id);assert.equal(trip.revision,4);
@@ -134,5 +145,5 @@ async function exercise(browser,width,loss){
  }finally{rmSync(directory,{recursive:true,force:true})}
 }
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
-try{for(const width of [320,360,390])for(const loss of [false,true])await exercise(browser,width,loss)}
+try{for(const width of [320,360,390])for(const loss of [false,true,'double'])await exercise(browser,width,loss)}
 finally{await browser.close()}

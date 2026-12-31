@@ -100,3 +100,33 @@ test('manual recovery continues a confirmed lock but never posts again after a r
  assert.deepEqual(writes,['/general/dates/run']);
  assert.deepEqual(counts(),[1,0]);
 });
+
+test('comparison rows keep repeated labels and stable keys after an unrelated insertion',()=>{
+ const rows=['أ','ب','أ'];
+ const keys=items=>dates.comparisonRows(items).map(row=>row.key);
+ assert.equal(new Set(keys(rows)).size,3);
+ assert.deepEqual(keys(['ج',...rows]).slice(1),keys(rows));
+});
+
+test('a lost approval and unavailable first read recover the saved revision without a second approval',async()=>{
+ const {route,counts}=fixture();
+ const {token}=await route.post('prepare',input);
+ await route.post('lock',{token});
+ await route.post('run',{token});
+ let offline=true;
+ const client={
+  async post(path,body){
+   assert.equal(path,'/general/dates/approve');
+   await route.post('approve',body);
+   throw Object.assign(new Error('lost'),{unverifiedReceipt:true});
+  },
+  get:()=>{
+   if(offline)throw new Error('offline');
+   return route.recover(token);
+  }
+ };
+ await assert.rejects(dates.acceptDates(client,token),/offline/);
+ offline=false;
+ assert.equal((await dates.resumeDates(client,token)).trip.revision,3);
+ assert.deepEqual(counts(),[1,1]);
+});

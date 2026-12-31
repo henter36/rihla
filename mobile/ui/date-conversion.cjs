@@ -24,4 +24,14 @@ async function compareDates(source,model,range,remember){
  return locked;
 }
 const acceptDates=(source,token)=>write(source,'approve',token);
-module.exports={compareDates,acceptDates,resumeDates};
+// Projected rows have no server IDs. Preserve repeated text without using list positions.
+function comparisonRows(items){
+ const seen=new Map();
+ return items.map(item=>{
+  const identity=JSON.stringify(item);
+  const occurrence=(seen.get(identity)??0)+1;
+  seen.set(identity,occurrence);
+  return {key:identity+'#'+occurrence,item};
+ });
+}
+module.exports={compareDates,acceptDates,resumeDates,comparisonRows};

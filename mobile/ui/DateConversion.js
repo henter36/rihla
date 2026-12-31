@@ -5,10 +5,10 @@ import {DatePicker} from './Pickers';
 const {fullDate}=require('./format.cjs');
 const {localToday}=require('./picker-model.cjs');
 const {color:c,size,radius}=require('./tokens.cjs');
-const {compareDates,acceptDates,resumeDates}=require('./date-conversion.cjs');
+const {compareDates,acceptDates,resumeDates,comparisonRows}=require('./date-conversion.cjs');
 
 function Rows({items}){
- return items.map((item,index)=><Txt key={index}>{item}</Txt>);
+ return comparisonRows(items).map(({item,key})=><Txt key={key}>{item}</Txt>);
 }
 function Plan({title,plan}){
  return <View style={s.card}>
@@ -20,7 +20,7 @@ function Plan({title,plan}){
   <Txt weight="semibold">{plan.lodging.length?'المبيت':'المبيت غير محدد'}</Txt>
   <Rows items={plan.lodging}/>
   {!plan.days.length&&<Txt>لم يرد جدول يومي</Txt>}
-  {plan.days.map((day,i)=><View key={i} style={s.day}>
+  {comparisonRows(plan.days).map(({item:day,key})=><View key={key} style={s.day}>
    <Txt weight="semibold">{day.date} · {day.city}</Txt>
    {day.empty&&<Txt>اليوم غير مكتمل</Txt>}
    <Rows items={day.entries}/>
@@ -40,7 +40,7 @@ function Comparison({result}){
   <Plan title="المسودة المحفوظة" plan={summary.saved}/>
   {!!summary.priorEdits.length&&<View style={s.card}>
    <Txt weight="bold">تعديلاتك السابقة</Txt>
-   {summary.priorEdits.map((edit,i)=><View key={i} style={s.day}>
+   {comparisonRows(summary.priorEdits).map(({item:edit,key})=><View key={key} style={s.day}>
     <Txt weight="semibold">{edit.label}</Txt>
     {!!edit.before&&<Txt>قبل · {edit.before}</Txt>}
     {!!edit.after&&<Txt>بعد · {edit.after}</Txt>}
@@ -88,6 +88,12 @@ export default function DateConversion({source,model,onClose,onSaved,onBack}){
   token.current=null;setResult(null);setError(false);
  }
  const canRead=error&&!!token.current;
+ if(canRead&&result)return <View style={s.stack}>
+  <Txt weight="bold" style={s.heading}>نتيجة الحفظ غير مؤكدة</Txt>
+  <Txt>قد تكون التواريخ حُفظت بالفعل. تحقّق من الرحلة دون إعادة إرسال الاعتماد.</Txt>
+  <Button title="استرجع نتيجة التواريخ" disabled={busy} onPress={()=>perform(()=>resumeDates(source,token.current))}/>
+  <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy} onPress={onBack}/>
+ </View>;
  return <View style={s.stack}>
   {result?<Comparison result={result}/>:<Selection range={range} setRange={value=>{if(!running.current&&!canRead)setRange(value)}}/>}
   {busy&&<Txt accessibilityLiveRegion="polite">جارٍ التحقق من الرحلة…</Txt>}
