@@ -8,6 +8,7 @@ import {openGeneralOperatorAccess} from '../server/reference-general-operator-ac
 import {syntheticTravelerAnswer} from '../scripts/research-general-traveler-answer-fixture.mjs';
 import {checkedSnapshot,jsonHash} from '../server/reference-general-rehearsal-record.mjs';
 import {generalSnapshotDuplicateKey} from '../server/reference-general-flexible-identity.mjs';
+import {openGeneralOperatorLedger} from '../server/reference-general-operator-ledger.mjs';
 
 const owner='conversion-owner',model='synthetic-only';
 const rates={inputUsdPerMillion:1,cachedUsdPerMillion:0.1,outputUsdPerMillion:2,searchUsdPerCall:0.01};
@@ -225,6 +226,13 @@ test('conversion request has a distinct exact task and fresh-session invariant k
   assert.notEqual(ordinary.requestFingerprint,draft.requestFingerprint);
   assert.equal(generalSnapshotDuplicateKey(draft),null);
   assert.throws(()=>checkedSnapshot(draft,draft.target),{code:'REHEARSAL_SNAPSHOT_INVALID'});
+  const wrapped={mode:'rehearsal',requestId:draft.target.requestId,runId:draft.target.runId,input:candidate.input,
+   inputFingerprint:jsonHash(candidate.input),status:'preview',contractGaps:[],taskIdentity:draft.taskIdentity,
+   requestBody:draft.requestBody,requestFingerprint:draft.requestFingerprint,dispatchApproved:false,networkExecuted:false};
+  assert.throws(()=>checkedSnapshot(wrapped,draft.target),{code:'REHEARSAL_SNAPSHOT_INVALID'});
+  const ledger=openGeneralOperatorLedger(f.directory,{testOnly:true,liveEnabled:false,reopen:true,grant:f.grant,rates});
+  try{assert.throws(()=>ledger.forOwner(owner).lockSnapshot(wrapped),{code:'REHEARSAL_SNAPSHOT_INVALID'})}
+  finally{ledger.close()}
   assert.throws(()=>api.finalize(candidate.input,{...ordinary.binding,requestFingerprint:draft.requestFingerprint}),{code:'REHEARSAL_PREVIEW_STALE'});
   assert.equal(api.recover(f.target).status,'session_open');
   assert.equal(api.recover(f.second).status,'session_open');
