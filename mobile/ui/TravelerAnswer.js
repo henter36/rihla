@@ -170,7 +170,8 @@ function Program({model,editing,controls}){
  const incomplete=gaps.length||v.question||!v.days.length||v.days.some(d=>!d.schedule.length);
  return <>
   <View style={s.hero}><Txt weight="bold" style={s.heading}><Readable>{v.overview||'برنامج الرحلة'}</Readable></Txt>
-   <Txt style={s.light}>{span(v.period?.startDate,v.period?.endDate)}</Txt></View>
+   <Txt style={s.light}>{v.period?.startDate||v.period?.endDate?span(v.period.startDate,v.period.endDate):'تواريخ السفر غير محددة'}</Txt>
+   {model.proposedDates&&<Txt style={s.light} testID="proposed-dates">فترة مقترحة · حفظ البرنامج لا يثبّت تواريخ السفر</Txt>}</View>
   <Costs view={v} summary={v.costSummary}/>
   <Line>{v.period?.reason}</Line><Line>{v.question}</Line>
   {!!review.conflicts.length&&<Txt style={s.error}>يتعذر الحفظ · <Readable>{review.conflicts.map(f=>explain(v,f)).join('، ')}</Readable></Txt>}

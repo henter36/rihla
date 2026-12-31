@@ -334,6 +334,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   await page.getByTestId('traveler-program').waitFor();
   if(await button('ملخص الأيام').count())await click('ملخص الأيام');
   const program=page.getByTestId('traveler-program');
+  if(activities)assert.equal(await program.getByTestId('proposed-dates').count(),0);
   const summary=await program.innerText();
   if(!official){
    await checkClock(page);

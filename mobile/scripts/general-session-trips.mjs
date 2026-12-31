@@ -1,6 +1,6 @@
 // Adapt the authenticated V4 HTTP responses to existing traveler views.
 // No local trip persistence, no reconstruction from a profile or approval body.
-import {answerSummary,answerModel,saveAnswer,changeAnswer} from './traveler-answer-session.mjs';
+import {periodDisplay,answerSummary,answerModel,saveAnswer,changeAnswer} from './traveler-answer-session.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {projectUnverifiedReferenceDraft} from '../../server/reference-draft-projection.mjs';
 
@@ -87,7 +87,18 @@ function impactFor(journey,command){
 }
 export function sessionTrips(host){
  const {trips}=host;
- let reviewed;
+ let reviewed,dates;
+ function remember(input){
+  if(input?.requestId===host.id)dates={requestId:host.id,startDate:input.startDate,endDate:input.endDate};
+ }
+ async function savedDisplay(answer){
+  // On a fresh session read the completed result once. Never run the operator.
+  if(answer.view?.period&&dates?.requestId!==answer.requestId){
+   try{remember((await host.result()).context?.input)}
+   catch{ /* Saved content stays readable. Unverified dates remain tentative. */ }
+  }
+  return periodDisplay(answer,dates);
+ }
  async function draft(){
   const result=await host.result();
   const {claims,context,review,response,activityMedia,travelerAnswer}=result;
@@ -96,7 +107,8 @@ export function sessionTrips(host){
    if(!travelerAnswer)return {requestId:host.id,revision:1,status:'original_only'};
    requireMatch(travelerAnswer.requestId===host.id&&travelerAnswer.revision===1);
    reviewed=structuredClone(travelerAnswer);
-   return displayed(host,travelerAnswer);
+   remember(context?.input);
+   return displayed(host,periodDisplay(travelerAnswer,context?.input));
   }
   if(claims?.result==='needs_input'){
    reviewed=null;
@@ -113,7 +125,7 @@ export function sessionTrips(host){
   const trip=await trips.detail(key);
   requireMatch(trip?.requestId===host.id&&trip.id===key&&Number.isSafeInteger(trip.revision));
   if(trip.status==='projected'){
-   const answer=answerModel(trip);
+   const answer=await savedDisplay(answerModel(trip));
    return includeMedia?displayed(host,answer):answer;
   }
   const {context,response,activityMedia}=await host.result();
