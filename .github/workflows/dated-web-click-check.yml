@@ -1,0 +1,49 @@
+name: Chrome date conversion
+on:
+  push:
+    branches: ['ui/598-recover-converted-chrome']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: f0f259f321436fa0ff1d94c3322c2b8a5abd6a4a
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Verify checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = f0f259f321436fa0ff1d94c3322c2b8a5abd6a4a
+          git rev-parse HEAD
+          git -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff 55b761b3797c5689bf948e3b675510393f2ae9b3
+          git write-tree
+          npm --prefix core ci --no-audit --no-fund
+          npm --prefix mobile ci --no-audit --no-fund
+          npm run build
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.57.0
+          export CHROME_BIN="$(which google-chrome)"
+          google-chrome --version
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/general"
+          mkdir -p "$RUNNER_TEMP/shots"
+          RIHLA_DATE_SHOTS="$RUNNER_TEMP/shots" node scripts/check-web-date-conversion.mjs "$RUNNER_TEMP/general" --recover-converted
+          node scripts/check-undated-answer.mjs "$RUNNER_TEMP/general" --check-date-lock --proposed-dates --recheck-receipt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: dates
+          path: ${{ runner.temp }}/shots/*.png
+          retention-days: 1
