@@ -26,7 +26,7 @@ function schedule(days,id,replacement){
   return [copy];
  })}));
 }
-function activityApi(post,read,equal){
+function activityApi(post,read,equal,verify=checkRead=>checkRead()){
  async function preview(model,id,optionId){
   const {command,previous,replacement}=activityPlan(model,id,optionId);
   const result=await post('/general/trips/edit-preview',command);
@@ -35,10 +35,14 @@ function activityApi(post,read,equal){
    equal(result.replacementEntry,replacement)&&result.costSummary?.scope==='selected_listed_items_only');
   return {command,result,expected:schedule(model.view.days,id,replacement)};
  }
- async function approve({command,result,expected}){
+ async function approve(pending){
+  const {command,result}=pending;
   try{
    await post('/general/trips/edit-approve',{command,previewFingerprint:result.previewFingerprint});
   }catch(error){if(!error.unverifiedReceipt)throw error}
+  return verify(()=>verifySaved(pending));
+ }
+ async function verifySaved({command,result,expected}){
   const saved=await read({id:command.tripId,revision:command.baseRevision+1});
   check(equal(schedule(saved.view.days),expected)&&equal(saved.review,result.review)&&
    equal(saved.view.costSummary,result.costSummary));
