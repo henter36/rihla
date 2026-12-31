@@ -2,6 +2,7 @@ import React,{useState,useEffect,useRef} from 'react';
 import {Linking,Pressable,View,ScrollView,StyleSheet} from 'react-native';
 import {Txt,Button} from './components';
 import {Costs,Option} from './AnswerOptions';
+import DateConversion from './DateConversion';
 import ActivityActions from './ActivityActions';
 import VisitCover,{VisitMediaProvider} from './VisitCover';
 const {copy,timeChangeLabel}=require('./answer-copy.cjs');
@@ -199,6 +200,7 @@ function savedNotice({kind,activityId,optionId}){
 }
 export default function TravelerAnswer({source,trip,onSaved,onBack}){
  const [model,setModel]=useState(null),[error,setError]=useState(false),[busy,setBusy]=useState(false);
+ const [dates,setDates]=useState(false);
  const [readFailed,setReadFailed]=useState(false);
  const [attempt,setAttempt]=useState(0);
  const lock=useRef(false);
@@ -268,6 +270,9 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
    onSaved(saved.id,saved.view.stops.map(x=>x.city).join(' — '),true,saved.revision);
   });
  }
+ if(dates&&model?.dateChoice)return <ScrollView contentContainerStyle={s.body}>
+  <DateConversion source={source} model={model} onSaved={onSaved} onClose={()=>setDates(false)} onBack={onBack}/>
+ </ScrollView>;
  return <View style={{flex:1}}><ScrollView contentContainerStyle={s.body}>
   {!model&&!readFailed&&!error&&<View testID="program-loading" accessibilityLiveRegion="polite"><Txt>جارٍ فتح البرنامج…</Txt></View>}
   {readFailed&&!error&&<>
@@ -277,6 +282,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   {error&&!error.read&&<Txt style={s.error}>تعذر التحقق من النسخة. راجع رحلاتي قبل المحاولة مجددًا.</Txt>}
   {model?.status==='projected'?<View testID="traveler-program" style={s.stack}>
    <Title>{trip?'مسودة محفوظة':'مسودة البرنامج'}</Title>
+   {trip&&model.dateChoice&&!pending&&<Button title="اختيار تواريخ السفر" disabled={busy} onPress={()=>setDates(true)}/>}
    <VisitMediaProvider key={model.requestId} value={model.activityMedia}>
     <Program controls={controls} model={model} editing={trip&&!pending&&model.choices?{choices:model.choices,busy,change}:null}/>
    </VisitMediaProvider>

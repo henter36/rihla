@@ -1,0 +1,23 @@
+// Only the opaque attempt token leaves the authenticated loopback host.
+// On a broken write response read the operation, never repeat the POST.
+const path='/general/dates/';
+async function resumeDates(source,token){
+ return source.get(path+encodeURIComponent(token));
+}
+async function write(source,action,token){
+ try{return await source.post(path+action,{token})}
+ catch(error){
+  if(!error.unverifiedReceipt)throw error;
+  return resumeDates(source,token);
+ }
+}
+async function compareDates(source,model,range,remember){
+ const {token}=await source.post(path+'prepare',{tripId:model.id,baseRevision:model.revision,startDate:range.start,endDate:range.end});
+ if(!token)throw new Error('Missing date preview');
+ remember(token);
+ const locked=await write(source,'lock',token);
+ if(locked.status==='locked')return write(source,'run',token);
+ return locked;
+}
+const acceptDates=(source,token)=>write(source,'approve',token);
+module.exports={compareDates,acceptDates,resumeDates};

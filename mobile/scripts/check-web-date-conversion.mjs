@@ -1,0 +1,135 @@
+// The configured --test-answer operator owns both grants and all responses.
+import assert from 'node:assert/strict';
+import {mkdtempSync,readFileSync,realpathSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {chromium} from 'playwright-core';
+import {generalOperatorLaunchOptions,launchConfiguredOwnerGeneralWeb} from '../../scripts/research-general-operator-web.mjs';
+import {syntheticTravelerAnswerTransport} from '../../scripts/research-general-traveler-answer-fixture.mjs';
+import {startGeneralOperator,enterTravelerWeb} from './general-browser.mjs';
+
+function claims(directory){
+ const db=new DatabaseSync(join(directory,'general-operator-test.sqlite'),{readOnly:true});
+ try{return db.prepare('SELECT COUNT(*) n FROM general_operator_requests WHERE claim_id IS NOT NULL').get().n}
+ finally{db.close()}
+}
+async function exercise(browser,width,loss){
+ const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-web-dates-')));
+ const drops=loss?['dates-lock','dates-run','dates-approve']:[];
+ const posts=[],errors=[];
+ let page,api,original,converted,id,requestId,interactions=0,compareMs,saveMs,throughCompare;
+ const button=name=>page.getByRole('button',{name,exact:true});
+ const visible=name=>page.getByText(name,{exact:true}).first().waitFor();
+ async function click(name){await button(name).click();interactions++}
+ const shot=stage=>process.env.RIHLA_DATE_SHOTS?page.screenshot({path:join(process.env.RIHLA_DATE_SHOTS,width+'-'+loss+'-'+stage+'.png')}):undefined;
+ const archive=receipt=>readFileSync(join(directory,'general-operator-response-single_operator_test_request-'+receipt+'.json'));
+ const current=()=>{
+  const list=api.trips.listForRequest(requestId);
+  assert.equal(list.length,1);
+  return list[0];
+ };
+ async function visit(action,dropStages=[]){
+  const args=['--test-answer',directory];
+  if(requestId)args.push(requestId);
+  const setup=generalOperatorLaunchOptions(args,{CHROME_BIN:process.env.CHROME_BIN});
+  setup.options.testTransport=syntheticTravelerAnswerTransport;
+  await launchConfiguredOwnerGeneralWeb(setup,{report:()=>{},exportSite:()=>{},launch:async(_,settings)=>{
+   api=settings.access.forOwner(settings.owner);
+   requestId??=settings.requestId;
+   const web=await startGeneralOperator(process.argv[2],settings,{dropStages});
+   page=await browser.newPage({serviceWorkers:'block',viewport:{width,height:844}});
+   page.setDefaultTimeout(8000);
+   page.on('pageerror',e=>errors.push(e.message));
+   page.on('request',r=>{if(r.method()==='POST')posts.push(new URL(r.url()).pathname)});
+   try{
+    await enterTravelerWeb(page,web);
+    await action();
+    assert.deepEqual(web.dropped(),dropStages);
+   }catch(error){
+    console.error(error.message.slice(0,260),(await page.locator('body').innerText()).slice(-560));
+    throw error;
+   }finally{await page.close();await web.close()}
+  }});
+ }
+ async function compare(){
+  await click('اختيار تواريخ السفر');
+  for(let n=0;n<12&&!await button('2027-06-10').count();n++)await click('الشهر التالي');
+  await click('2027-06-10');await click('2027-06-12');
+  await shot('calendar');
+  const start=performance.now();
+  await click('قارن بالتواريخ الجديدة');
+  await visible('قارن البرنامجين');
+  compareMs=Math.round(performance.now()-start);
+  throughCompare=interactions;
+  await visible('البرنامج المقترح بالتواريخ الجديدة');
+  await page.getByText(/الغرفة · غير محددة/).first().waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await shot('comparison');
+  assert.equal(current().revision,2);
+  assert.equal(claims(directory),2);
+ }
+ async function convert(){
+  await click('ابدأ');await click('مدريد');
+  await page.getByRole('textbox',{name:'مدينة المغادرة',exact:true}).fill('الرياض');interactions++;
+  await click('اقترح البرنامج');
+  await visible('تواريخ السفر غير محددة');
+  await click('احفظ في رحلاتي');
+  await visible('مسودة محفوظة');
+  id=current().id;original=archive(current().receiptId);
+  await compare();
+  if(loss){
+   await click('الاحتفاظ بالمسودة الحالية');
+   assert.equal(current().revision,2);
+   await compare();
+  }
+  const start=performance.now();
+  await click('اعتمد التواريخ واحفظ المسودة');
+  await button('عرض اليوم 1').waitFor();
+  saveMs=Math.round(performance.now()-start);
+  const trip=current();
+  assert.equal(trip.id,id);assert.equal(trip.revision,3);
+  assert.notEqual(trip.requestId,requestId);
+  assert.equal(trip.bookingExecuted,false);
+  converted=archive(trip.receiptId);
+  assert.equal(await button('اختيار تواريخ السفر').count(),0);
+  assert.equal(await page.getByTestId('proposed-dates').count(),0);
+  await shot('saved');
+ }
+ async function reopen(){
+  await page.getByText(/10 – 12 يونيو 2027/).first().waitFor();
+  assert.equal(await page.getByText('فترة مقترحة',{exact:true}).count(),0);
+  await shot('trips');
+  await click('افتح البرنامج');
+  await visible('مسودة محفوظة');
+  await click('عرض اليوم 1');
+ }
+ try{
+  await visit(convert,drops);
+  let stamp;
+  await visit(async()=>{
+   await reopen();
+   const choice=current().choices[0];
+   stamp=choice.start;
+   await click('غيّر وقت زيارة مرنة تجريبية إلى '+stamp);
+   await page.getByText(new RegExp(stamp+'.? — ')).first().waitFor();
+   assert.equal(current().revision,4);
+  },loss?['edit']:[]);
+  await visit(async()=>{
+   await reopen();
+   await page.getByText(new RegExp(stamp+'.? — ')).first().waitFor();
+   const trip=current();
+   assert.equal(trip.id,id);assert.equal(trip.revision,4);
+   assert.deepEqual(archive(trip.convertedFrom.receiptId),original);
+   assert.deepEqual(archive(trip.receiptId),converted);
+   assert.equal(api.trips.list().length,1);
+   assert.equal(claims(directory),2);
+  });
+  assert.deepEqual(errors,[]);
+  for(const path of ['/general/run','/general/dates/run','/general/dates/approve'])assert.equal(posts.filter(p=>p===path).length,1);
+  console.log(JSON.stringify({width,loss,compareMs,saveMs,throughCompare,interactions,claims:2,paidCalls:0,unchanged:true}));
+ }finally{rmSync(directory,{recursive:true,force:true})}
+}
+const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
+try{for(const width of [320,360,390])for(const loss of [false,true])await exercise(browser,width,loss)}
+finally{await browser.close()}
