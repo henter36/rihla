@@ -47,8 +47,8 @@ export function conversionPeriodEnded(context,at){
  // Exact traveler return date takes precedence. If absent, reuse the
  // admissible overnight and explicit date-line bounds from travelDatesValid
  // as a conservative refusal threshold, never a proposed travel date.
- const lastReturn=validDate(scenario.returnArrivalDate)?dayNumber(scenario.returnArrivalDate):
-  end+1+(scenario.dateLineCrossing===true?1:0);
+ const overnightBound=end+1+(scenario.dateLineCrossing===true?1:0);
+ const lastReturn=validDate(scenario.returnArrivalDate)?dayNumber(scenario.returnArrivalDate):overnightBound;
  const windows=[scenario.arrival,scenario.departure].filter(Boolean).map(window=>dayNumber(window.latest));
  const last=Math.max(end,lastReturn,...windows);
  return last<Math.floor((at-12*60*60*1000)/DAY);
