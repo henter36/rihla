@@ -1,5 +1,6 @@
 // Local Chrome regression. Use the traveler-general web export and --test-answer transport only.
 import assert from 'node:assert/strict';
+import {checkReceiptOutage} from './check-receipt-outage.mjs';
 import {mkdtempSync,rmSync,realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -11,13 +12,17 @@ import {syntheticTravelerAnswerTransport} from '../../scripts/research-general-t
 import {openGeneralOperatorArchive} from '../../server/reference-general-operator-archive.mjs';
 
 const proposed=process.argv.includes('--proposed-dates');
-const checkPreview=process.argv.includes('--check-date-preview');
+const checkLock=process.argv.includes('--check-date-lock');
+const checkPreview=checkLock||process.argv.includes('--check-date-preview');
+function dateCommand(trip,target){
+ return {tripId:trip.id,baseRevision:trip.revision,requestId:target,
+  startDate:'2027-06-10',endDate:'2027-06-12'};
+}
 
 // Probe the internal operation against the actual Chrome save, never from
 // the page. No conversion command or candidate goes over HTTP.
 function previewDates(api,trip,target){
- const command={tripId:trip.id,baseRevision:trip.revision,requestId:target,
-  startDate:'2027-06-10',endDate:'2027-06-12'};
+ const command=dateCommand(trip,target);
  const before=api.recover(target);
  assert.equal(before.status,'session_open');
  assert.equal(before.receipt,null);
@@ -59,7 +64,11 @@ async function verifyCards(page){
 async function exercise(browser,width,loss){
  const store=realpathSync(mkdtempSync(join(tmpdir(),'rihla-undated-')));
  const {owner,options}=generalOperatorLaunchOptions(['--test-answer',store],{CHROME_BIN:process.env.CHROME_BIN});
- const posts=[],errors=[];
+ const posts=[],errors=[],timings=[];
+ const repeated=loss&&process.argv.includes('--recheck-receipt');
+ function commit(label,save=false){
+  return checkReceiptOutage({page,click,writes:posts,label,save,repeated,timings});
+ }
  let calls=0,interactions=0,requestId,page,settings,web;
  async function launch(edit=false){
   const reopen=!!requestId;
@@ -111,6 +120,25 @@ async function exercise(browser,width,loss){
   await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
   await verifyCards(page);
  }
+ async function verifyLock(trip,target,fingerprint){
+  const command=dateCommand(trip,target);
+  const draft=api().prepareDateConversionRequest(command,fingerprint);
+  // Discard the lock response. After restart use only the target ID to recover.
+  api().lockDateConversionRequest(command,fingerprint,draft.snapshotFingerprint);
+  await openSaved(false);
+  const recovered=api().recoverDateConversionRequest(target);
+  assert.deepEqual(recovered,{status:'date_conversion_locked',requestId:target,runId:draft.target.runId,
+   snapshot:draft,receipt:null,bookingExecuted:false,dispatchApproved:false,networkExecuted:false});
+  const alias=api().createSession().requestId;
+  assert.notEqual(alias,target);
+  const retry=dateCommand(trip,alias);
+  const candidate=api().trips.prepareDateConversion(retry);
+  const duplicate=api().prepareDateConversionRequest(retry,candidate.candidateFingerprint);
+  assert.equal(duplicate.logicalFingerprint,draft.logicalFingerprint);
+  assert.deepEqual(api().lockDateConversionRequest(retry,candidate.candidateFingerprint,duplicate.snapshotFingerprint),recovered);
+  assert.deepEqual(api().recoverDateConversionRequest(alias),recovered);
+  assert.deepEqual(api().trips.list(),[trip]);
+ }
  async function verifyPreview(saved,target){
   const first=previewDates(api(),saved,target);
   let current=saved,expected=first,changed;
@@ -119,7 +147,7 @@ async function exercise(browser,width,loss){
    const activity=saved.view.days[0].schedule[0];
    const choice=saved.choices.find(c=>c.id===activity.id);
    assert.ok(choice);
-   await click('غيّر وقت '+activity.title+' إلى '+choice.start);
+   await commit('غيّر وقت '+activity.title+' إلى '+choice.start);
    changed=new RegExp(choice.start+'.? — ');
    await page.getByText(changed).first().waitFor();
    assert.deepEqual(web.dropped(),loss?['edit']:[]);
@@ -132,6 +160,7 @@ async function exercise(browser,width,loss){
   }
   await openSaved(false);
   assert.equal(previewDates(api(),current,target),expected);
+  if(checkLock)await verifyLock(current,target,expected);
   if(changed){
    await click('عرض اليوم 1');
    await page.getByText(changed).first().waitFor();
@@ -149,7 +178,7 @@ async function exercise(browser,width,loss){
   await verifyCards(page);
   const original=bytes(),draft=api().result(requestId).travelerAnswer;
   assert.deepEqual(draft.view.days.map(day=>day.date),proposed?['2027-06-01','2027-06-02']:[]);
-  await click('احفظ في رحلاتي');
+  await commit('احفظ في رحلاتي',true);
   await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
   assert.deepEqual(web.dropped(),loss?['run','save']:[]);
   const target=checkPreview?api().createSession().requestId:null;
@@ -166,7 +195,8 @@ async function exercise(browser,width,loss){
   assert.deepEqual(posts.filter(p=>p!=='/general/sessions'),[
    '/general/preview','/general/finalize','/general/run','/itineraries/'+requestId+'/approve',
    ...(checkPreview&&proposed?['/trips/'+trips[0].id+'/reference-visit-edit/approve']:[])]);
-  console.log(JSON.stringify({width,loss,proposed,checkPreview,visibleMs,interactions,calls,paidCalls:0,unchanged:true}));
+  if(repeated)assert.equal(timings.length,checkPreview&&proposed?2:1);
+  console.log(JSON.stringify({width,loss,proposed,checkPreview,checkLock,timings,visibleMs,interactions,calls,paidCalls:0,unchanged:true}));
  }catch(error){
   console.error(error.message.slice(0,300),await page?.locator('body').innerText().then(t=>t.slice(-450)).catch(()=>''));
   throw error;

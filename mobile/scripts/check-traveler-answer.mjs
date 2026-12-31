@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
+import {checkReceiptOutage} from './check-receipt-outage.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {ownerSession} from './general-owner.mjs';
 import {openTestAnswerOperator} from './test-answer-library.mjs';
@@ -236,19 +237,6 @@ async function checkLandmark(program){
 // Lose the real readback only after the disposable operator has answered.
 // This does not supply a response or replace the browser-to-host connection.
 const repeated=process.argv.includes('--recheck-receipt');
-async function loseReadback(page,pattern,loss,times=1){
- if(!loss)return ()=>{};
- let dropped=0;
- await page.route(pattern,async route=>{
-  assert.equal(route.request().method(),'GET');
-  const response=await route.fetch({maxRedirects:0});
-  assert.ok(response.ok());
-  await response.dispose();
-  dropped++;
-  await route.abort();
- },{times});
- return ()=>assert.equal(dropped,times);
-}
 async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,afterOpen}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-answer-'));
  const libraryIndex=sharedIndex??(withLibrary?testLibrary(root,madrid.city,madrid.country):undefined);
@@ -263,27 +251,9 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   else await control.fill(value);
   clicks++;
  }
- async function commitWithOutage(label,save=false){
-  const path=save?'**/me/trips':'**/trips/*/model';
-  const testRetry=loss&&repeated;
-  const verifyDrop=await loseReadback(page,path,testRetry||loss&&(save||label.startsWith('غيّر وقت')),testRetry?2:1);
-  await click(label);
-  if(testRetry){
-   const retry=button('تحقق من الحفظ دون إعادة الإرسال');
-   await retry.waitFor();
-   verifyDrop();
-   const before=writes.slice();
-   if(save){
-    const verifyAgain=await loseReadback(page,path,true,2);
-    await click(retry);
-    await page.getByText(/لم نتمكن من مطابقة النسخة بعد/).waitFor();
-    verifyAgain();
-   }
-   await click(retry);
-   await page.getByText(/المعروض هو النسخة السابقة/).waitFor({state:'detached'});
-   assert.deepEqual(writes,before);
-  }
-  return verifyDrop;
+ const timings=[];
+ function commitWithOutage(label,save=false,single=false){
+  return checkReceiptOutage({page,click,writes,label,save,repeated:loss&&repeated,single:loss&&single,timings});
  }
  async function launch(){
   if(requestId){
@@ -420,7 +390,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   return {ms,throughSubmit};
  }
  async function saveAndOpen(){
-  const verifyDrop=await commitWithOutage('احفظ في رحلاتي',true);
+  const verifyDrop=await commitWithOutage('احفظ في رحلاتي',true,true);
   await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
   verifyDrop();
   await check();
@@ -461,7 +431,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
  }
  async function editSaved(){
   const changed=official?/11:30. — .12:30/:/12:45. — .13:15/;
-  const verifyDrop=await commitWithOutage(official?'غيّر وقت زيارة مرنة تجريبية إلى 11:30':'غيّر وقت Park visit إلى 12:45');
+  const verifyDrop=await commitWithOutage(official?'غيّر وقت زيارة مرنة تجريبية إلى 11:30':'غيّر وقت Park visit إلى 12:45',false,true);
   await page.getByText(changed).first().waitFor();
   verifyDrop();
   await check();
@@ -552,6 +522,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   if(prior)await photos.checkRetired(page,prior);
   await checkReopened(changed);
   checkWrites();
+  if(repeated&&loss)assert.equal(timings.length,edits+1);
   console.log({official,withLibrary,stored,broken,bilingual,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:2+edits,edits,syntheticCalls:1,paidCalls:0,unchanged:true});
  }catch(error){
   console.error(await page?.locator('body').innerText().then(t=>t.slice(0,350)).catch(()=>''));throw error;
