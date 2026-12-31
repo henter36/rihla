@@ -1,0 +1,69 @@
+name: Chrome saved trip summary
+on:
+  push:
+    branches: ['ui/603-summary-browser']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 4b1795b6f75233182d1002b4dbb3cdb49710aa20
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Verify checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = 4b1795b6f75233182d1002b4dbb3cdb49710aa20
+          git rev-parse HEAD
+          git merge-base --is-ancestor aa649a60b04bf93d6f710fc283710cceef732d88 HEAD
+          git rev-parse 'HEAD^{tree}'
+          git -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff a0b5237f44ae6393d6964c2fbd5fecde1ac73074
+          git write-tree
+          npm --prefix core ci --no-audit --no-fund
+          npm --prefix mobile ci --no-audit --no-fund
+          npm run build
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.57.0
+          export CHROME_BIN="$(which google-chrome)"
+          google-chrome --version
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/general"
+          mkdir -p "$RUNNER_TEMP/shots"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/check-undated-answer.mjs')
+          src=p.read_text()
+          token="  await click('افتح البرنامج');"
+          src=src.replace(token, """  await page.getByText('مسودة محفوظة · لم تُعتمد',{exact:true}).waitFor();
+            const expected=proposed?'1 – 2 يونيو 2027':'تواريخ السفر غير محددة';
+            await page.getByText(expected,{exact:false}).first().waitFor();
+            assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+          """+token)
+          def shot(stage):
+              return "  if('list'==='"+stage+"')await page.screenshot({path:process.env.RUNNER_TEMP+'/shots/'+proposed+'-'+width+'-'+loss+'-"+stage+".png'});\n"
+          for token,stage in [('  const original=bytes()', 'draft'),("  await click('افتح البرنامج');",'list'),('  const trips=api()', 'reopen')]:
+              assert token in src
+              src=src.replace(token,shot(stage)+token)
+          Path('scripts/check-proposed-shots.mjs').write_text(src)
+          PY
+          node scripts/check-proposed-shots.mjs "$RUNNER_TEMP/general" --proposed-dates
+          node scripts/check-proposed-shots.mjs "$RUNNER_TEMP/general"
+          node scripts/check-traveler-answer.mjs "$RUNNER_TEMP/general" --activities --expect-conflicts
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: period
+          path: ${{ runner.temp }}/shots/*.png
+          retention-days: 1
