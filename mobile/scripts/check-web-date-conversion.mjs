@@ -143,7 +143,6 @@ async function exercise(browser,width,loss){
   });
   if(process.argv.includes('--recover-converted')){
    await checkConvertedRecovery({browser,directory,requestId,width,loss,id,stamp});
-
   }
   assert.deepEqual(errors,[]);
   for(const path of ['/general/run','/general/dates/run','/general/dates/approve'])assert.equal(posts.filter(p=>p===path).length,1);

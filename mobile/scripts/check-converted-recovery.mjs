@@ -53,6 +53,8 @@ async function verifyPage(page,web,{width,loss,id,requestId,stamp}){
  await visit.evaluate(el=>el.scrollIntoView({block:'center'}));
  await shot('recovered-visit');
  assert.deepEqual(posts.filter(p=>p!=='/general/sessions'),[]);
+ const draft=await page.request.get(web.base+'/itineraries/'+requestId);
+ assert.equal((await draft.json()).readOnly,true);
  await deniedWrites(page,web.base,id,requestId);
  assert.deepEqual(errors,[]);
  return {listMs,visitMs};

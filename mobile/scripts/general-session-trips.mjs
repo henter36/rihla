@@ -115,7 +115,9 @@ export function sessionTrips(host){
    requireMatch(travelerAnswer.requestId===host.id&&travelerAnswer.revision===1);
    reviewed=structuredClone(travelerAnswer);
    remember(context?.input);
-   return displayed(host,periodDisplay(travelerAnswer,context?.input));
+   const draftView=periodDisplay(travelerAnswer,context?.input);
+   if(host.recoveryOnly&&await hasConversion(host))return displayed(host,{...draftView,readOnly:true});
+   return displayed(host,draftView);
   }
   if(claims?.result==='needs_input'){
    reviewed=null;

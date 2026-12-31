@@ -296,7 +296,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack,onBegin}){
    <Button title={retrying?'جارٍ التحقق…':'تحقق من الحفظ دون إعادة الإرسال'} disabled={retrying} onPress={recheck}/>
   </View>}
   {notice?.removed&&<View style={s.footer} accessibilityLiveRegion="polite"><Txt style={s.line}>{notice.text}</Txt></View>}
-  {model&&!trip&&!error&&canSave(model)&&<View style={s.footer}><Button title="احفظ في رحلاتي" disabled={busy} onPress={save}/></View>}
+  {model&&!model.readOnly&&!trip&&!error&&canSave(model)&&<View style={s.footer}><Button title="احفظ في رحلاتي" disabled={busy} onPress={save}/></View>}
  </View>;
 }
 const block={padding:12,borderRadius:radius.card,gap:5};
