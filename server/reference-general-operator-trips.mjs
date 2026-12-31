@@ -36,6 +36,7 @@ export function generalOperatorTripAccess(db,owner,recover,directory,scope){
   get:id=>tripStore(id).get(id),
   // Native conversion preparation is private and does not dispatch legacy records.
   prepareDateConversion:command=>native.prepareDateConversion(command),
+  prepareDateConversionRequest:(command,expected,settings)=>native.prepareDateConversionRequest(command,expected,settings),
   previewEdit:command=>tripStore(command?.tripId).previewEdit(command),
   approveEdit:(command,fingerprint)=>tripStore(command?.tripId).approveEdit(command,fingerprint)
  });
