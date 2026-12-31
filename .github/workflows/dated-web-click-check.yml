@@ -29,7 +29,7 @@ jobs:
           test "$(git rev-parse HEAD)" = 75b68629f1d575c0bee06c0161e2ed89fcac3e21
           git rev-parse HEAD
           git rev-parse 'HEAD^{tree}'
-          git -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff e1b49ef0a7feb0273ed25ede646aedb25c93ffa4
+          git restore --staged --worktree --source=e1b49ef0a7feb0273ed25ede646aedb25c93ffa4 -- server/reference-general-operator-ledger.mjs server/reference-general-travel-dates.mjs tests/reference-date-conversion-ended-period.test.mjs
           git write-tree
           npm --prefix core ci --no-audit --no-fund
           npm --prefix mobile ci --no-audit --no-fund
