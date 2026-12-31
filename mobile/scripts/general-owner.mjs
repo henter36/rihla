@@ -31,6 +31,9 @@ export async function ownerSession(access,owner,requestId,answerEntry=false){
  if(state.mode!=='operator'||!id)throw new Error('Owner request mismatch');
  if(requestId!==undefined&&id!==requestId)await verifyAlias(api,state);
  return {
+  ...(typeof api.readSavedForSource==='function'?{
+   readSavedForSource:(source,key,revision)=>api.readSavedForSource(source,key,revision)
+  }:{}),
   ...(answerEntry&&api.dateConversion?.readSavedForSource?{dates:api.dateConversion}:{}),
   id,previousOrigin:answerEntry&&!state.locked?previousOrigin(api):null,
   recover:()=>api.recover(id),

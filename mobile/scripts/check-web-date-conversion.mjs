@@ -7,6 +7,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {chromium} from 'playwright-core';
 import {generalOperatorLaunchOptions,launchConfiguredOwnerGeneralWeb} from '../../scripts/research-general-operator-web.mjs';
 import {syntheticTravelerAnswerTransport} from '../../scripts/research-general-traveler-answer-fixture.mjs';
+import {checkConvertedRecovery} from './check-converted-recovery.mjs';
 import {startGeneralOperator,enterTravelerWeb} from './general-browser.mjs';
 
 function claims(directory){
@@ -140,6 +141,10 @@ async function exercise(browser,width,loss){
    assert.equal(api.trips.list().length,1);
    assert.equal(claims(directory),2);
   });
+  if(process.argv.includes('--recover-converted')){
+   await checkConvertedRecovery({browser,directory,requestId,width,loss,id,stamp});
+
+  }
   assert.deepEqual(errors,[]);
   for(const path of ['/general/run','/general/dates/run','/general/dates/approve'])assert.equal(posts.filter(p=>p===path).length,1);
   console.log(JSON.stringify({width,loss,compareMs,saveMs,throughCompare,interactions,claims:2,paidCalls:0,unchanged:true}));

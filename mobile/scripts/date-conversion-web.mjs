@@ -10,7 +10,7 @@ function exact(value,keys){
  check(value&&equal(new Set(Object.keys(value)),new Set(keys)));
 }
 export function savedForSession(host,id,revision){
- const saved=host.dates.readSavedForSource(host.id,id,revision);
+ const saved=host.readSaved?host.readSaved(id,revision):host.dates.readSavedForSource(host.id,id,revision);
  const {trip,currentRequestId,dateContext}=saved;
  check(saved.sourceRequestId===host.id&&trip.id===id&&trip.requestId===currentRequestId&&dateContext.requestId===currentRequestId);
  check(Number.isSafeInteger(trip.revision)&&(revision===undefined||trip.revision===revision));

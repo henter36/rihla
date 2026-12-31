@@ -58,6 +58,12 @@ async function bindSession(session,mode){
   requireState(value.context?.input?.requestId===state.requestId);
   return value;
  }
- return {previousOrigin:session.previousOrigin,get id(){return active.requestId},path:'/general/sessions/'+id,recover,preview,finalize,run,result,trips:session.trips,
+ // Bind reads to the current canonical session, never to a browser-supplied request ID.
+ const readSaved=session.readSavedForSource?function(key,revision){
+  return session.readSavedForSource(active.requestId,key,revision);
+ }:null;
+ return {get readSaved(){
+  return active.status==='completed'&&active.taskIdentity?.strategy==='traveler_answer'?readSaved:null;
+ },previousOrigin:session.previousOrigin,get id(){return active.requestId},path:'/general/sessions/'+id,recover,preview,finalize,run,result,trips:session.trips,
   close:()=>session.close(),mode,executions:session.executions};
 }

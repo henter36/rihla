@@ -255,7 +255,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack,onBegin}){
    setNotice(savedNotice(command));
   });
  }
- const controls={reviewActivity,warnings:model?.review.unresolved,activityChoices:trip?model?.activityChoices:null,view:model?.view,pending,notice,busy,saved:!!trip,preview,approve,cancel:()=>{setPending(null);setNotice(null)}};
+ const controls={reviewActivity,warnings:model?.review.unresolved,activityChoices:trip?model?.activityChoices:null,view:model?.view,pending,notice,busy,saved:!!trip&&!model?.readOnly,preview,approve,cancel:()=>{setPending(null);setNotice(null)}};
  useEffect(()=>{
   let live=true;
   setModel(null);setReadFailed(false);setNotice(null);
@@ -282,6 +282,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack,onBegin}){
   {error&&!error.read&&<Txt style={s.error}>تعذر التحقق من النسخة. راجع رحلاتي قبل المحاولة مجددًا.</Txt>}
   {model?.status==='projected'?<View testID="traveler-program" style={s.stack}>
    <Title>{trip?'مسودة محفوظة':'مسودة البرنامج'}</Title>
+   {model.readOnly&&<Txt>للاطلاع فقط في جلسة الاسترجاع</Txt>}
    {trip&&model.dateChoice&&!pending&&<Button title="اختيار تواريخ السفر" disabled={busy} onPress={()=>{onBegin?.();setDates(true)}}/>}
    <VisitMediaProvider key={model.requestId} value={model.activityMedia}>
     <Program controls={controls} model={model} editing={trip&&!pending&&model.choices?{choices:model.choices,busy,change}:null}/>
