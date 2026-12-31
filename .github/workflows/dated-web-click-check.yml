@@ -1,0 +1,46 @@
+name: Chrome date preview and restart
+on:
+  push:
+    branches: ['ui/598-web-date-browser']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 716fac73c0aff54d9a9486909d2c8d4c859fd969
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Verify checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = 716fac73c0aff54d9a9486909d2c8d4c859fd969
+          git rev-parse HEAD
+          git merge-base --is-ancestor ab2f23dc4622030763ba6639b0ea2100f2fcab39 HEAD
+          git rev-parse 'HEAD^{tree}'
+          npm --prefix core ci --no-audit --no-fund
+          npm --prefix mobile ci --no-audit --no-fund
+          npm run build
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.57.0
+          export CHROME_BIN="$(which google-chrome)"
+          google-chrome --version
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/general"
+          node scripts/check-undated-answer.mjs "$RUNNER_TEMP/general" --check-date-preview --proposed-dates
+          node scripts/check-undated-answer.mjs "$RUNNER_TEMP/general" --check-date-preview
+          node scripts/check-undated-answer.mjs "$RUNNER_TEMP/general" --proposed-dates
+          node scripts/check-undated-answer.mjs "$RUNNER_TEMP/general"
+          cd ..
+          node --test tests/reference-traveler-date-conversion.test.mjs tests/ui-answer-period-603.test.mjs tests/ui-saved-summary-603.test.mjs
