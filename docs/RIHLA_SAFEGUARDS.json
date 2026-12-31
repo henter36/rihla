@@ -8110,7 +8110,32 @@
         }
       ],
       "gap": "لم تُختبر بعد رحلة مرنة حية في Chrome. صحة التفضيل الزمني والبحث الخارجي من مسؤولية النموذج؛ اختبارات المسار المجانية لا تثبت ملاءمة الفترة الواقعية. اختبارات اصطناعية تثبت منع اعتماد مقترح قديم بالنسبة لوقت الطلب، وتمنع تكرار الإرسال عند تغير اليوم؛ لا إثبات حي جديد."
+    },
+    {
+      "id": "research.general-converted-archive-replay",
+      "area": "الرحلة الكاملة — المعايرة العامة",
+      "rule": "إعادة اختبار أرشيف مصدر رحلة محوّلة لا تولّد رحلة أو طلبًا جديدًا. يتحدد سجل v7 من ارتباط مصدره المملوك ويُتحقق من هوية إيصال التحويل وبصمة أصله قبل نسخ الأرشيفين فقط إلى النسخة المؤقتة. تُختبر النسخة الحالية وإصدارها وتحمي المواعيد وتسترجع التعديلات، مع ثبات الأصلين والسجل قبل/بعد؛ فقد أو تلف أحد الأصلين يفشل الإثبات ولا يعيد الإرسال. يبقى فحص التحويل داخليًا؛ لا تُوسّع صلاحية callback إلى معرّف طلب التحويل أو طلب آخر.",
+      "value": "أرشيفا المصدر والتحويل المرتبطان فقط؛ نسخة مؤقتة قابلة للحذف؛ صفر إرسال أو كتابة على الأصل",
+      "decision": {
+        "by": "design",
+        "date": "2026-12-31",
+        "ref": "#598 / مراجعة #965"
+      },
+      "evidence": [
+        {
+          "file": "scripts/research-general-traveler-answer-replay.mjs",
+          "contains": "selectedConversion(directory,owner,link,testOnly)"
+        },
+        {
+          "file": "scripts/research-general-traveler-answer-replay.mjs",
+          "contains": "const originalView=currentArchiveView(first,raw,initial,row,convertedProjection)"
+        },
+        {
+          "file": "tests/reference-traveler-date-conversion.test.mjs",
+          "contains": "native archive batch reopens and edits the approved conversion from its original source receipt"
+        }
+      ],
+      "gap": "إيصال التحويل المستقل ليس برنامجًا أصليًا عاديًا في أداة الدفعات ويُبلّغ منفصلًا كعقد غير مدعوم؛ يتحقق من أصله ضمن استرجاع المصدر المرتبط. اختبار اصطناعي لا يثبت إعادة عرض الأصول الحية أو تشغيل Chrome."
     }
   ]
 }
-

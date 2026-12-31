@@ -127,7 +127,7 @@ function TripsArea(props){
  if(newTrip&&source.travelerAnswer){
   const back=()=>{setNewTrip(false);onRefresh()};
   return <ScreenBoundary onBack={back}><TravelerAnswer key={newTrip.answerTrip?.id??'draft'}
-   source={source} trip={newTrip.answerTrip} onSaved={onSaved} onBack={back}/></ScreenBoundary>;
+   onBegin={props.onBegin} source={source} trip={newTrip.answerTrip} onSaved={onSaved} onBack={back}/></ScreenBoundary>;
  }
  return <TripFlows {...props}/>;
 }
@@ -840,7 +840,7 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
      {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}
      {...recheckProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,today,!offline&&recheckDay)}/>}
    {dest==='trips'&&!program&&flexTrip&&<FlexibleTrip trip={flexTrip} onBack={()=>setFlexTrip(null)}/>}
-   {dest==='trips'&&!opened&&!flexTrip&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onRefresh={load} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} {...tripActions(offline,data.focus,runAction,openFlexible,fixture)} onForward={()=>setDest('account')} account={tr.accountFromPrefs(data.preferences)}
+   {dest==='trips'&&!opened&&!flexTrip&&<TripsArea onBegin={()=>setNote('')} newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onRefresh={load} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} {...tripActions(offline,data.focus,runAction,openFlexible,fixture)} onForward={()=>setDest('account')} account={tr.accountFromPrefs(data.preferences)}
      flexible={data.flexible??[]} onFlexibleSaved={flexibleSaved}/>}
    {dest==='home'&&<HomeScreen view={hm.homeView({focus:data.focus,today,flexible:data.flexible??[]})} onAction={homeAction} onStart={startTrip} onTrips={openTripList} {...homeBookingProps(offline,mail,openTripList,setNewTrip)} onForward={()=>setDest('account')}/>}
    {(dest==='assistant'||dest==='explore')&&<SoonTab key={dest} id={dest} onStart={startTrip}/>}

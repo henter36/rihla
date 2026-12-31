@@ -1,5 +1,6 @@
 // Adapt the authenticated V4 HTTP responses to existing traveler views.
 // No local trip persistence, no reconstruction from a profile or approval body.
+import {savedForSession} from './date-conversion-web.mjs';
 import {periodDisplay,answerSummary,answerModel,saveAnswer,changeAnswer} from './traveler-answer-session.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {projectUnverifiedReferenceDraft} from '../../server/reference-draft-projection.mjs';
@@ -122,6 +123,15 @@ export function sessionTrips(host){
   return {...mediaFor(activityMedia,host.id),status:'itinerary_draft',requestId:host.id,trip:{revision:1},...flags,review,journey,bookingExecuted:false};
  }
  async function model(key,includeMedia=true){
+  if(host.dates){
+   const {trip,dateContext,currentRequestId}=savedForSession(host,key);
+   const answer=periodDisplay(answerModel(trip),dateContext);
+   const flexible=currentRequestId===host.id&&(!dateContext.startDate||!dateContext.endDate);
+   // The web shell keys the whole session by its original request. Only
+   // project back to this namespace after verifying the actual current ID.
+   const view={...answer,requestId:host.id,...(flexible?{dateChoice:{start:dateContext.startDate,end:dateContext.endDate}}:{})};
+   return includeMedia?displayed(host,view):view;
+  }
   const trip=await trips.detail(key);
   requireMatch(trip?.requestId===host.id&&trip.id===key&&Number.isSafeInteger(trip.revision));
   if(trip.status==='projected'){
@@ -135,7 +145,7 @@ export function sessionTrips(host){
  async function list(){
   // A duplicate can switch the trusted session to its canonical request after launch.
   const items=await trips.list(host.id);
-  const matching=items.filter(item=>item.requestId===host.id);
+  const matching=host.dates?items:items.filter(item=>item.requestId===host.id);
   return {trips:await Promise.all(matching.map(async item=>{
    const current=await model(item.id,false);
    return current.status==='projected'?answerSummary(current):summary(current);
