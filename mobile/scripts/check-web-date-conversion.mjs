@@ -57,7 +57,12 @@ async function exercise(browser,width,loss){
  async function compare(){
   await click('اختيار تواريخ السفر');
   for(let n=0;n<12&&!await button('2027-06-10').count();n++)await click('الشهر التالي');
-  await click('2027-06-10');await click('2027-06-12');
+  await click('2027-06-10');
+  await visible('اختر النهاية');
+  assert.equal(await button('قارن بالتواريخ الجديدة').isDisabled(),true);
+  await click('2027-06-12');
+  await visible('لتغيير التواريخ اختر بداية جديدة');
+  assert.equal(await button('قارن بالتواريخ الجديدة').isEnabled(),true);
   await shot('calendar');
   const start=performance.now();
   await click('قارن بالتواريخ الجديدة');

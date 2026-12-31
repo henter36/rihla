@@ -130,3 +130,33 @@ test('a lost approval and unavailable first read recover the saved revision with
  assert.equal((await dates.resumeDates(client,token)).trip.revision,3);
  assert.deepEqual(counts(),[1,1]);
 });
+
+test('elapsed conversion survives a lost response without approval or another run',async()=>{
+ const {host,route,counts}=fixture();
+ let attempts=0;
+ host.dates.run=async()=>{
+  attempts++;
+  throw Object.assign(new Error('private detail'),{code:'REFERENCE_CONVERSION_PERIOD_ENDED'});
+ };
+ const body=await route.post('prepare',input);
+ await route.post('lock',body);
+ const ended={status:'period_ended'};
+ assert.deepEqual(await route.post('run',body),ended);
+ assert.deepEqual(await dates.resumeDates({get:()=>route.recover(body.token)},body.token),ended);
+ assert.deepEqual(await route.post('run',body),ended);
+ await assert.rejects(route.post('approve',body));
+ assert.equal(attempts,1);
+ assert.deepEqual(counts(),[0,0]);
+ assert.equal(savedForSession(host,trip.id,trip.revision).trip,trip);
+ const next=await route.post('prepare',{...input,startDate:'2027-07-10',endDate:'2027-07-12'});
+ assert.notEqual(next.token,body.token);
+ assert.deepEqual(await route.post('lock',next),{status:'locked'});
+});
+
+test('unrelated errors are never presented as an elapsed period',async()=>{
+ const {host,route}=fixture();
+ host.dates.run=async()=>{throw new Error('offline')};
+ const body=await route.post('prepare',input);
+ await route.post('lock',body);
+ await assert.rejects(route.post('run',body),/offline/);
+});
