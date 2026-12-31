@@ -414,6 +414,8 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   const held=new Promise(resolve=>{release=resolve});
   await page.route('**/trips/*/model',async route=>{await held;await route.continue()},{times:1});
   try{
+   await page.getByText('مسودة محفوظة · لم تُعتمد',{exact:true}).waitFor();
+   await page.getByText('4 – 8 مايو 2027',{exact:false}).first().waitFor();
    await click('افتح البرنامج');
    await loading.waitFor();
   }finally{release()}
