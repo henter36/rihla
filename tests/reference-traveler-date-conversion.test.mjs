@@ -15,6 +15,7 @@ import {openGeneralOperatorLedger} from '../server/reference-general-operator-le
 import {conversionOperationFingerprint} from '../server/reference-general-date-conversion-execution.mjs';
 import {generalOperatorGrant} from '../server/reference-general-operator-budget.mjs';
 import {readGeneralOperatorStore} from '../scripts/research-general-operator-readback.mjs';
+import {replayNativeTravelerArchive,replayAllNativeTravelerArchives,withNativeTravelerArchiveCopy} from '../scripts/research-general-traveler-answer-replay.mjs';
 
 const owner='conversion-owner',model='synthetic-only';
 const rates={inputUsdPerMillion:1,cachedUsdPerMillion:0.1,outputUsdPerMillion:2,searchUsdPerCall:0.01};
@@ -741,6 +742,55 @@ test('dated approval atomically replaces the same owned draft, retains both arch
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM general_operator_requests WHERE claim_id IS NOT NULL').get().n,2);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
  }finally{reopened.close();db.close()}
+ assert.equal(network.mock.callCount(),0);
+});
+
+test('native archive batch reopens and edits the approved conversion from its original source receipt',async t=>{
+ const f=await setup(t),state=await completedConversion(f),access=readOnly(f.directory);
+ let current;
+ try{
+  const trips=access.forOwner(owner).trips,command=approvalCommand(f);
+  trips.approveDateConversion(command,trips.previewDateConversionApproval(command).previewFingerprint);
+  const trip=trips.get(f.trip.id),choice=trip.choices[0];
+  const edit={tripId:trip.id,baseRevision:trip.revision,activityId:choice.id,proposedStart:choice.proposedStart};
+  trips.approveEdit(edit,trips.previewEdit(edit).previewFingerprint);
+  current=trips.get(trip.id);
+ }finally{access.close()}
+ const before=contents(f.directory),network=t.mock.method(globalThis,'fetch',()=>{throw new Error('network forbidden')});
+ const sourceReplay=()=>replayNativeTravelerArchive(f.directory,owner,f.requestId,f.trip.archiveSha256,{testOnly:true});
+ const proof=await sourceReplay();
+ assert.equal(proof.savedPreviously,true);
+ assert.equal(proof.convertedFromSavedDraft,true);
+ assert.equal(proof.initialRevision,current.revision);
+ assert.equal(proof.finalRevision,current.revision+proof.exactReplays);
+ assert.equal(proof.days,4);
+ assert.equal(proof.appointments.rejected,1);
+ assert.equal(proof.reopened,true);
+ assert.equal(proof.archiveUnchanged,true);
+ assert.equal(proof.claimLedgerUnchanged,true);
+ assert.equal(proof.sourceUnchanged,true);
+ const batch=await replayAllNativeTravelerArchives(f.directory,owner,{testOnly:true});
+ assert.deepEqual(batch.counts,{total:2,passed:1,skipped:1,failed:0});
+ assert.equal(batch.results.find(row=>row.status==='skipped').reason,'unsupported_contract');
+ assert.equal(batch.results.find(row=>row.status==='passed').proof.convertedFromSavedDraft,true);
+ assert.doesNotMatch(JSON.stringify(batch),/PRIVATE|conversion-owner|[a-f0-9]{64}/);
+ await withNativeTravelerArchiveCopy(f.directory,owner,f.requestId,f.trip.archiveSha256,settings=>{
+  const api=settings.access.forOwner(owner);
+  assert.deepEqual(api.trips.list(),[current]);
+  assert.deepEqual(api.trips.get(current.id),current);
+  assert.throws(()=>api.recover(state.requestId),{code:'GENERAL_NATIVE_REPLAY_INVALID'});
+  assert.throws(()=>api.result(state.requestId),{code:'GENERAL_NATIVE_REPLAY_INVALID'});
+  assert.throws(()=>settings.access.forOwner('foreign-owner'),{code:'GENERAL_NATIVE_REPLAY_INVALID'});
+  settings.reopen();
+  assert.deepEqual(settings.access.forOwner(owner).trips.get(current.id),current);
+ },{testOnly:true});
+ assert.deepEqual(contents(f.directory),before);
+ assert.equal(network.mock.callCount(),0);
+ const path=archiveFile(f,state.receipt);
+ rmSync(path);
+ const withoutArchive=contents(f.directory);
+ await assert.rejects(sourceReplay);
+ assert.deepEqual(contents(f.directory),withoutArchive);
  assert.equal(network.mock.callCount(),0);
 });
 

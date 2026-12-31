@@ -17,6 +17,7 @@ import {pathToFileURL} from 'node:url';
 import {readGeneralOperatorStore} from './research-general-operator-readback.mjs';
 import {openGeneralOperatorAccess} from '../server/reference-general-operator-access.mjs';
 import {fail,jsonHash,uuid} from '../server/reference-general-rehearsal-record.mjs';
+import {readTravelerAnswerTripRecord} from '../server/reference-traveler-trip-record.mjs';
 
 const invalid=()=>fail('GENERAL_NATIVE_REPLAY_INVALID');
 const mismatch=()=>fail('GENERAL_NATIVE_REPLAY_SOURCE_CHANGED');
@@ -34,6 +35,7 @@ const refused=new Set(['REFERENCE_EDIT_INVALID','REFERENCE_EDIT_PROTECTED','REFE
 const codes=items=>[...new Set(items.map(item=>item.code))].sort((a,b)=>a.localeCompare(b));
 const dbName=testOnly=>testOnly?'general-operator-test.sqlite':'general-operator.sqlite';
 const scope=testOnly=>testOnly?'single_operator_test_request':'single_live_general_request';
+const archiveName=(testOnly,receiptId)=>'general-operator-response-'+scope(testOnly)+'-'+receiptId+'.json';
 
 function selected(directory,owner,requestId,sha256,testOnly){
  const {claims}=readGeneralOperatorStore(directory,owner,{testOnly,requestIds:[requestId]});
@@ -42,39 +44,66 @@ function selected(directory,owner,requestId,sha256,testOnly){
   row.review?.task!=='traveler_answer'||row.review.canSaveDraft!==true||!uuid(row.receiptId))throw invalid();
  return row;
 }
+function selectedConversion(directory,owner,link,testOnly){
+ const {claims}=readGeneralOperatorStore(directory,owner,{testOnly,requestIds:[link.requestId]});
+ const [row]=claims;
+ if(claims.length!==1||row.status!=='date_conversion_completed'||row.review?.task!=='traveler_answer_date_conversion'||
+  row.receiptId!==link.receiptId||row.original?.sha256!==link.sha256)throw invalid();
+ return row;
+}
 async function hashFile(path){
  const h=createHash('sha256');
  for await(const chunk of createReadStream(path))h.update(chunk);
  return h.digest('hex');
 }
-async function evidence(directory,file,archive){
+async function evidence(directory,file,archives=[]){
  // The SQLite shared-memory lock file can change even with read-only
  // access; compare the database, journal/WAL and exact archive bytes instead.
- const paths=[file,file+'-wal',file+'-journal',...(archive?[archive]:[])];
+ const paths=[file,file+'-wal',file+'-journal',...archives];
  const pairs=await Promise.all(paths.map(async name=>{
   const path=join(directory,name);
   return [name,existsSync(path)?await hashFile(path):null];
  }));
  return Object.fromEntries(pairs);
 }
-async function copyLedger(directory,copy,file,archive){
+async function copyLedger(directory,copy,file,archives){
  const db=new DatabaseSync(join(directory,file),{readOnly:true});
  try{db.exec('PRAGMA query_only=ON');await backup(db,join(copy,file))}finally{db.close()}
  chmodSync(join(copy,file),0o600);
- copyFileSync(join(directory,archive),join(copy,archive));
- chmodSync(join(copy,archive),0o600);
+ for(const archive of archives){
+  copyFileSync(join(directory,archive),join(copy,archive));
+  chmodSync(join(copy,archive),0o600);
+ }
+}
+function convertedLink(db,owner,saved){
+ if(!saved||saved.version!==7)return null;
+ const {trip,conversion}=readTravelerAnswerTripRecord(JSON.parse(saved.body));
+ if(trip.id!==saved.id||trip.revision!==saved.revision)throw invalid();
+ const target=db.prepare('SELECT snapshot FROM general_operator_requests WHERE owner_id=? AND request_id=?').get(owner,trip.requestId);
+ if(!target)throw invalid();
+ const {source,snapshotFingerprint}=JSON.parse(target.snapshot),from=conversion.source.trip;
+ // Verify the relation in the locked request before copying its archive,
+ // not merely a receipt ID supplied by the saved projection.
+ if(!source||snapshotFingerprint!==conversion.snapshotFingerprint||source.tripId!==from.id||
+  source.requestId!==from.requestId||source.receiptId!==from.receiptId||
+  source.baseRevision!==from.revision||source.archiveSha256!==from.archiveSha256)throw invalid();
+ return {requestId:trip.requestId,receiptId:trip.receiptId,sha256:trip.archiveSha256};
 }
 function copiedState(directory,file,owner,requestId){
  const db=new DatabaseSync(join(directory,file),{readOnly:true});
  try{
   const row=db.prepare('SELECT snapshot FROM general_operator_requests WHERE owner_id=? AND request_id=?').get(owner,requestId);
-  const saved=db.prepare("SELECT id,revision FROM owned_trips WHERE owner_id=? AND json_extract(body,'$.schemaVersion')=6 AND json_extract(body,'$.trip.requestId')=?").all(owner,requestId);
+  const saved=db.prepare(`SELECT id,revision,body,json_extract(body,'$.schemaVersion') AS version FROM owned_trips
+   WHERE owner_id=? AND CASE WHEN json_valid(body) THEN
+   (json_extract(body,'$.schemaVersion')=6 AND json_extract(body,'$.trip.requestId')=? OR
+    json_extract(body,'$.schemaVersion')=7 AND json_extract(body,'$.conversion.source.trip.requestId')=?) ELSE 0 END`).all(owner,requestId,requestId);
   if(saved.length>1||!row)throw invalid();
   // No new request, receipt, reservation, diagnostic or grant on the copy.
   const claims=db.prepare('SELECT * FROM general_operator_requests ORDER BY request_id').all();
   const grants=db.prepare('SELECT * FROM general_operator_grants ORDER BY grant_id').all();
+  const current=saved[0];
   return {model:JSON.parse(row.snapshot).requestBody.model,appointments:JSON.parse(row.snapshot).context.ownedAppointments,
-   saved:saved[0]??null,ledger:jsonHash({claims,grants})};
+   saved:current?{id:current.id,revision:current.revision}:null,converted:convertedLink(db,owner,current),ledger:jsonHash({claims,grants})};
  }finally{db.close()}
 }
 const entries=trip=>trip.view.days.flatMap(day=>day.schedule.map(entry=>({day,entry})));
@@ -285,14 +314,39 @@ function scopedCopy(directory,owner,requestId,initial,testOnly){
  const settings=Object.freeze({access,owner,requestId,recoveryOnly:true,testOnly,travelerAnswer:true,
   reopen(){api();connection.close();connection=null;connection=open()}
  });
- return {settings,close(){connection?.close();connection=null}};
+ // Internal proof only: the callback still cannot select or recover any
+ // other request. The linked conversion is derived from the owned record.
+ function convertedProjection(){
+  if(!initial.converted)throw invalid();
+  return api().dateConversionResult(initial.converted.requestId);
+ }
+ return {settings,convertedProjection,close(){connection?.close();connection=null}};
 }
-function runCopy(settings,initial,row,fullOptions){
+function runCopy(settings,initial,row,fullOptions,convertedProjection){
  let phase='recover';
- try{return exerciseCopy(settings,initial,row,next=>{phase=next},fullOptions)}
+ try{return exerciseCopy(settings,initial,row,next=>{phase=next},fullOptions,convertedProjection)}
  catch(error){throw new ReplayPhaseError(phase,error)}
 }
-function exerciseCopy({access,owner,reopen},initial,row,phase,fullOptions){
+function currentArchiveView(first,raw,initial,row,convertedProjection){
+ if(!initial.converted){
+  assert.equal(first.archiveSha256,row.original.sha256);
+  return raw.travelerAnswer.view;
+ }
+ const link=initial.converted,result=convertedProjection();
+ assert.equal(first.requestId,link.requestId);
+ assert.equal(first.receiptId,link.receiptId);
+ assert.equal(first.archiveSha256,link.sha256);
+ assert.equal(first.convertedFrom?.requestId,row.requestId);
+ assert.equal(first.convertedFrom?.receiptId,row.receiptId);
+ assert.equal(result.status,'date_conversion_projected');
+ assert.equal(result.source.tripId,first.id);
+ assert.equal(result.source.requestId,row.requestId);
+ assert.equal(result.source.archiveSha256,row.original.sha256);
+ assert.equal(result.archive.receiptId,link.receiptId);
+ assert.equal(result.archive.bodySha256,link.sha256);
+ return result.proposed;
+}
+function exerciseCopy({access,owner,reopen},initial,row,phase,fullOptions,convertedProjection){
   const api=access.forOwner(owner),state=api.recover(row.requestId),raw=api.result(row.requestId);
   assert.equal(state.receipt.receiptId,row.receiptId);
   assert.equal(raw.travelerAnswer.status,'projected');
@@ -301,7 +355,7 @@ function exerciseCopy({access,owner,reopen},initial,row,phase,fullOptions){
   const first=api.trips.get(saved.trip.id);
   if(initial.saved)assert.deepEqual(saved.trip,{...initial.saved});
   else{assert.equal(first.revision,2);assert.deepEqual(first.view,raw.travelerAnswer.view)}
-  assert.equal(first.archiveSha256,row.original.sha256);
+  const originalView=currentArchiveView(first,raw,initial,row,convertedProjection);
   assert.deepEqual(api.trips.save(row.requestId,state.binding,'draft'),saved);
   phase('appointment_protection');
   const fixed=protection(api.trips,first,initial.appointments??[]);
@@ -315,7 +369,7 @@ function exerciseCopy({access,owner,reopen},initial,row,phase,fullOptions){
   const timeEdit=exercise(api.trips,lodgingEdit.after,visitCommands(lodgingEdit.after),verifyVisit);
   phase('activity_edit');
   const activityEdit=exercise(api.trips,timeEdit.after,activityCommands(timeEdit.after),
-  (before,after,command)=>verifyActivity(before,after,command,raw.travelerAnswer.view));
+  (before,after,command)=>verifyActivity(before,after,command,originalView));
  const final=activityEdit.after;
   phase('appointment_recheck');
   assert.deepEqual(appointmentEntries(final,initial.appointments??[]).map(m=>m.map(x=>x.entry)),
@@ -330,35 +384,46 @@ function exerciseCopy({access,owner,reopen},initial,row,phase,fullOptions){
   assert.deepEqual(reopened.result(row.requestId).response,raw.response);
   assert.equal(reopened.recover(row.requestId).receipt.receiptId,row.receiptId);
   assert.equal(reopened.trips.save(row.requestId,state.binding,'draft').trip.id,first.id);
+  assert.deepEqual(currentArchiveView(final,raw,initial,row,convertedProjection),originalView);
   return {savedPreviously:initial.saved!==null,initialRevision:first.revision,finalRevision:final.revision,
+   ...(initial.converted?{convertedFromSavedDraft:true}:{}),
    days:final.view.days.length,entries:entries(final).length,
    ...(fullOptions?{optionMode:'all_groups_sequential'}:{}),travel:travelEdit.proof,lodging:lodgingEdit.proof,visitTime:timeEdit.proof,
    activityEdit:{...activityEdit.proof,kind:activityEdit.replay?.command.kind??null},appointments:fixed,
    conflicts:codes(final.review.conflicts),unresolved:codes(final.review.unresolved),
    exactReplays:edits.filter(e=>e.replay).length,reopened:true};
 }
+function assertConversionCopy(copy,owner,initial,testOnly,conversion){
+ if(conversion)assert.deepEqual(selectedConversion(copy,owner,initial.converted,testOnly).original,conversion.original);
+}
 // The testOnly path is available to trusted tests, not the owner CLI.
 async function withVerifiedCopy(directory,owner,requestId,sha256,exercise,{testOnly=false}={}){
  if(!uuid(requestId)||!digest(sha256)||typeof testOnly!=='boolean'||typeof exercise!=='function')throw invalid();
  const row=selected(directory,owner,requestId,sha256,testOnly),file=dbName(testOnly);
- const archive='general-operator-response-'+scope(testOnly)+'-'+row.receiptId+'.json';
- const first=await evidence(directory,file,archive);
+ const original=copiedState(directory,file,owner,requestId);
+ const archives=[archiveName(testOnly,row.receiptId)];
+ const conversion=original.converted?selectedConversion(directory,owner,original.converted,testOnly):null;
+ if(conversion)archives.push(archiveName(testOnly,conversion.receiptId));
+ const first=await evidence(directory,file,archives);
  const copy=mkdtempSync(join(realpathSync(tmpdir()),'rihla-native-replay-'));
  try{
-  await copyLedger(directory,copy,file,archive);
+  await copyLedger(directory,copy,file,archives);
   const copied=selected(copy,owner,requestId,sha256,testOnly);
   assert.deepEqual(copied.original,row.original);
   const initial=copiedState(copy,file,owner,requestId);
+  assert.deepEqual(initial,original);
+  assertConversionCopy(copy,owner,initial,testOnly,conversion);
   const session=scopedCopy(copy,owner,requestId,initial,testOnly);
   let proof;
-  try{proof=await exercise(session.settings,initial,copied)}
+  try{proof=await exercise(session.settings,initial,copied,session.convertedProjection)}
   finally{
    session.close();
    const after=selected(copy,owner,requestId,sha256,testOnly);
    assert.deepEqual(after.original,row.original);
-   assert.equal(await hashFile(join(copy,archive)),first[archive]);
+   for(const archive of archives)assert.equal(await hashFile(join(copy,archive)),first[archive]);
+   assertConversionCopy(copy,owner,initial,testOnly,conversion);
    assert.equal(copiedState(copy,file,owner,requestId).ledger,initial.ledger);
-   if(jsonHash(first)!==jsonHash(await evidence(directory,file,archive))||
+   if(jsonHash(first)!==jsonHash(await evidence(directory,file,archives))||
     jsonHash(row)!==jsonHash(selected(directory,owner,requestId,sha256,testOnly)))throw mismatch();
   }
   return {status:'passed',source:testOnly?'synthetic_archive':'provider_archive',
@@ -374,11 +439,12 @@ export function withNativeTravelerArchiveCopy(directory,owner,requestId,sha256,e
 }
 export async function replayNativeTravelerArchive(directory,owner,requestId,sha256,{fullOptions=false,...options}={}){
  if(typeof fullOptions!=='boolean')throw invalid();
- const {proof,...integrity}=await withVerifiedCopy(directory,owner,requestId,sha256,(settings,initial,row)=>runCopy(settings,initial,row,fullOptions),options);
+ const {proof,...integrity}=await withVerifiedCopy(directory,owner,requestId,sha256,(settings,initial,row,projection)=>runCopy(settings,initial,row,fullOptions,projection),options);
  return {...integrity,networkRequests:0,...proof};
 }
 function unavailable(row){
  if(row.status==='readback_error')return 'readback_error';
+ if(row.status==='date_conversion_completed')return 'unsupported_contract'; // linked archive checked alongside its source
  if(row.status!=='completed')return 'not_completed';
  if(!digest(row.original?.sha256)||!uuid(row.receiptId))return 'archive_unavailable';
  if(row.review?.task!=='traveler_answer')return 'unsupported_contract';
@@ -436,3 +502,4 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   process.exitCode=1;
  }
 }
+
