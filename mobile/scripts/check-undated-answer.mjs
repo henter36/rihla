@@ -11,6 +11,37 @@ import {syntheticTravelerAnswerTransport} from '../../scripts/research-general-t
 import {openGeneralOperatorArchive} from '../../server/reference-general-operator-archive.mjs';
 
 const proposed=process.argv.includes('--proposed-dates');
+const checkPreview=process.argv.includes('--check-date-preview');
+
+// Probe the internal operation against the actual Chrome save, never from
+// the page. No conversion command or candidate goes over HTTP.
+function previewDates(api,trip,target){
+ const command={tripId:trip.id,baseRevision:trip.revision,requestId:target,
+  startDate:'2027-06-10',endDate:'2027-06-12'};
+ const before=api.recover(target);
+ assert.equal(before.status,'session_open');
+ assert.equal(before.receipt,null);
+ const candidate=api.trips.prepareDateConversion(command);
+ assert.equal(candidate.status,'date_conversion_prepared');
+ assert.equal(candidate.source.tripId,trip.id);
+ assert.equal(candidate.source.requestId,trip.requestId);
+ assert.equal(candidate.source.baseRevision,trip.revision);
+ assert.equal(candidate.target.requestId,target);
+ assert.deepEqual(candidate.selection.confirmed,{startDate:null,endDate:null});
+ assert.deepEqual(candidate.selection.suggested,trip.view.period);
+ assert.deepEqual(candidate.selection.chosen,{startDate:command.startDate,endDate:command.endDate});
+ assert.equal(candidate.selection.durationDays,3);
+ assert.deepEqual(candidate.priorPlan,{view:trip.view,review:trip.review});
+ assert.equal(candidate.dispatchApproved,false);
+ assert.equal(candidate.networkExecuted,false);
+ assert.equal(candidate.bookingExecuted,false);
+ assert.equal(Object.hasOwn(candidate,'requestBody'),false);
+ assert.deepEqual(api.recover(target),before);
+ assert.deepEqual(api.trips.list(),[trip]);
+ assert.ok(candidate.candidateFingerprint);
+ return candidate.candidateFingerprint;
+}
+
 async function verifyCards(page){
  await page.getByText('خطة تحتاج استكمالًا',{exact:true}).waitFor();
  if(proposed){
@@ -30,7 +61,7 @@ async function exercise(browser,width,loss){
  const {owner,options}=generalOperatorLaunchOptions(['--test-answer',store],{CHROME_BIN:process.env.CHROME_BIN});
  const posts=[],errors=[];
  let calls=0,interactions=0,requestId,page,settings,web;
- async function launch(){
+ async function launch(edit=false){
   const reopen=!!requestId;
   settings=openTestAnswerOperator(store,reopen?
    {testOnly:true,travelerAnswer:true,model:options.model,reopen,recoveryOnly:true,env:{}}:
@@ -43,8 +74,10 @@ async function exercise(browser,width,loss){
     const fixture=proposed?{...body,input:JSON.stringify({...input,startDate:'2027-06-01',endDate:'2027-06-02'})}:body;
     return syntheticTravelerAnswerTransport(fixture,callbacks);
    }});
+  const drops=reopen?[]:['run','save'];
+  if(edit)drops.push('edit');
   web=await startGeneralOperator(process.argv[2],{...settings,owner,requestId,recoveryOnly:reopen},
-   {dropStages:loss&&!reopen?['run','save']:[]});
+   {dropStages:loss?drops:[]});
   page=await browser.newPage({serviceWorkers:'block',viewport:{width,height:844}});
   page.setDefaultTimeout(10000);
   page.on('pageerror',error=>errors.push(error.message));
@@ -70,6 +103,40 @@ async function exercise(browser,width,loss){
   const {receipt,binding}=api().recover(requestId);
   return openGeneralOperatorArchive(store).read({...receipt,binding}).bytes;
  }
+ async function openSaved(edit){
+  await close();
+  await launch(edit);
+  if(proposed)await page.getByText('فترة مقترحة',{exact:true}).waitFor();
+  await click('افتح البرنامج');
+  await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
+  await verifyCards(page);
+ }
+ async function verifyPreview(saved,target){
+  const first=previewDates(api(),saved,target);
+  let current=saved,expected=first,changed;
+  if(proposed){
+   await click('عرض اليوم 1');
+   const activity=saved.view.days[0].schedule[0];
+   const choice=saved.choices.find(c=>c.id===activity.id);
+   assert.ok(choice);
+   await click('غيّر وقت '+activity.title+' إلى '+choice.start);
+   changed=new RegExp(choice.start+'.? — ');
+   await page.getByText(changed).first().waitFor();
+   assert.deepEqual(web.dropped(),loss?['edit']:[]);
+   current=api().trips.get(saved.id);
+   assert.equal(current.revision,saved.revision+1);
+   assert.equal(current.view.days[0].schedule[0].start,choice.start);
+   assert.throws(()=>previewDates(api(),saved,target),{code:'REFERENCE_CONVERSION_STALE'});
+   expected=previewDates(api(),current,target);
+   assert.notEqual(expected,first);
+  }
+  await openSaved(false);
+  assert.equal(previewDates(api(),current,target),expected);
+  if(changed){
+   await click('عرض اليوم 1');
+   await page.getByText(changed).first().waitFor();
+  }
+ }
  try{
   await launch();
   await click('ابدأ');
@@ -85,23 +152,21 @@ async function exercise(browser,width,loss){
   await click('احفظ في رحلاتي');
   await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
   assert.deepEqual(web.dropped(),loss?['run','save']:[]);
-  await close();
-  await launch();
-  if(proposed)await page.getByText('فترة مقترحة',{exact:true}).waitFor();
-  await click('افتح البرنامج');
-  await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
-  await verifyCards(page);
+  const target=checkPreview?api().createSession().requestId:null;
+  await openSaved(checkPreview&&proposed);
   const trips=api().trips.list();
   assert.equal(trips.length,1);
   assert.equal(trips[0].revision,2);
   assert.equal(trips[0].bookingExecuted,false);
   assert.deepEqual(trips[0].view,draft.view);
+  if(checkPreview)await verifyPreview(trips[0],target);
   assert.deepEqual(bytes(),original);
   assert.equal(calls,1);
   assert.deepEqual(errors,[]);
   assert.deepEqual(posts.filter(p=>p!=='/general/sessions'),[
-   '/general/preview','/general/finalize','/general/run','/itineraries/'+requestId+'/approve']);
-  console.log(JSON.stringify({width,loss,proposed,visibleMs,interactions,calls,paidCalls:0,unchanged:true}));
+   '/general/preview','/general/finalize','/general/run','/itineraries/'+requestId+'/approve',
+   ...(checkPreview&&proposed?['/trips/'+trips[0].id+'/reference-visit-edit/approve']:[])]);
+  console.log(JSON.stringify({width,loss,proposed,checkPreview,visibleMs,interactions,calls,paidCalls:0,unchanged:true}));
  }catch(error){
   console.error(error.message.slice(0,300),await page?.locator('body').innerText().then(t=>t.slice(-450)).catch(()=>''));
   throw error;
