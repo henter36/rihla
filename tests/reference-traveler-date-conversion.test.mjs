@@ -665,6 +665,203 @@ test('a converted answer contradicting a fixed appointment is preserved and visi
   assert.equal(result.status,'date_conversion_projected');
   assert.ok(result.review.conflicts.some(item=>item.code.startsWith('APPOINTMENT_')));
   assert.equal(result.canApprove,false);
+  const command=approvalCommand(f),preview=api.trips.previewDateConversionApproval(command);
+  assert.equal(preview.canApprove,false);
+  assert.throws(()=>api.trips.approveDateConversion(command,preview.previewFingerprint),{code:'GENERAL_TRIP_REVIEW_REQUIRED'});
   assert.deepEqual(api.trips.list(),[f.trip]);
+ }finally{access.close()}
+});
+
+async function completedConversion(f,{alter,loseResponse=false}={}){
+ const draft=lockPair(f);
+ let calls=0;
+ const access=testAccess(f,conversionGrant(f,draft),async(body,callbacks)=>{
+  calls++;
+  const raw=syntheticTravelerAnswer(body),part=raw.output[0].content[0];
+  if(alter){const answer=JSON.parse(part.text);alter(answer);part.text=JSON.stringify(answer)}
+  callbacks.onRawResponse(Buffer.from(JSON.stringify(raw,null,2)),{httpStatus:200,providerRequestId:null});
+  if(loseResponse)throw new Error('lost after archive');
+  return raw;
+ });
+ try{
+  const state=await access.forOwner(owner).runDateConversion(f.target,draft.snapshotFingerprint);
+  assert.equal(calls,1);
+  return state;
+ }finally{access.close()}
+}
+const approvalCommand=(f,id=f.target)=>({tripId:f.trip.id,baseRevision:f.trip.revision,requestId:id});
+
+test('dated approval atomically replaces the same owned draft, retains both archives and reopens original save and edit receipts',async t=>{
+ const f=await setup(t),state=await completedConversion(f,{loseResponse:true});
+ const network=t.mock.method(globalThis,'fetch',()=>{throw new Error('network forbidden')});
+ const db=operatorDb(f.directory),source=persistedSource(db,f),oldRecord=JSON.parse(source.trip.body);
+ const oldFile=archiveFile(f,{receiptId:f.trip.receiptId}),newFile=archiveFile(f,state.receipt);
+ const oldBytes=readFileSync(oldFile),newBytes=readFileSync(newFile);
+ const command=approvalCommand(f),alias=approvalCommand(f,f.second);
+ const access=readOnly(f.directory);let receipt,after,newEdit,newEditReceipt;
+ try{
+  const api=access.forOwner(owner),trips=api.trips,preview=trips.previewDateConversionApproval(command);
+  assert.equal(preview.status,'date_conversion_approval_preview');assert.equal(preview.canApprove,true);
+  assert.equal(preview.proposed.period.endDate,f.command.endDate);
+  assert.deepEqual(trips.previewDateConversionApproval(alias),preview);
+  assert.deepEqual(persistedSource(db,f),source);
+  assert.throws(()=>trips.approveDateConversion(command,'0'.repeat(64)),{code:'REFERENCE_CONVERSION_STALE'});
+  receipt=trips.approveDateConversion(alias,preview.previewFingerprint);
+  assert.equal(receipt.status,'date_conversion_saved');assert.deepEqual(receipt.trip,{id:f.trip.id,revision:f.trip.revision+1});
+  assert.equal(receipt.requestId,f.target);assert.equal(receipt.bookingExecuted,false);
+  after=trips.get(f.trip.id);
+  assert.equal(after.readiness,'draft');assert.equal(after.canApprove,false);
+  assert.equal(after.startDate,f.command.startDate);assert.equal(after.endDate,f.command.endDate);
+  assert.equal(after.receiptId,state.receipt.receiptId);assert.deepEqual(after.view,preview.proposed);
+  assert.deepEqual(trips.list(),[after]);assert.deepEqual(trips.listForRequest(f.requestId),[after]);
+  assert.deepEqual(trips.save(f.requestId,api.recover(f.requestId).binding,'draft').trip,receipt.trip);
+  const stored=JSON.parse(persistedSource(db,f).trip.body);
+  assert.equal(stored.schemaVersion,7);assert.deepEqual(stored.conversion.source,oldRecord);assert.equal(stored.trip.edits.length,0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+  assert.deepEqual(trips.approveDateConversion(command,preview.previewFingerprint),receipt);
+  assert.deepEqual(trips.previewDateConversionApproval(alias),receipt);
+  const oldEdit=oldRecord.trip.edits[0],oldCommand={tripId:f.trip.id,baseRevision:oldEdit.baseRevision,activityId:oldEdit.activityId,proposedStart:oldEdit.proposedStart};
+  assert.equal(trips.approveEdit(oldCommand,oldEdit.previewFingerprint).trip.revision,f.trip.revision);
+  const choice=after.choices[0];assert.ok(choice);
+  newEdit={tripId:f.trip.id,baseRevision:after.revision,activityId:choice.id,proposedStart:choice.proposedStart};
+  const editPreview=trips.previewEdit(newEdit);newEditReceipt=trips.approveEdit(newEdit,editPreview.previewFingerprint);
+  assert.equal(newEditReceipt.trip.revision,after.revision+1);newEdit.previewFingerprint=editPreview.previewFingerprint;
+  assert.deepEqual(trips.approveDateConversion(alias,preview.previewFingerprint),receipt);
+  assert.throws(()=>trips.prepareDateConversion({...f.command,requestId:api.createSession().requestId,baseRevision:after.revision+1}),{code:'REFERENCE_CONVERSION_NOT_FLEXIBLE'});
+ }finally{access.close()}
+ const reopened=readOnly(f.directory);
+ try{
+  const api=reopened.forOwner(owner),trips=api.trips,current=trips.get(f.trip.id);
+  assert.equal(current.revision,newEditReceipt.trip.revision);assert.equal(current.id,f.trip.id);
+  assert.deepEqual(trips.approveDateConversion(command,receipt.previewFingerprint),receipt);
+  const {previewFingerprint,...edit}=newEdit;assert.deepEqual(trips.approveEdit(edit,previewFingerprint),newEditReceipt);
+  assert.deepEqual(trips.save(f.requestId,api.recover(f.requestId).binding,'draft').trip,{id:f.trip.id,revision:current.revision});
+  assert.deepEqual(persistedSource(db,f).request,source.request);
+  assert.deepEqual(readFileSync(oldFile),oldBytes);assert.deepEqual(readFileSync(newFile),newBytes);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM general_operator_requests WHERE claim_id IS NOT NULL').get().n,2);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+ }finally{reopened.close();db.close()}
+ assert.equal(network.mock.callCount(),0);
+});
+
+test('date approval loses a race to an accepted source edit, cannot use another owner or session, and does not overwrite the source',async t=>{
+ const f=await setup(t);await completedConversion(f);
+ const first=readOnly(f.directory),second=readOnly(f.directory);
+ try{
+  const a=first.forOwner(owner).trips,b=second.forOwner(owner).trips,command=approvalCommand(f);
+  const preview=a.previewDateConversionApproval(command);assert.equal(preview.canApprove,true);
+  assert.throws(()=>second.forOwner('foreign-owner').trips.previewDateConversionApproval(command),{code:'GENERAL_TRIP_NOT_FOUND'});
+  assert.throws(()=>b.previewDateConversionApproval(approvalCommand(f,f.locked)),{code:'REFERENCE_CONVERSION_NOT_LOCKED'});
+  const choice=f.trip.choices[0],edit={tripId:f.trip.id,baseRevision:f.trip.revision,activityId:choice.id,proposedStart:choice.proposedStart};
+  b.approveEdit(edit,b.previewEdit(edit).previewFingerprint);
+  const changed=b.get(f.trip.id);
+  assert.throws(()=>a.approveDateConversion(command,preview.previewFingerprint),{code:'REFERENCE_CONVERSION_STALE'});
+  assert.deepEqual(a.get(f.trip.id),changed);assert.deepEqual(a.list(),[changed]);
+ }finally{first.close();second.close()}
+});
+
+test('two actual processes approve one conversion and recover the same receipt after restart',async t=>{
+ const f=await setup(t);await completedConversion(f);
+ const commands=[approvalCommand(f),approvalCommand(f,f.second)],access=readOnly(f.directory);
+ let preview;
+ try{
+  const trips=access.forOwner(owner).trips;preview=trips.previewDateConversionApproval(commands[0]);
+  assert.deepEqual(trips.previewDateConversionApproval(commands[1]),preview);
+ }finally{access.close()}
+ const code=`
+  import {openGeneralOperatorAccess} from ${JSON.stringify(new URL('../server/reference-general-operator-access.mjs',import.meta.url).href)};
+  const {directory,owner,model,command,fingerprint}=JSON.parse(process.argv[1]);
+  const access=openGeneralOperatorAccess(directory,{testOnly:true,model,reopen:true,recoveryOnly:true,travelerAnswer:true,env:{}});
+  try{console.log(JSON.stringify(access.forOwner(owner).trips.approveDateConversion(command,fingerprint)))}finally{access.close()}
+ `;
+ const run=promisify(execFile),outputs=await Promise.all(commands.map(command=>run(process.execPath,['--input-type=module','-e',code,
+  JSON.stringify({directory:f.directory,owner,model,command,fingerprint:preview.previewFingerprint})])));
+ const saved=outputs.map(output=>JSON.parse(output.stdout));assert.deepEqual(saved[0],saved[1]);
+ const reopened=readOnly(f.directory);
+ try{
+  const trips=reopened.forOwner(owner).trips;
+  assert.deepEqual(trips.approveDateConversion(commands[1],preview.previewFingerprint),saved[0]);
+  assert.equal(trips.list().length,1);assert.equal(trips.get(f.trip.id).revision,f.trip.revision+1);
+ }finally{reopened.close()}
+});
+
+test('a missing protected appointment blocks replacement but unresolved lodging and transport do not',async t=>{
+ const f=await setup(t);
+ await completedConversion(f,{alter(answer){
+  for(const day of answer.days)day.schedule=day.schedule.filter(item=>item.title!==form.fixedAppointments[0].title);
+ }});
+ const access=readOnly(f.directory);
+ try{
+  const api=access.forOwner(owner),command=approvalCommand(f),preview=api.trips.previewDateConversionApproval(command);
+  assert.equal(preview.canApprove,false);assert.ok(preview.blockers.some(item=>item.code==='APPOINTMENT_UNRESOLVED'));
+  assert.throws(()=>api.trips.approveDateConversion(command,preview.previewFingerprint),{code:'GENERAL_TRIP_REVIEW_REQUIRED'});
+  assert.deepEqual(api.trips.list(),[f.trip]);
+ }finally{access.close()}
+ const g=await setup(t);
+ await completedConversion(g,{alter(answer){answer.lodging=[];answer.outbound=null;answer.return=null;for(const day of answer.days)day.overnightCity=null}});
+ const other=readOnly(g.directory);
+ try{
+  const trips=other.forOwner(owner).trips,command=approvalCommand(g),preview=trips.previewDateConversionApproval(command);
+  assert.equal(preview.canApprove,true);assert.equal(preview.proposed.outbound,null);assert.deepEqual(preview.proposed.lodging,[]);
+  const saved=trips.approveDateConversion(command,preview.previewFingerprint);assert.equal(saved.trip.id,g.trip.id);
+  assert.equal(trips.get(g.trip.id).view.outbound,null);
+ }finally{other.close()}
+});
+
+test('conversion approval cannot substitute a parsed database result for the missing original archive',async t=>{
+ const f=await setup(t),state=await completedConversion(f);
+ const access=readOnly(f.directory);
+ try{
+  const trips=access.forOwner(owner).trips,command=approvalCommand(f),preview=trips.previewDateConversionApproval(command);
+  assert.equal(preview.canApprove,true);
+  rmSync(archiveFile(f,state.receipt));
+  assert.equal(trips.previewDateConversionApproval(command).status,'archive_missing');
+  assert.throws(()=>trips.approveDateConversion(command,preview.previewFingerprint),{code:'GENERAL_TRIP_REVIEW_REQUIRED'});
+  assert.deepEqual(trips.list(),[f.trip]);
+ }finally{access.close()}
+});
+
+
+test('a dated response with activities outside the chosen period remains a comparison, never a replacement',async t=>{
+ const f=await setup(t);
+ await completedConversion(f,{alter(answer){answer.days.at(-1).date='2027-06-05'}});
+ const access=readOnly(f.directory);
+ try{
+  const trips=access.forOwner(owner).trips,command=approvalCommand(f),preview=trips.previewDateConversionApproval(command);
+  assert.equal(preview.canApprove,false);assert.ok(preview.blockers.some(item=>item.code==='CONVERSION_DAY_OUTSIDE_CHOSEN_DATES'));
+  assert.throws(()=>trips.approveDateConversion(command,preview.previewFingerprint),{code:'GENERAL_TRIP_REVIEW_REQUIRED'});
+  assert.deepEqual(trips.list(),[f.trip]);
+ }finally{access.close()}
+});
+
+test('converted records cannot be rebound to another archive or have their approval fingerprint replaced',async t=>{
+ const f=await setup(t);await completedConversion(f);
+ const access=readOnly(f.directory),db=operatorDb(f.directory);
+ try{
+  const trips=access.forOwner(owner).trips,command=approvalCommand(f),preview=trips.previewDateConversionApproval(command);
+  trips.approveDateConversion(command,preview.previewFingerprint);
+  const saved=JSON.parse(persistedSource(db,f).trip.body);
+  const update=db.prepare('UPDATE owned_trips SET body=? WHERE id=?');
+  const wrong=structuredClone(saved);wrong.conversion.comparisonFingerprint='0'.repeat(64);
+  update.run(JSON.stringify(wrong),f.trip.id);
+  assert.throws(()=>trips.get(f.trip.id),{code:'REFERENCE_CONVERSION_STALE'});
+  const changed=structuredClone(saved);changed.trip.archiveSha256='0'.repeat(64);
+  update.run(JSON.stringify(changed),f.trip.id);
+  assert.throws(()=>trips.get(f.trip.id),{code:'GENERAL_TRIP_CONFLICT'});
+  update.run(JSON.stringify(saved),f.trip.id);
+  assert.equal(trips.get(f.trip.id).id,f.trip.id);
+ }finally{access.close();db.close()}
+});
+
+test('the explicitly declared date-line edge remains admissible in a converted draft',async t=>{
+ const source={...form,travelerScenario:{...form.travelerScenario,dateLineCrossing:true}};
+ const f=await setup(t,{source});
+ await completedConversion(f,{alter(answer){answer.days.at(-1).date='2027-06-05'}});
+ const access=readOnly(f.directory);
+ try{
+  const trips=access.forOwner(owner).trips,command=approvalCommand(f),preview=trips.previewDateConversionApproval(command);
+  assert.equal(preview.canApprove,true);
+  const saved=trips.approveDateConversion(command,preview.previewFingerprint);
+  assert.equal(saved.trip.id,f.trip.id);assert.equal(trips.get(f.trip.id).endDate,f.command.endDate);
  }finally{access.close()}
 });
