@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: a9c721e993c3e0064485eb3b1ea3b5c05a8a8814
+          ref: 1d8b25ff472c50eedef4a71ada74177485ed2b80
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -26,7 +26,7 @@ jobs:
       - name: Verify checkout
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = a9c721e993c3e0064485eb3b1ea3b5c05a8a8814
+          test "$(git rev-parse HEAD)" = 1d8b25ff472c50eedef4a71ada74177485ed2b80
           git rev-parse HEAD
           git merge-base --is-ancestor 5d2323b4d94c69f784e66108ca542cc3cd9d3c93 HEAD
           git rev-parse 'HEAD^{tree}'
