@@ -235,18 +235,19 @@ async function checkLandmark(program){
 }
 // Lose the real readback only after the disposable operator has answered.
 // This does not supply a response or replace the browser-to-host connection.
-async function loseReadback(page,pattern,loss){
+const repeated=process.argv.includes('--recheck-receipt');
+async function loseReadback(page,pattern,loss,times=1){
  if(!loss)return ()=>{};
- let dropped=false;
+ let dropped=0;
  await page.route(pattern,async route=>{
   assert.equal(route.request().method(),'GET');
   const response=await route.fetch({maxRedirects:0});
   assert.ok(response.ok());
   await response.dispose();
-  dropped=true;
+  dropped++;
   await route.abort();
- },{times:1});
- return ()=>assert.ok(dropped);
+ },{times});
+ return ()=>assert.equal(dropped,times);
 }
 async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,afterOpen}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-answer-'));
@@ -261,6 +262,28 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   if(value===undefined)await control.click();
   else await control.fill(value);
   clicks++;
+ }
+ async function commitWithOutage(label,save=false){
+  const path=save?'**/me/trips':'**/trips/*/model';
+  const testRetry=loss&&repeated;
+  const verifyDrop=await loseReadback(page,path,testRetry||loss&&(save||label.startsWith('غيّر وقت')),testRetry?2:1);
+  await click(label);
+  if(testRetry){
+   const retry=button('تحقق من الحفظ دون إعادة الإرسال');
+   await retry.waitFor();
+   verifyDrop();
+   const before=writes.slice();
+   if(save){
+    const verifyAgain=await loseReadback(page,path,true,2);
+    await click(retry);
+    await page.getByText(/لم نتمكن من مطابقة النسخة بعد/).waitFor();
+    verifyAgain();
+   }
+   await click(retry);
+   await page.getByText(/المعروض هو النسخة السابقة/).waitFor({state:'detached'});
+   assert.deepEqual(writes,before);
+  }
+  return verifyDrop;
  }
  async function launch(){
   if(requestId){
@@ -308,7 +331,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   await page.getByText(/راجع توقيت النشاط البديل.*Unconfirmed event/).first().waitFor();
   assert.equal(await page.getByText(/راجع توقيت النشاط البديل.*Gallery/).count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-  await click('اعتمد الاستبدال');
+  await commitWithOutage('اعتمد الاستبدال');
   await click('تعديل Unconfirmed event');
   await click('استبدل Unconfirmed event');
   await click('عاين Unconfirmed event II');
@@ -317,11 +340,11 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   assert.match(warnings,/راجع توقيت النشاط البديل.*Unconfirmed event II/);
   assert.match(warnings,/راجع التنقل من وإلى النشاط البديل.*Unconfirmed event II/);
   assert.doesNotMatch(warnings,/التوقيت غير محسوم|لم يرد برنامج لهذه الفترة/);
-  await click('اعتمد الاستبدال');
+  await commitWithOutage('اعتمد الاستبدال');
   await button('تعديل Unconfirmed event II').waitFor();
   await click('تعديل River');
   await click('احذف River');
-  await click('تأكيد حذف الزيارة');
+  await commitWithOutage('تأكيد حذف الزيارة');
   await button('تأكيد حذف الزيارة').waitFor({state:'detached'});
   assert.equal(await button('تعديل River').count(),0);
   await removed.waitFor();
@@ -397,8 +420,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   return {ms,throughSubmit};
  }
  async function saveAndOpen(){
-  const verifyDrop=await loseReadback(page,'**/me/trips',loss);
-  await click('احفظ في رحلاتي');
+  const verifyDrop=await commitWithOutage('احفظ في رحلاتي',true);
   await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
   verifyDrop();
   await check();
@@ -438,9 +460,8 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   assert.equal(await button('اعتمد الاختيار').count(),0);
  }
  async function editSaved(){
-  const verifyDrop=await loseReadback(page,'**/trips/*/model',loss);
   const changed=official?/11:30. — .12:30/:/12:45. — .13:15/;
-  await click(official?'غيّر وقت زيارة مرنة تجريبية إلى 11:30':'غيّر وقت Park visit إلى 12:45');
+  const verifyDrop=await commitWithOutage(official?'غيّر وقت زيارة مرنة تجريبية إلى 11:30':'غيّر وقت Park visit إلى 12:45');
   await page.getByText(changed).first().waitFor();
   verifyDrop();
   await check();
@@ -458,7 +479,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
     await page.getByText(note).first().waitFor();
     if(name==='Carrier D')await page.getByText('270 SAR',{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-    await click('اعتمد الاختيار');
+    await commitWithOutage('اعتمد الاختيار');
     await button('راجع اختيار '+name).waitFor({state:'detached'});
     await page.getByText('حُفظ الاختيار دون حجز.').waitFor();
    }
