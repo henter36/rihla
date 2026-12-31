@@ -6,10 +6,18 @@ import answers from '../ui/traveler-answer.cjs';
 function check(ok){
  if(!ok)throw Object.assign(new Error('Owner answer mismatch'),{status:409});
 }
+// Only compare dates supplied by the traveler. The stored trip summary
+// already includes dates taken from the answer, so it cannot prove intent.
+export function periodDisplay(model,input){
+ const period=model.view?.period;
+ const source=input?.requestId===model.requestId?input:null;
+ const proposed=['startDate','endDate'].some(key=>period?.[key]&&period[key]!==source?.[key]);
+ return proposed?{...model,proposedDates:true}:model;
+}
 export function answerSummary(model){
  const {id,revision,requestId,view}=model;
  const progress={done:null,total:null};
- return {id,revision,requestId,kind:'private_reference_trip',phase:'before',
+ return {id,revision,requestId,kind:'private_reference_trip',phase:'before',...(model.proposedDates?{proposedDates:true}:{}),
   destination:view.stops.map(s=>s.city).join(' — ')||model.destination||view.days[0]?.city||'رحلتي',
   startDate:model.startDate,endDate:model.endDate,zone:view.days[0]?.zone??null,
   draftStage:'draft',travelers:null,travelerParty:null,actionCount:0,image:null,stages:{plan:progress,book:progress,link:progress,manage:progress}};
