@@ -92,6 +92,7 @@ test('unrelated trip references, stale revisions, aliases and unavailable result
   assert.equal(output.saved,undefined);
  }
  assert.equal(dateComparison(r,trip,'alias').status,'mismatch');
+ assert.equal(compare({...r,source:null}).status,'mismatch');
  for(const change of [{status:'archive_missing'},{status:'original_only'},{proposed:null},{review:null},{acceptedEdits:null}]){
   const output=compare({...r,...change});
   assert.equal(output.status,'unavailable');

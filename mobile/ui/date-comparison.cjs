@@ -59,8 +59,9 @@ function available(view){
 }
 function matches(result,trip,requestId){
  const source=result?.source;
- return Boolean(requestId&&trip?.id&&trip.requestId&&Number.isSafeInteger(trip.revision)&&
-  result?.requestId===requestId&&source?.tripId===trip.id&&source.requestId===trip.requestId&&
+ if(!source||!trip)return false;
+ return Boolean(requestId&&trip.id&&trip.requestId&&Number.isSafeInteger(trip.revision)&&
+  result.requestId===requestId&&source.tripId===trip.id&&source.requestId===trip.requestId&&
   source.baseRevision===trip.revision);
 }
 function dateComparison(result,trip,requestId){
