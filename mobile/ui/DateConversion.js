@@ -89,7 +89,7 @@ export default function DateConversion({source,model,onClose,onSaved,onBack}){
  }
  const canRead=error&&!!token.current;
  return <View style={s.stack}>
-  {result?<Comparison result={result}/>:<Selection range={range} setRange={setRange}/>}
+  {result?<Comparison result={result}/>:<Selection range={range} setRange={value=>{if(!running.current&&!canRead)setRange(value)}}/>}
   {busy&&<Txt accessibilityLiveRegion="polite">جارٍ التحقق من الرحلة…</Txt>}
   {error&&<Txt style={s.error}>{canRead?'تعذر التحقق من النتيجة. استرجعها دون إعادة الإرسال.':'تعذّر إعداد المقارنة. راجع التواريخ والمواعيد الثابتة.'}</Txt>}
   {canRead&&<Button title="استرجع نتيجة التواريخ" disabled={busy} onPress={()=>perform(()=>resumeDates(source,token.current))}/>}

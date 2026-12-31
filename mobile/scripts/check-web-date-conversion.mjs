@@ -11,8 +11,10 @@ import {startGeneralOperator,enterTravelerWeb} from './general-browser.mjs';
 
 function claims(directory){
  const db=new DatabaseSync(join(directory,'general-operator-test.sqlite'),{readOnly:true});
- try{return db.prepare('SELECT COUNT(*) n FROM general_operator_requests WHERE claim_id IS NOT NULL').get().n}
+ let count;
+ try{count=db.prepare('SELECT COUNT(*) n FROM general_operator_requests WHERE claim_id IS NOT NULL').get().n}
  finally{db.close()}
+ return count;
 }
 async function exercise(browser,width,loss){
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-web-dates-')));
@@ -118,6 +120,7 @@ async function exercise(browser,width,loss){
   await visit(async()=>{
    await reopen();
    await page.getByText(new RegExp(stamp+'.? — ')).first().waitFor();
+   await shot('edited');
    const trip=current();
    assert.equal(trip.id,id);assert.equal(trip.revision,4);
    assert.deepEqual(archive(trip.convertedFrom.receiptId),original);

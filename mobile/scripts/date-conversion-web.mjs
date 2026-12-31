@@ -7,7 +7,7 @@ function check(ok){
  if(!ok)throw Object.assign(new Error('Conversion mismatch'),{status:409});
 }
 function exact(value,keys){
- check(value&&equal(Object.keys(value).sort(),keys.slice().sort()));
+ check(value&&equal(new Set(Object.keys(value)),new Set(keys)));
 }
 export function savedForSession(host,id,revision){
  const saved=host.dates.readSavedForSource(host.id,id,revision);
@@ -72,7 +72,7 @@ export function conversionWeb(host){
   const attempt=attemptFor(token);
   const state=verifyState(attempt,bridge.recover(attempt.canonical??attempt.binding.command.requestId));
   if(state.receipt)return review(host,attempt,state);
-  return {status:'locked'};
+  return {status:attempt.running?'running':'locked'};
  }
  async function post(action,body){
   if(action==='prepare')return prepare(body);
