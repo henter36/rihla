@@ -170,7 +170,8 @@ function Program({model,editing,controls}){
  const incomplete=gaps.length||v.question||!v.days.length||v.days.some(d=>!d.schedule.length);
  return <>
   <View style={s.hero}><Txt weight="bold" style={s.heading}><Readable>{v.overview||'برنامج الرحلة'}</Readable></Txt>
-   <Txt style={s.light}>{span(v.period?.startDate,v.period?.endDate)}</Txt></View>
+   <Txt style={s.light}>{v.period?.startDate||v.period?.endDate?span(v.period.startDate,v.period.endDate):'تواريخ السفر غير محددة'}</Txt>
+   {model.proposedDates&&<Txt style={s.light} testID="proposed-dates">فترة مقترحة · حفظ البرنامج لا يثبّت تواريخ السفر</Txt>}</View>
   <Costs view={v} summary={v.costSummary}/>
   <Line>{v.period?.reason}</Line><Line>{v.question}</Line>
   {!!review.conflicts.length&&<Txt style={s.error}>يتعذر الحفظ · <Readable>{review.conflicts.map(f=>explain(v,f)).join('، ')}</Readable></Txt>}
@@ -221,18 +222,36 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
    setNotice({id,text});
   }finally{lock.current=false;setBusy(false)}
  }
- async function approve(){
-  if(lock.current||!pending)return;
-  lock.current=true;setBusy(true);
-  const {activityId,optionId}=pending.command;
-  const reader=answerReader(source);
+ const checking=useRef(false);
+ const [retrying,setRetrying]=useState(false);
+ async function commit(send,accept){
+  if(lock.current)return;
+  lock.current=true;setBusy(true);setNotice(null);
+  let read;
+  const reader=answerReader(source,check=>{read=check});
   try{
-   const next=await (activityId?reader.activities:reader.options).approve(pending);
-   setModel(next);
-   setNotice(savedNotice(pending.command));
-   lock.current=false;setBusy(false);
-  }catch{setError(true);setNotice({id:activityId||optionId,text:'تعذر التحقق من الحفظ. افتح الرحلة مجددًا.'})}
+   accept(await send(reader));
+   if(trip){lock.current=false;setBusy(false)}
+  }catch{setError({read,accept})}
   finally{setPending(null)}
+ }
+ async function recheck(){
+  if(checking.current||!error?.read)return;
+  checking.current=true;setRetrying(true);
+  try{
+   error.accept(await error.read());
+   setError(false);
+   if(trip){lock.current=false;setBusy(false)}
+  }catch{setError({...error,failed:true})}
+  finally{checking.current=false;setRetrying(false)}
+ }
+ function approve(){
+  if(!pending)return;
+  const {command}=pending;
+  return commit(reader=>(command.activityId?reader.activities:reader.options).approve(pending),next=>{
+   setModel(next);
+   setNotice(savedNotice(command));
+  });
  }
  const controls={reviewActivity,warnings:model?.review.unresolved,activityChoices:trip?model?.activityChoices:null,view:model?.view,pending,notice,busy,saved:!!trip,preview,approve,cancel:()=>{setPending(null);setNotice(null)}};
  useEffect(()=>{
@@ -241,21 +260,13 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   answerReader(source).read(trip).then(value=>{if(live)setModel(value)}).catch(()=>{if(live)setReadFailed(true)});
   return ()=>{live=false};
  },[source,trip,attempt]);
- async function change(choice){
-  if(lock.current||pending)return;
-  lock.current=true;setBusy(true);setNotice(null);
-  try{
-   const next=await answerReader(source).edit(model,choice);
-   setModel(next);lock.current=false;setBusy(false);
-  }catch{setError(true)}
+ function change(choice){
+  if(!pending)return commit(reader=>reader.edit(model,choice),setModel);
  }
- async function save(){
-  if(lock.current)return;
-  lock.current=true;setBusy(true);
-  try{
-   const saved=await answerReader(source).save(model);
+ function save(){
+  return commit(reader=>reader.save(model),saved=>{
    onSaved(saved.id,saved.view.stops.map(x=>x.city).join(' — '),true,saved.revision);
-  }catch{setError(true)}
+  });
  }
  return <View style={{flex:1}}><ScrollView contentContainerStyle={s.body}>
   {!model&&!readFailed&&!error&&<View testID="program-loading" accessibilityLiveRegion="polite"><Txt>جارٍ فتح البرنامج…</Txt></View>}
@@ -263,7 +274,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
    <Txt style={s.error}>تعذر فتح البرنامج. يمكنك استرجاع النسخة نفسها دون إعداد برنامج جديد.</Txt>
    <Button title="استرجع البرنامج" onPress={()=>{setReadFailed(false);setAttempt(attempt+1)}}/>
   </>}
-  {error&&<Txt style={s.error}>تعذر التحقق من النسخة. راجع رحلاتي قبل المحاولة مجددًا.</Txt>}
+  {error&&!error.read&&<Txt style={s.error}>تعذر التحقق من النسخة. راجع رحلاتي قبل المحاولة مجددًا.</Txt>}
   {model?.status==='projected'?<View testID="traveler-program" style={s.stack}>
    <Title>{trip?'مسودة محفوظة':'مسودة البرنامج'}</Title>
    <VisitMediaProvider key={model.requestId} value={model.activityMedia}>
@@ -271,8 +282,12 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
    </VisitMediaProvider>
 
   </View>:model&&<Txt>تعذر عرض الجدول من الأرشيف. لم يُرسل طلب جديد.</Txt>}
-  <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy&&!error} onPress={onBack}/>
+  <Button variant="quiet" title="العودة إلى رحلاتي" disabled={retrying||(busy&&!error)} onPress={onBack}/>
  </ScrollView>
+  {error?.read&&<View style={s.footer} accessibilityLiveRegion="polite">
+   <Txt style={s.error}>{error.failed?'لم نتمكن من مطابقة النسخة بعد.':'تعذر التحقق من الحفظ.'} المعروض هو النسخة السابقة.</Txt>
+   <Button title={retrying?'جارٍ التحقق…':'تحقق من الحفظ دون إعادة الإرسال'} disabled={retrying} onPress={recheck}/>
+  </View>}
   {notice?.removed&&<View style={s.footer} accessibilityLiveRegion="polite"><Txt style={s.line}>{notice.text}</Txt></View>}
   {model&&!trip&&!error&&canSave(model)&&<View style={s.footer}><Button title="احفظ في رحلاتي" disabled={busy} onPress={save}/></View>}
  </View>;

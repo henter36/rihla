@@ -74,7 +74,23 @@ function actionsView(actions){
 }
 
 const placeName=t=>t.destination??'رحلة بلا وجهة بعد';
+function tripDates({kind,startDate,endDate}){
+ if(kind!=='private_reference_trip')return f.dateRange(startDate,endDate);
+ const start=f.fullDate(startDate),end=f.fullDate(endDate);
+ if(!start&&!end)return 'تواريخ السفر غير محددة';
+ if(!start)return 'البداية غير محددة · النهاية '+end;
+ if(!end)return 'البداية '+start+' · النهاية غير محددة';
+ if(startDate===endDate)return start;
+ if(startDate.slice(0,4)!==endDate.slice(0,4))return start+' – '+end;
+ return f.dateRange(startDate,endDate)+' '+endDate.slice(0,4);
+}
 function otherTripView(t){
+ if(t.kind==='private_reference_trip'&&t.phase==='before'){
+  const warning=t.readiness==='draft'?'مسودة · فيها انتقال غير متحقق':null;
+  const subtitle=[tripDates(t),t.proposedDates&&warning].filter(Boolean).join(' · ');
+  const tag=t.proposedDates?'فترة مقترحة':warning;
+  return {id:t.id,title:placeName(t),subtitle,tag,cta:null};
+ }
  if(t.readiness==='draft'){return {id:t.id,title:placeName(t),subtitle:f.dateRange(t.startDate,t.endDate),tag:'مسودة · فيها انتقال غير متحقق',cta:null}}
  if(t.phase==='planning')return {id:t.id,title:placeName(t),subtitle:t.startDate?`مسودة · ${f.dateRange(t.startDate,t.endDate)}`:'مسودة · التواريخ غير محددة',tag:'مسودة',cta:null};
  if(t.phase==='after')return {id:t.id,title:placeName(t),subtitle:['انتهت',f.monthYear(t.startDate),f.tripLength(t.startDate,t.endDate)].filter(Boolean).join(' · '),tag:null,cta:'استخدمها قالبًا'};
@@ -103,7 +119,7 @@ function tripsView({trips,actions,today,actionsUnavailable=false}){
   focus:focus&&{
    id:focus.id,title:placeName(focus),
    countdown,
-   meta:[f.dateRange(focus.startDate,focus.endDate),f.tripLength(focus.startDate,focus.endDate),f.travelers(focus.travelers)].filter(Boolean).join(' · '),
+   meta:[tripDates(focus),f.tripLength(focus.startDate,focus.endDate),f.travelers(focus.travelers)].filter(Boolean).join(' · '),
    image:focus.image??null,
    // A trip the model planned holds no booking, link or manage state (#557): its plan only.
    stages:focus.kind==='private_reference_trip'?stagesView(focus,today).filter(s=>s.id==='plan'):stagesView(focus,today),

@@ -10,6 +10,10 @@ import {deriveTravelerAnswerEdit,replayTravelerAnswerEdit,travelerAnswerEditChoi
 import {isOptionEdit,travelerAnswerEditCommand} from './reference-traveler-option-edit.mjs';
 import {isActivityEdit,travelerActivityChoices} from './reference-traveler-activity-edit.mjs';
 import {fail,jsonHash,matchesBinding,uuid} from './reference-general-rehearsal-record.mjs';
+import {prepareTravelerDateConversion,recheckTravelerDateConversion,travelerDateConversionCommand} from './reference-traveler-date-conversion.mjs';
+
+import {conversionAcceptedChange,dateConversionClaimContext,prepareTravelerDateConversionRequest} from './reference-traveler-date-conversion-request.mjs';
+import {generalDateConversionLedger} from './reference-general-date-conversion-ledger.mjs';
 
 const conflict=()=>fail('GENERAL_TRIP_CONFLICT');
 const missing=()=>fail('GENERAL_TRIP_NOT_FOUND');
@@ -45,13 +49,15 @@ function editCommand(trip,edit){
  if(isOptionEdit(edit))return {tripId:trip.id,baseRevision:edit.baseRevision,kind:edit.kind,targetId:edit.targetId,optionId:edit.optionId};
  return {tripId:trip.id,baseRevision:edit.baseRevision,activityId:edit.activityId,proposedStart:edit.proposedStart};
 }
-function replay(owner,record,root,context){
+function replay(owner,record,root,context,onEdit){
  let projected=root;
  const prior=[];
  for(const edit of record.trip.edits){
   const command=editCommand(record.trip,edit);
   if(previewDigest(owner,record.trip,prior,command)!==edit.previewFingerprint)throw conflict();
-  projected=replayTravelerAnswerEdit(projected,context,command).changed;
+  const changed=replayTravelerAnswerEdit(projected,context,command).changed;
+  onEdit?.(projected.view,changed.view,command);
+  projected=changed;
   prior.push(edit);
  }
  return projected;
@@ -72,11 +78,11 @@ function saved(trip){
  return {status:'saved',trip:{id:trip.id,revision:trip.revision},bookingExecuted:false};
 }
 export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope){
- const records=ownedTripRecordReader(db,owner);
+ const records=ownedTripRecordReader(db,owner),conversions=generalDateConversionLedger(db,owner,{directory,scope:receiptScope});
  const lookup=db.prepare("SELECT id FROM owned_trips WHERE owner_id=? AND json_extract(body,'$.schemaVersion')=6 AND json_extract(body,'$.kind')='private_reference_trip' AND json_extract(body,'$.trip.requestId')=?");
  const insert=db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)');
  const update=db.prepare('UPDATE owned_trips SET revision=?,body=? WHERE owner_id=? AND id=? AND revision=?');
- function read(id){
+ function read(id,onEdit){
   if(!uuid(id))throw missing();
   const record=records.read(id);
   if(!isTravelerAnswerTrip(record))throw missing();
@@ -85,7 +91,7 @@ export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope
    state.receipt.receiptId!==trip.receiptId||state.snapshot.requestFingerprint!==trip.requestFingerprint)throw conflict();
   const root=rootOf(directory,state),context=state.snapshot.context,expected=summary(root,context);
   if(root.archive.bodySha256!==trip.archiveSha256||!Object.entries(expected).every(([key,value])=>isDeepStrictEqual(trip[key],value)))throw conflict();
-  return {record,context,projected:replay(owner,record,root,context)};
+  return {record,context,snapshot:state.snapshot,projected:replay(owner,record,root,context,onEdit)};
  }
  function view(id){
   const {record,context,projected}=read(id),{edits,...trip}=record.trip;
@@ -121,6 +127,37 @@ export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope
   const candidate=readTravelerAnswerTripRecord({...record,trip:{...trip,revision:trip.revision+1,edits:[...trip.edits,edit]}});
   return {candidate,preview:{...editImpact(input,result),...input,previewFingerprint,bookingExecuted:false}};
  }
+ // Internal only: no route, snapshot lock, provider or approval operation.
+ function prepareDateConversion(command){
+  const input=travelerDateConversionCommand(command);
+  return atomic(db,()=>prepareTravelerDateConversion(owner,read(input.tripId),recover(input.requestId),input));
+ }
+ function conversionDraft(input,expectedFingerprint,settings){
+  const acceptedEdits=[],loaded=read(input.tripId,(before,after,edit)=>acceptedEdits.push(conversionAcceptedChange(before,after,edit)));
+  const candidate=prepareTravelerDateConversion(owner,loaded,recover(input.requestId),input);
+  return prepareTravelerDateConversionRequest(owner,candidate,expectedFingerprint,acceptedEdits,settings);
+ }
+ function prepareDateConversionRequest(command,expectedFingerprint,settings){
+  const input=travelerDateConversionCommand(command);
+  return atomic(db,()=>conversionDraft(input,expectedFingerprint,settings));
+ }
+ // Recovery precedes current source validation for an already locked
+ // session. A fresh lock reads the source and reserves the exact snapshot
+ // within the same write transaction; no ordinary claim is possible.
+ function lockDateConversionRequest(command,candidateFingerprint,snapshotFingerprint,settings){
+  const input=travelerDateConversionCommand(command);
+  return atomic(db,()=>conversions.replay(input,candidateFingerprint,snapshotFingerprint)??
+   conversions.lock(conversionDraft(input,candidateFingerprint,settings),snapshotFingerprint));
+ }
+ function recoverDateConversionRequest(id){return atomic(db,()=>conversions.recover(id))}
+ // Only called by the trusted ledger in the claim transaction. Reopen and
+ // replay the source before issuing the independent test-only receipt.
+ function dateConversionSource(draft){
+  const acceptedEdits=[],loaded=read(draft.source.tripId,(before,after,edit)=>acceptedEdits.push(conversionAcceptedChange(before,after,edit)));
+  const candidate=recheckTravelerDateConversion(owner,loaded,draft);
+  return dateConversionClaimContext(owner,candidate,acceptedEdits,draft);
+ }
+
  function previewEdit(command){return atomic(db,()=>derive(command,read(command?.tripId)).preview)}
  function approveEdit(command,previewFingerprint){
   const input=travelerAnswerEditCommand(command);
@@ -139,5 +176,5 @@ export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope
    return editSaved(input,candidate.trip.revision);
   });
  }
- return Object.freeze({save,get:view,list:()=>records.list().filter(record=>isTravelerAnswerTrip(record)).map(r=>view(r.trip.id)),previewEdit,approveEdit});
+ return Object.freeze({save,get:view,list:()=>records.list().filter(record=>isTravelerAnswerTrip(record)).map(r=>view(r.trip.id)),previewEdit,approveEdit,prepareDateConversion,prepareDateConversionRequest,lockDateConversionRequest,recoverDateConversionRequest,dateConversionSource});
 }

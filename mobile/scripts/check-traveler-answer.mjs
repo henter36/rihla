@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
+import {checkReceiptOutage} from './check-receipt-outage.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {ownerSession} from './general-owner.mjs';
 import {openTestAnswerOperator} from './test-answer-library.mjs';
@@ -235,19 +236,7 @@ async function checkLandmark(program){
 }
 // Lose the real readback only after the disposable operator has answered.
 // This does not supply a response or replace the browser-to-host connection.
-async function loseReadback(page,pattern,loss){
- if(!loss)return ()=>{};
- let dropped=false;
- await page.route(pattern,async route=>{
-  assert.equal(route.request().method(),'GET');
-  const response=await route.fetch({maxRedirects:0});
-  assert.ok(response.ok());
-  await response.dispose();
-  dropped=true;
-  await route.abort();
- },{times:1});
- return ()=>assert.ok(dropped);
-}
+const repeated=process.argv.includes('--recheck-receipt');
 async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,afterOpen}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-answer-'));
  const libraryIndex=sharedIndex??(withLibrary?testLibrary(root,madrid.city,madrid.country):undefined);
@@ -261,6 +250,10 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   if(value===undefined)await control.click();
   else await control.fill(value);
   clicks++;
+ }
+ const timings=[];
+ function commitWithOutage(label,save=false,single=false){
+  return checkReceiptOutage({page,click,writes,label,save,repeated:loss&&repeated,single:loss&&single,timings});
  }
  async function launch(){
   if(requestId){
@@ -308,7 +301,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   await page.getByText(/راجع توقيت النشاط البديل.*Unconfirmed event/).first().waitFor();
   assert.equal(await page.getByText(/راجع توقيت النشاط البديل.*Gallery/).count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-  await click('اعتمد الاستبدال');
+  await commitWithOutage('اعتمد الاستبدال');
   await click('تعديل Unconfirmed event');
   await click('استبدل Unconfirmed event');
   await click('عاين Unconfirmed event II');
@@ -317,11 +310,11 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   assert.match(warnings,/راجع توقيت النشاط البديل.*Unconfirmed event II/);
   assert.match(warnings,/راجع التنقل من وإلى النشاط البديل.*Unconfirmed event II/);
   assert.doesNotMatch(warnings,/التوقيت غير محسوم|لم يرد برنامج لهذه الفترة/);
-  await click('اعتمد الاستبدال');
+  await commitWithOutage('اعتمد الاستبدال');
   await button('تعديل Unconfirmed event II').waitFor();
   await click('تعديل River');
   await click('احذف River');
-  await click('تأكيد حذف الزيارة');
+  await commitWithOutage('تأكيد حذف الزيارة');
   await button('تأكيد حذف الزيارة').waitFor({state:'detached'});
   assert.equal(await button('تعديل River').count(),0);
   await removed.waitFor();
@@ -334,6 +327,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   await page.getByTestId('traveler-program').waitFor();
   if(await button('ملخص الأيام').count())await click('ملخص الأيام');
   const program=page.getByTestId('traveler-program');
+  if(activities)assert.equal(await program.getByTestId('proposed-dates').count(),0);
   const summary=await program.innerText();
   if(!official){
    await checkClock(page);
@@ -396,8 +390,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   return {ms,throughSubmit};
  }
  async function saveAndOpen(){
-  const verifyDrop=await loseReadback(page,'**/me/trips',loss);
-  await click('احفظ في رحلاتي');
+  const verifyDrop=await commitWithOutage('احفظ في رحلاتي',true,true);
   await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
   verifyDrop();
   await check();
@@ -414,6 +407,8 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   const held=new Promise(resolve=>{release=resolve});
   await page.route('**/trips/*/model',async route=>{await held;await route.continue()},{times:1});
   try{
+   await page.getByText('مسودة محفوظة · لم تُعتمد',{exact:true}).waitFor();
+   await page.getByText('4 – 8 مايو 2027',{exact:false}).first().waitFor();
    await click('افتح البرنامج');
    await loading.waitFor();
   }finally{release()}
@@ -435,9 +430,8 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   assert.equal(await button('اعتمد الاختيار').count(),0);
  }
  async function editSaved(){
-  const verifyDrop=await loseReadback(page,'**/trips/*/model',loss);
   const changed=official?/11:30. — .12:30/:/12:45. — .13:15/;
-  await click(official?'غيّر وقت زيارة مرنة تجريبية إلى 11:30':'غيّر وقت Park visit إلى 12:45');
+  const verifyDrop=await commitWithOutage(official?'غيّر وقت زيارة مرنة تجريبية إلى 11:30':'غيّر وقت Park visit إلى 12:45',false,true);
   await page.getByText(changed).first().waitFor();
   verifyDrop();
   await check();
@@ -455,7 +449,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
     await page.getByText(note).first().waitFor();
     if(name==='Carrier D')await page.getByText('270 SAR',{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-    await click('اعتمد الاختيار');
+    await commitWithOutage('اعتمد الاختيار');
     await button('راجع اختيار '+name).waitFor({state:'detached'});
     await page.getByText('حُفظ الاختيار دون حجز.').waitFor();
    }
@@ -528,6 +522,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   if(prior)await photos.checkRetired(page,prior);
   await checkReopened(changed);
   checkWrites();
+  if(repeated&&loss)assert.equal(timings.length,edits+1);
   console.log({official,withLibrary,stored,broken,bilingual,viewport,loss,tableMs:ms,throughSubmit,interactions:clicks,ownedTrips:1,revision:2+edits,edits,syntheticCalls:1,paidCalls:0,unchanged:true});
  }catch(error){
   console.error(await page?.locator('body').innerText().then(t=>t.slice(0,350)).catch(()=>''));throw error;
