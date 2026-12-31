@@ -37,6 +37,23 @@ export function travelDatesValid({startDate,endDate},scenario){
  return back>=dayNumber(departure.earliest)-edge;
 }
 
+// New dated conversion planning only, not reading or replaying an old
+// receipt. The chosen dates are local and their origin zone may be unknown.
+// Use the earliest still-possible civil day (UTC-12), not the server's local
+// day or an invented departure zone. An active trip remains plannable.
+export function conversionPeriodEnded(context,at){
+ if(!Number.isSafeInteger(at)||!validDate(context.endDate))throw new Error('REFERENCE_CONVERSION_INVALID');
+ const scenario=context.travelerScenario??{},end=dayNumber(context.endDate);
+ // Exact traveler return date takes precedence. If absent, reuse the
+ // admissible overnight and explicit date-line bounds from travelDatesValid
+ // as a conservative refusal threshold, never a proposed travel date.
+ const lastReturn=validDate(scenario.returnArrivalDate)?dayNumber(scenario.returnArrivalDate):
+  end+1+(scenario.dateLineCrossing===true?1:0);
+ const windows=[scenario.arrival,scenario.departure].filter(Boolean).map(window=>dayNumber(window.latest));
+ const last=Math.max(end,lastReturn,...windows);
+ return last<Math.floor((at-12*60*60*1000)/DAY);
+}
+
 // An appointment with an unresolved zone is not proof of a conflict.
 // Compare only explicit instants, including midnight on the next local date.
 export function travelAppointmentsValid(appointments,scenario){
