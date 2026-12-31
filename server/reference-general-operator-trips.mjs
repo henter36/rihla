@@ -12,8 +12,8 @@ export function generalOperatorTripAccess(db,owner,recover,directory,scope){
  // Filter by the canonical owned request before decoding/projecting trips.
  // An unrelated missing archive must not block the selected request's host.
  const byRequest=db.prepare(`SELECT id FROM owned_trips WHERE owner_id=? AND CASE WHEN json_valid(body) THEN
-  json_extract(body,'$.kind')='private_reference_trip' AND json_extract(body,'$.schemaVersion') IN (5,6)
-  AND json_extract(body,'$.trip.requestId')=? ELSE 0 END ORDER BY rowid DESC`);
+  json_extract(body,'$.kind')='private_reference_trip' AND (json_extract(body,'$.schemaVersion') IN (5,6) AND json_extract(body,'$.trip.requestId')=?
+  OR json_extract(body,'$.schemaVersion')=7 AND json_extract(body,'$.conversion.source.trip.requestId')=?) ELSE 0 END ORDER BY rowid DESC`);
  function tripStore(id){
   if(!uuid(id))throw fail('GENERAL_TRIP_NOT_FOUND');
   const record=records.read(id);
@@ -31,7 +31,7 @@ export function generalOperatorTripAccess(db,owner,recover,directory,scope){
   },
   listForRequest(id){
    const {requestId}=recover(id);
-   return byRequest.all(owner,requestId).map(row=>tripStore(row.id).get(row.id));
+   return byRequest.all(owner,requestId,requestId).map(row=>tripStore(row.id).get(row.id));
   },
   get:id=>tripStore(id).get(id),
   // Native conversion preparation is private and does not dispatch legacy records.
@@ -39,6 +39,9 @@ export function generalOperatorTripAccess(db,owner,recover,directory,scope){
   prepareDateConversionRequest:(command,expected,settings)=>native.prepareDateConversionRequest(command,expected,settings),
   lockDateConversionRequest:(command,candidate,snapshot,settings)=>native.lockDateConversionRequest(command,candidate,snapshot,settings),
   recoverDateConversionRequest:id=>native.recoverDateConversionRequest(id),
+  dateConversionSource:draft=>native.dateConversionSource(draft),
+  previewDateConversionApproval:command=>native.previewDateConversionApproval(command),
+  approveDateConversion:(command,fingerprint)=>native.approveDateConversion(command,fingerprint),
   previewEdit:command=>tripStore(command?.tripId).previewEdit(command),
   approveEdit:(command,fingerprint)=>tripStore(command?.tripId).approveEdit(command,fingerprint)
  });
