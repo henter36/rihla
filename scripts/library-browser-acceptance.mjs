@@ -47,7 +47,7 @@ try{
  let exited=false;child.on('error',()=>{exited=true});child.on('exit',()=>{exited=true});
  const portFile=join(profile,'DevToolsActivePort');let port=null;
  try{await until(()=>{
-  if(exited)throw Error('Browser failed to start');
+  if(exited)throw new Error('Browser failed to start');
   port=readDevToolsPort(portFile);
   return port!==null;
  },'Chrome startup',45000)}catch(e){console.error('Chromium startup diagnostics:',startupLog);throw e}
