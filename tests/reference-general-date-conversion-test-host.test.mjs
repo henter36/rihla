@@ -61,13 +61,21 @@ function archive(directory,receipt){
 
 test('actual test-answer owner launcher bridges saved edited draft through exact synthetic conversion and recovered approval',async t=>{
  const directory=privateDirectory(t),network=t.mock.method(globalThis,'fetch',()=>{throw new Error('provider forbidden')});
- let saved,locked,aliasId,approval,originalBytes,convertedBytes;
+ let saved,locked,aliasId,sourceAliasId,approval,originalBytes,convertedBytes;
  const setup=setupFor(directory);
  assert.equal(setup.options.env.OPENAI_API_KEY,undefined);
  await launch(setup,async({access,requestId})=>{
   const api=access.forOwner(owner),host=api.dateConversion;
   assert.ok(host);assert.equal(access.forOwner('foreign-owner').dateConversion,undefined);
   saved=await saveSource(api,requestId);
+  const originalRead=host.readSavedForSource(requestId,saved.trip.id,saved.trip.revision);
+  assert.equal(originalRead.sourceRequestId,requestId);assert.equal(originalRead.currentRequestId,requestId);
+  assert.deepEqual(originalRead.dateContext,{requestId,startDate:'2027-06-01',endDate:null});
+  sourceAliasId=api.createSession().requestId;
+  const duplicateInput={...sourceForm,requestId:sourceAliasId},duplicatePreview=api.preview(duplicateInput);
+  api.finalize(duplicateInput,duplicatePreview.binding);
+  assert.equal((await api.run(sourceAliasId,duplicatePreview.binding)).requestId,requestId);
+  assert.deepEqual(host.readSavedForSource(sourceAliasId,saved.trip.id,saved.trip.revision),originalRead);
   originalBytes=archive(directory,saved.state.receipt.receiptId);
   assert.throws(()=>host.prepare({...choose(saved.trip),grant:setup.options.grant}),{code:'REFERENCE_CONVERSION_INVALID'});
   const prepared=host.prepare(choose(saved.trip)),alias=host.prepare(choose(saved.trip));
@@ -91,7 +99,7 @@ test('actual test-answer owner launcher bridges saved edited draft through exact
   assert.equal(recovered.status,'date_conversion_completed');assert.equal(recovered.requestId,locked.requestId);
   assert.equal(recovered.comparison.status,'date_conversion_projected');
   assert.equal(recovered.comparison.source.tripId,saved.trip.id);
-  assert.deepEqual(Object.keys(recovered.comparison.source).sort(),['baseRevision','requestId','tripId']);
+  assert.deepEqual(Object.keys(recovered.comparison.source).sort((a,b)=>a.localeCompare(b)),['baseRevision','requestId','tripId']);
   assert.equal(recovered.comparison.proposed.period.endDate,'2027-06-04');
   assert.equal(Object.hasOwn(recovered,'snapshot'),false);
   assert.equal(Object.hasOwn(recovered,'result'),false);
@@ -115,6 +123,12 @@ test('actual test-answer owner launcher bridges saved edited draft through exact
   // Discard approval response; next owner launcher must recover it.
   host.approve(approval);
   assert.equal(api.trips.get(saved.trip.id).revision,saved.trip.revision+1);
+  const current=host.readSavedForSource(saved.state.requestId,saved.trip.id,saved.trip.revision+1);
+  assert.equal(current.currentRequestId,locked.requestId);assert.equal(current.sourceRequestId,saved.state.requestId);
+  assert.deepEqual(host.readSavedForSource(sourceAliasId,saved.trip.id,saved.trip.revision+1),current);
+  assert.deepEqual(current.dateContext,{requestId:locked.requestId,startDate:'2027-06-01',endDate:'2027-06-04'});
+  assert.throws(()=>host.readSavedForSource(saved.state.requestId,saved.trip.id,saved.trip.revision),{code:'REFERENCE_CONVERSION_STALE'});
+  assert.throws(()=>host.readSavedForSource(api.createSession().requestId,saved.trip.id),{code:'GENERAL_TRIP_NOT_FOUND'});
  });
  await launch(setupFor(directory,saved.state.requestId),async({access,requestId})=>{
   const api=access.forOwner(owner),host=api.dateConversion;
@@ -128,6 +142,10 @@ test('actual test-answer owner launcher bridges saved edited draft through exact
   assert.equal(trip.revision,saved.trip.revision+1);
   assert.deepEqual(api.trips.save(saved.state.requestId,saved.state.binding,'draft').trip,{id:trip.id,revision:trip.revision});
   assert.deepEqual(api.trips.listForRequest(saved.state.requestId),[trip]);
+  const current=host.readSavedForSource(saved.state.requestId,trip.id,trip.revision);
+  assert.deepEqual(current.trip,trip);assert.equal(current.currentRequestId,locked.requestId);
+  assert.deepEqual(host.readSavedForSource(sourceAliasId,trip.id,trip.revision),current);
+  assert.deepEqual(current.dateContext,{requestId:locked.requestId,startDate:'2027-06-01',endDate:'2027-06-04'});
   assert.equal(trip.readiness,'draft');assert.equal(trip.canApprove,false);
   const protectedVisit=trip.view.days.flatMap(day=>day.schedule).find(entry=>entry.title==='موعد محمي');
   assert.equal(protectedVisit.start,'10:00');
@@ -136,6 +154,9 @@ test('actual test-answer owner launcher bridges saved edited draft through exact
   const edit={tripId:trip.id,baseRevision:trip.revision,activityId:choice.id,proposedStart:choice.proposedStart};
   api.trips.approveEdit(edit,api.trips.previewEdit(edit).previewFingerprint);
   assert.deepEqual(host.approve(approval),receipt);
+  const edited=host.readSavedForSource(saved.state.requestId,trip.id,trip.revision+1);
+  assert.equal(edited.trip.revision,trip.revision+1);assert.deepEqual(edited.dateContext,current.dateContext);
+  assert.throws(()=>host.readSavedForSource(saved.state.requestId,trip.id,trip.revision),{code:'REFERENCE_CONVERSION_STALE'});
   const after=counts(directory);assert.equal(after.grants,before.grants);assert.deepEqual(after.claims,before.claims);
   assert.equal(after.trips.length,1);
   assert.deepEqual(archive(directory,saved.state.receipt.receiptId),originalBytes);
@@ -169,11 +190,26 @@ test('restart can claim a previously locked conversion without an estimate from 
 
 test('conversion host cannot attach to live, ordinary, recovery-only or foreign configuration',async t=>{
  const directory=privateDirectory(t),base=setupFor(directory);
- const fake={forOwner(){throw Error('must not open')},close(){}};
+ const fake={forOwner(){throw new Error('must not open')},close(){}};
  for(const setup of [
   {...base,testOnly:false},{...base,recoveryOnly:true},{...base,owner:'other'},
   {...base,options:{...base.options,liveEnabled:true}},{...base,options:{...base.options,travelerAnswer:false}},
   {...base,options:{...base.options,model:'different-model'}},{...base,options:{...base.options,recoveryOnly:true}}
  ])assert.throws(()=>attachDateConversionTestHost(fake,setup),{code:'GENERAL_OPERATOR_CONVERSION_TEST_HOST_REQUIRED'});
  await launch(setupFor(directory,undefined,'--test'),async({access})=>assert.equal(access.forOwner(owner).dateConversion,undefined));
+});
+
+
+test('saved read binding rejects a different completed source trip belonging to the same owner',async t=>{
+ const directory=privateDirectory(t);
+ await launch(setupFor(directory),async({access,requestId})=>{
+  const api=access.forOwner(owner),host=api.dateConversion,first=await saveSource(api,requestId);
+  const otherId=api.createSession().requestId,input={...sourceForm,destination:'وجهة أخرى',requestId:otherId};
+  const preview=api.preview(input);api.finalize(input,preview.binding);
+  const second=await api.run(otherId,preview.binding),other=api.trips.save(otherId,second.binding,'draft');
+  assert.notEqual(other.trip.id,first.trip.id);
+  assert.throws(()=>host.readSavedForSource(requestId,other.trip.id),{code:'GENERAL_TRIP_NOT_FOUND'});
+  assert.throws(()=>host.readSavedForSource(otherId,first.trip.id),{code:'GENERAL_TRIP_NOT_FOUND'});
+  assert.equal(counts(directory).trips.length,2);
+ });
 });
