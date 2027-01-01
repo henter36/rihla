@@ -12,7 +12,7 @@ test('written suggestions yield to edits, and the original prose survives submis
  const first=fields.infer({choices:true},t);
  assert.equal(first.destination,'');
  assert.equal(first.destinationHint,'مدريد');
- assert.equal(first.durationDays,5);
+ assert.equal(first.durationHint,5);
  const changed=fields.manual(first,'destination',{destination:'فيينا'});
  const final=fields.forSubmission(fields.infer(changed,t),'Europe/Vienna');
  assert.equal(final.destination,'فيينا');
@@ -95,19 +95,19 @@ test('an unqualified date range never supplies a year or a family count',()=>{
  assert.equal(full.startDate,'2027-05-04');
  assert.equal(full.days,5);
  assert.equal(full.adults,2);
- assert.equal(fields.infer({},'أسبوع في مايو').durationDays,7);
- assert.equal(fields.infer({},'خمسة أيام في دبي').durationDays,5);
+ assert.equal(fields.infer({},'أسبوع في مايو').durationHint,7);
+ assert.equal(fields.infer({},'خمسة أيام في دبي').durationHint,5);
  assert.equal(fields.infer({},'مدريد في مايو').writtenWhen,'مايو');
 });
 test('departure offsets, companions and unconfirmed ranges stay separate',()=>{
  const after=fields.infer({},'نسافر دبي بعد أسبوع بدون أطفال');
- assert.equal(after.durationDays,null);
- assert.equal(fields.infer({},'نسافر دبي لمدة أسبوع').durationDays,7);
- assert.equal(fields.infer({},'بعد ٥ أيام').durationDays,null);
- assert.equal(fields.infer({},'بعد أسبوع لمدة ٣أيام').durationDays,3);
+ assert.equal(after.durationHint,null);
+ assert.equal(fields.infer({},'نسافر دبي لمدة أسبوع').durationHint,7);
+ assert.equal(fields.infer({},'بعد ٥ أيام').durationHint,null);
+ assert.equal(fields.infer({},'بعد أسبوع لمدة ٣أيام').durationHint,3);
  assert.equal(after.party,null);
  assert.equal(fields.infer({},'مع أصدقائي').party,'أصدقاء');
- assert.equal(fields.infer({},'بعد أسبوع لمدة خمسة أيام').durationDays,5);
+ assert.equal(fields.infer({},'بعد أسبوع لمدة خمسة أيام').durationHint,5);
  const may=fields.infer({},'مدريد 4–8 مايو');
  assert.deepEqual(nextRange(may.tentative,'2026-12-28'),{start:'2027-05-04',end:'2027-05-08'});
  assert.equal(fields.forSubmission(may).startDate,undefined);
@@ -117,7 +117,8 @@ import {durationNotice,flexibleRequest} from '../mobile/ui/general-entry.cjs';
 test('confirmed dates supersede hidden duration without losing the original wording',()=>{
  const text='أسبوع في مدريد من 4 إلى 8 مايو';
  const written=fields.infer({},text);
- const form={...written,startDate:'2027-05-04',lastDate:'2027-05-08'};
+ assert.match(durationNotice({...written,startDate:'2027-05-04',lastDate:'2027-05-08'}),/5 أيام.*ورد في النص 7 أيام/);
+ const form={...written,durationDays:7,startDate:'2027-05-04',lastDate:'2027-05-08'};
  assert.match(durationNotice(form),/5 أيام.*7 أيام/);
  const input=flexibleRequest(form,'request');
  assert.equal(Object.hasOwn(input,'durationDays'),false);
@@ -125,7 +126,7 @@ test('confirmed dates supersede hidden duration without losing the original word
  assert.equal(input.endDate,form.lastDate);
  assert.equal(durationNotice({...form,durationDays:5}),'');
  assert.equal(flexibleRequest({...form,lastDate:''},'request').durationDays,7);
- assert.equal(flexibleRequest(written,'request').durationDays,7);
+ assert.equal(flexibleRequest(written,'request').durationDays,undefined);
 });
 
 test('written children never become a couple with zero children',()=>{
@@ -140,7 +141,7 @@ test('the original Istanbul request survives with and without explicit confirmat
  const text='أسافر اسطنبول أسبوعين مع زوجتي وطفلين أعمارهم 4 و7';
  const inferred=fields.infer({choices:true,children:0},text);
  const payload=form=>flexibleRequest(fields.forSubmission(form),'id');
- const expected={requestId:'id',durationDays:14,travelerScenario:{preferences:text}};
+ const expected={requestId:'id',travelerScenario:{preferences:text}};
  assert.deepEqual(payload(inferred),expected);
  assert.equal(inferred.destinationHint,'إسطنبول');
  assert.deepEqual(payload(fields.confirmDestination(inferred)),{...expected,destination:'إسطنبول'});
@@ -148,7 +149,7 @@ test('the original Istanbul request survives with and without explicit confirmat
  const confirmed=fields.manual(inferred,'party',{partySelected:true,...inferred.familyHint});
  assert.deepEqual(payload(confirmed),{...expected,travelers:{adults:2,children:2},activityPreferences:{childAges:[4,7]}});
  assert.deepEqual(fields.infer(confirmed,text+' في الصيف').ages,[4,7]);
- assert.equal(fields.infer(inferred,'بعد أسبوعين مع زوجتي وطفلين').durationDays,null);
+ assert.equal(fields.infer(inferred,'بعد أسبوعين مع زوجتي وطفلين').durationHint,null);
  assert.equal(fields.infer(inferred,'مع زوجتي وطفلين أعمارهم ٤ و١٩').familyHint,null);
  assert.deepEqual(fields.infer(inferred,'مع زوجتي وطفلين أعمارهم ٤ و٧').familyHint.ages,[4,7]);
 });
@@ -252,7 +253,7 @@ test('a stay in a city can be confirmed without choosing a year or mistaking res
   assert.equal(suggested.destinationHint,city);
   const input=form=>flexibleRequest(fields.forSubmission(form),'id');
   const original={requestId:'id',travelerScenario:{preferences}};
-  if(city==='مدريد')original.durationDays=7;
+  if(city==='مدريد')assert.equal(suggested.durationHint,7);
   else assert.deepEqual(suggested.tentative,{month:5,from:4,to:8});
   assert.deepEqual(input(suggested),original);
   assert.deepEqual(input(fields.confirmDestination(suggested)),{...original,destination:city});
@@ -287,4 +288,47 @@ test('the fixed appointment stays in the summary and payload until explicitly re
  assert.deepEqual(flexibleRequest(fields.forSubmission(form),'id').fixedAppointments,
   [{date:'2027-05-05',title:'Museum',place:'Museum',start:600,duration:60}]);
  assert.equal(fields.bookingSummary({...form,fixed:[]}), '');
+});
+
+test('short stays are durations, but a departure offset alone is not a stay',()=>{
+ for(const [text,days] of [['بعد أسبوع لمدة يومين',2],['ليوم واحد في دبي',1],['يومان في جدة',2],
+  ['بعد يومين لمدة ٣ أيام',3],['يوم واحد في الرياض',1],['لمدة ليلتين',undefined],
+  ['بعد يومين',undefined],['قبل يوم واحد',undefined],['خلال يومين',undefined],['يوم الجمعة',undefined],['بعد أسبوع أو أسبوعين',undefined],['٣ أيام أو أكثر',undefined],['بعد مرور يومين',undefined]]){
+  const form=fields.infer({choices:true},text);
+  const input=flexibleRequest(fields.forSubmission(form),'id');
+  assert.equal(form.durationHint,days??null,text);
+  assert.equal(Object.hasOwn(input,'durationDays'),false,text);
+  assert.equal(input.travelerScenario.preferences,text);
+ }
+});
+test('ranges, alternatives and separate city stays never become a single fixed trip length',()=>{
+ const original=fields.infer({choices:true},'٥ أيام في مدريد');
+ for(const text of ['من ٣ إلى ٥ أيام','بين ثلاثة وخمسة أيام','٣ أو ٤ أيام','٣–٥ أيام','٣ - ٥ أيام',
+  'أسبوع أو أسبوعين','٣ أيام في مدريد و٤ أيام في برشلونة','يومين في دبي ويومين في أبوظبي',
+  'أسبوع في مدريد ثم ٣أيام في برشلونة','ما بين يومين وأسبوع',
+  'من يوم إلى ٣ أيام','أسبوع ونصف','يومين ونص','أسبوع إلا يوم','مدريد ٣.٥ أيام','مدة 3,5 أيام',
+  'أقل من ٥ أيام','أكثر من أسبوع','٥ أيام على الأقل','٤ أيام بحد أقصى','أسبوعين تقريبًا','حوالي ٣ أيام']){
+  const form=fields.infer(original,text);
+  assert.equal(form.durationHint,null,text);
+  const input=flexibleRequest(fields.forSubmission(form),'id');
+  assert.equal(Object.hasOwn(input,'durationDays'),false,text);
+  assert.equal(input.travelerScenario.preferences,text);
+  const manual=fields.manual(form,'durationDays',{durationDays:4});
+  assert.equal(fields.infer(manual,text+' مع العائلة').durationDays,4);
+ }
+});
+
+test('only deliberate duration choices bind the trip, even when they match the hint',()=>{
+ for(const text of ['لا تتجاوز ٥ أيام','بحدود ٥ أيام','رحلة بعد المؤتمر الذي يستمر ٥ أيام','رحلة لمدة ٥ أيام']){
+  const form=fields.infer({choices:true},text);
+  assert.equal(form.durationHint,5);
+  const input=f=>flexibleRequest(fields.forSubmission(f),'id');
+  assert.deepEqual(input(form),{requestId:'id',travelerScenario:{preferences:text}});
+  for(const durationDays of [5,2,null]){
+   const chosen=fields.manual(form,'durationDays',{durationDays});
+   const updated=fields.infer(chosen,text+' ثم أسبوع');
+   assert.equal(input(updated).durationDays,durationDays??undefined);
+   assert.equal(input(updated).travelerScenario.preferences,text+' ثم أسبوع');
+  }
+ }
 });
