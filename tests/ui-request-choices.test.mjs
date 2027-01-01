@@ -1,3 +1,4 @@
+import {initialForm,previewRequest} from '../mobile/ui/new-trip-model.cjs';
 import {nextRange} from '../mobile/ui/written-trip.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,6 +19,39 @@ test('written suggestions yield to edits, and the original prose survives submis
  assert.equal(final.appointmentZone,'Europe/Vienna');
  assert.equal(travelerScenario(final).preferences,t);
  assert.equal(final.startDate,undefined);
+});
+test('a calm description stays qualitative even when it mentions a different number of visits',()=>{
+ for(const text of ['أريد رحلة هادئة تتضمن ثلاث زيارات قصيرة يوميًا. اختر أنت الوجهة والمدة.','رحلة هادئة مع أربع زيارات كل يوم','أبحث عن الهدوء']){
+  const form=fields.infer({choices:true},text);
+  assert.equal(form.wholePace,'calm');
+  const input=flexibleRequest(fields.forSubmission(form),'id');
+  assert.deepEqual(input,{requestId:'id',travelerScenario:{preferences:text}});
+  assert.equal(form.wholePace,'calm');
+ }
+});
+test('manual pace choices survive later prose, including the same calm value',()=>{
+ const text='رحلة هادئة';
+ for(const [key,value,max] of [['pace','calm',2],['wholePace','balanced',3],['wholePace','full',5]]){
+  const manual=fields.manual(fields.infer({choices:true},text),key,{wholePace:value});
+  const edited=fields.infer(manual,text+' مع العائلة');
+  const input=flexibleRequest(fields.forSubmission(edited),'id');
+  assert.equal(input.activityPreferences.maxDailyActivities,max);
+  assert.equal(input.travelerScenario.preferences,edited.preferences);
+ }
+});
+test('dated submissions retain the fixed booking and interests without an inferred visit cap',()=>{
+ const now=Date.UTC(2027,0,1);
+ const text='رحلة هادئة مع متاحف';
+ const form=fields.infer({...initialForm(now),choices:true,initialDestination:'مدريد',manual:{when:true},
+  fixed:[{title:'موعد',place:'برادو',date:'2027-01-16',start:'10:00',duration:'60'}]},text);
+ const send=value=>previewRequest(fields.forSubmission(value,'Europe/Madrid'),'ddeeb111-1668-41ab-b445-09924206f358',now);
+ const input=send(form);
+ assert.deepEqual(input.activityPreferences.interests,['culture']);
+ assert.equal(input.activityPreferences.maxDailyActivities,undefined);
+ assert.equal(input.startDate,'2027-01-15');
+ assert.equal(input.fixedAppointments[0].start,600);
+ assert.equal(input.travelerScenario.preferences,text);
+ assert.equal(send(fields.manual(form,'wholePace',{wholePace:'balanced'})).activityPreferences.maxDailyActivities,3);
 });
 test('no age is supplied for an unknown child and a known infant remains zero',()=>{
  const party={children:2,ages:[0,null],month:'مايو 2027'};
