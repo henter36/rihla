@@ -11,7 +11,7 @@ export async function enterTravelerWeb(page,web){
 export async function startGeneralOperator(directory,{access,owner,requestId,libraryIndex,recoveryOnly=false,testOnly=false,travelerAnswer=['--test-answer','--live-answer'].includes(process.argv[2])},options){
  const {ownerSession}=await import('./general-owner.mjs');
  if(recoveryOnly&&!requestId)throw new Error('Existing request required');
- const session=await ownerSession(access,owner,requestId,travelerAnswer);
+ const session=await ownerSession(access,owner,requestId,travelerAnswer,recoveryOnly);
  const {openGeneralOperatorWeb}=await import('./general-web-host.mjs');
  const index=testOnly===true&&travelerAnswer===true?libraryIndex??options?.libraryIndex:undefined;
  return openGeneralOperatorWeb(directory,session,{...options,libraryIndex:index,recoveryOnly,testOnly,answerEntry:travelerAnswer});
