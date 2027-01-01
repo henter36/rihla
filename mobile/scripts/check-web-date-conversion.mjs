@@ -7,6 +7,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {chromium} from 'playwright-core';
 import {generalOperatorLaunchOptions,launchConfiguredOwnerGeneralWeb} from '../../scripts/research-general-operator-web.mjs';
 import {syntheticTravelerAnswerTransport} from '../../scripts/research-general-traveler-answer-fixture.mjs';
+import {checkConvertedRecovery,withRecoveryWindow} from './check-converted-recovery.mjs';
 import {startGeneralOperator,enterTravelerWeb} from './general-browser.mjs';
 
 function claims(directory){
@@ -46,7 +47,7 @@ async function exercise(browser,width,loss){
    page.on('request',r=>{if(r.method()==='POST')posts.push(new URL(r.url()).pathname)});
    try{
     await enterTravelerWeb(page,web);
-    await action();
+    await action(settings);
     assert.deepEqual(web.dropped(),dropStages);
    }catch(error){
     console.error(error.message.slice(0,260),(await page.locator('body').innerText()).slice(-560));
@@ -90,7 +91,7 @@ async function exercise(browser,width,loss){
   assert.equal(current().revision,2);
   assert.equal(claims(directory),2);
  }
- async function convert(){
+ async function convert(settings){
   await click('ابدأ');await click('مدريد');
   await page.getByRole('textbox',{name:'مدينة المغادرة',exact:true}).fill('الرياض');interactions++;
   await click('اقترح البرنامج');
@@ -105,6 +106,11 @@ async function exercise(browser,width,loss){
    assert.equal(current().revision,2);
    await compare();
   }
+  if(process.argv.includes('--recover-converted')&&loss===false){
+   await withRecoveryWindow({browser,settings,width,page},approveDates);
+  }else await approveDates();
+ }
+ async function approveDates(){
   // Drop only the first recovery GET. No response or scenario data is supplied by the browser.
   if(loss==='double')await page.route(/\/general\/dates\/[0-9a-f-]{36}$/,route=>route.abort(),{times:1});
   const start=performance.now();
@@ -160,6 +166,9 @@ async function exercise(browser,width,loss){
    assert.equal(api.trips.list().length,1);
    assert.equal(claims(directory),2);
   });
+  if(process.argv.includes('--recover-converted')){
+   await checkConvertedRecovery({browser,directory,requestId,width,loss,id,stamp});
+  }
   assert.deepEqual(errors,[]);
   assert.equal(posts.filter(p=>p==='/general/dates/run').length,loss==='elapsed'?2:1);
   for(const path of ['/general/run','/general/dates/approve'])assert.equal(posts.filter(p=>p===path).length,1);

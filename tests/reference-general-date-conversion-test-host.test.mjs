@@ -70,6 +70,7 @@ test('actual test-answer owner launcher bridges saved edited draft through exact
   saved=await saveSource(api,requestId);
   const originalRead=host.readSavedForSource(requestId,saved.trip.id,saved.trip.revision);
   assert.equal(originalRead.sourceRequestId,requestId);assert.equal(originalRead.currentRequestId,requestId);
+  assert.deepEqual(api.readSavedForSource(requestId,saved.trip.id,saved.trip.revision),originalRead);
   assert.deepEqual(originalRead.dateContext,{requestId,startDate:'2027-06-01',endDate:null});
   sourceAliasId=api.createSession().requestId;
   const duplicateInput={...sourceForm,requestId:sourceAliasId},duplicatePreview=api.preview(duplicateInput);
@@ -162,6 +163,29 @@ test('actual test-answer owner launcher bridges saved edited draft through exact
   assert.deepEqual(archive(directory,saved.state.receipt.receiptId),originalBytes);
   assert.deepEqual(archive(directory,recovered.receipt.receiptId),convertedBytes);
  });
+ // The browser's --recover host must not need the synthetic dates adapter,
+ // a current grant, rates or transport to read the approved, edited trip.
+ const beforeRead=counts(directory);
+ const readSetup={directory,owner,requestId:saved.state.requestId,executablePath:'/test/chrome',
+  testOnly:true,recoveryOnly:true,options:{testOnly:true,reopen:true,recoveryOnly:true,model,env:{}}};
+ await launch(readSetup,async({access,requestId,recoveryOnly})=>{
+  assert.equal(recoveryOnly,true);
+  const api=access.forOwner(owner);
+  assert.equal(api.dateConversion,undefined);
+  const current=api.readSavedForSource(requestId,saved.trip.id);
+  assert.equal(current.sourceRequestId,saved.state.requestId);
+  assert.equal(current.currentRequestId,locked.requestId);
+  assert.equal(current.trip.revision,saved.trip.revision+2);
+  assert.deepEqual(current.dateContext,{requestId:locked.requestId,startDate:'2027-06-01',endDate:'2027-06-04'});
+  assert.deepEqual(api.readSavedForSource(sourceAliasId,saved.trip.id,current.trip.revision),current);
+  assert.throws(()=>api.readSavedForSource(requestId,saved.trip.id,saved.trip.revision),{code:'REFERENCE_CONVERSION_STALE'});
+  assert.throws(()=>access.forOwner('foreign-owner').readSavedForSource(requestId,saved.trip.id),{code:'GENERAL_OPERATOR_NOT_FOUND'});
+  assert.throws(()=>api.readSavedForSource(locked.requestId,saved.trip.id));
+  assert.throws(()=>api.readSavedForSource(requestId,saved.trip.id,1),{code:'REFERENCE_CONVERSION_INVALID'});
+ });
+ assert.deepEqual(counts(directory),beforeRead);
+ assert.deepEqual(archive(directory,saved.state.receipt.receiptId),originalBytes);
+ assert.deepEqual(archive(directory,JSON.parse(beforeRead.claims.find(row=>row.request_id===locked.requestId).receipt).receiptId),convertedBytes);
  assert.equal(network.mock.callCount(),0);
  assert.equal(existsSync(join(directory,'general-operator.sqlite')),false);
  assert.equal(existsSync(join(directory,'general-operator-usage.sqlite')),false);
@@ -174,7 +198,13 @@ test('restart can claim a previously locked conversion without an estimate from 
  });
  const read=openGeneralOperatorAccess(directory,{testOnly:true,travelerAnswer:true,model,reopen:true,recoveryOnly:true,env:{}});
  try{
-  const api=read.forOwner(owner),command={...choose(saved.trip),requestId:api.createSession().requestId};
+  const api=read.forOwner(owner);
+  const before=counts(directory),source=api.readSavedForSource(saved.state.requestId,saved.trip.id,saved.trip.revision);
+  assert.equal(source.currentRequestId,saved.state.requestId);
+  assert.deepEqual(source.trip,saved.trip);
+  assert.deepEqual(source.dateContext,{requestId:saved.state.requestId,startDate:'2027-06-01',endDate:null});
+  assert.deepEqual(counts(directory),before);
+  const command={...choose(saved.trip),requestId:api.createSession().requestId};
   const candidate=api.trips.prepareDateConversion(command);
   draft=api.prepareDateConversionRequest(command,candidate.candidateFingerprint);
   assert.equal(draft.estimate,null);assert.equal(draft.ratesFingerprint,null);
@@ -210,6 +240,7 @@ test('saved read binding rejects a different completed source trip belonging to 
   assert.notEqual(other.trip.id,first.trip.id);
   assert.throws(()=>host.readSavedForSource(requestId,other.trip.id),{code:'GENERAL_TRIP_NOT_FOUND'});
   assert.throws(()=>host.readSavedForSource(otherId,first.trip.id),{code:'GENERAL_TRIP_NOT_FOUND'});
+  assert.throws(()=>api.readSavedForSource(requestId,other.trip.id),{code:'GENERAL_TRIP_NOT_FOUND'});
   assert.equal(counts(directory).trips.length,2);
  });
 });
