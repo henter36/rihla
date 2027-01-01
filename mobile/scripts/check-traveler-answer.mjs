@@ -363,6 +363,9 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   const unknown=entries.filter({hasText:'Park visit'});
   assert.equal(await unknown.count(),1);
   assert.equal(await unknown.getByTestId('listed-price').count(),0);
+  // This fixture has no numbers except visit times and time-edit controls.
+  const parkText=(await unknown.innerText()).replace(/\p{Nd}{1,2}:\p{Nd}{2}/gu,'');
+  assert.doesNotMatch(parkText,/\p{Nd}|\p{Sc}|\b[A-Z]{3}\b|سعر|تكلفة|للشخص|مجاني|ريال|يورو|دولار/u);
   assert.doesNotMatch(fixedCard,/المدة غير محددة/);
   assert.ok(leg.includes('Meeting desk'));
   for(const text of ['رحلة عائلية إلى مدريد','Carrier A','Carrier B','Carrier C','Carrier D','Hotel A','Hotel B','100 EUR','للغرفة في الليلة','تقديري','25 ديسمبر 2026',
