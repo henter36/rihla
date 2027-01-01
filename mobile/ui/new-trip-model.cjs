@@ -288,6 +288,13 @@ function readPending(text, now = Date.now()) {
   const age = now - p.savedAt;
   return age >= 0 && age <= PENDING_TTL_MS ? p : null;
 }
+// Only the immediate predecessor, with its original expiry, while a replacement is uncertain.
+function previousPending(record, now = Date.now()) {
+  const p = record?.previous;
+  if (!p || p.requestId === record.requestId || p.savedAt > record.savedAt) return null;
+  const valid = readPending(JSON.stringify(p), now);
+  return valid ? pendingRecord(valid.requestId, valid.destination, valid.savedAt) : null;
+}
 function pendingView(p) {
   const where = p.destination ? `«${p.destination}»` : 'رحلتك';
   return {title: `برنامج ${where} كان قيد الإعداد`, text: 'نتحقق من حالة طلبك ونسترجع البرنامج دون إعادة البحث.', cta: 'استرجعه', dismiss: 'تجاهله'};
@@ -306,4 +313,4 @@ function resumeError(e) {
 }
 
 module.exports = {previewRequest,MAX_PARTY, initialForm, buildRequest, attemptKey, changedAttempt, SEND_NOTE, UNVERIFIED, check, endDate, zoneFor, zoneOf, draftView, draftSummary, generationError, editError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS,
-  PENDING_TTL_MS, pendingRecord, dayHours, setDayHour, readPending, pendingView, resumeError, reopenOnReturn};
+  PENDING_TTL_MS, pendingRecord, previousPending, dayHours, setDayHour, readPending, pendingView, resumeError, reopenOnReturn};

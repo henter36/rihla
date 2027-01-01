@@ -32,16 +32,27 @@ def run(browser, width, case):
             page.set_default_timeout(9000)
             page.clock.set_fixed_time('2026-12-15T12:00:00Z')
             posts, reads, errors, ids = [], [], [], []
-            state = {'drop_post': case in ('lost', 'changed', 'spacing', 'unverified', 'reload'), 'drop_read': case == 'unverified'}
+            state = {'drop_post': case in ('lost', 'changed', 'submit', 'allocation', 'interrupted', 'spacing', 'unverified', 'reload'), 'drop_read': case == 'unverified'}
+
+            bodies, successful_reads = [], []
+            def track(response):
+                if response.ok and response.url.startswith(BASE + JOBS + '/'):
+                    successful_reads.append(urlsplit(response.url).path)
+            page.on('response', track)
 
             def route(r):
                 if not r.request.url.startswith(BASE + '/'):
                     return r.abort()
                 path = unquote(urlsplit(r.request.url).path)
+                if path == '/itineraries/request-id' and posts and case == 'allocation':
+                    return r.abort('connectionreset')
                 if r.request.method == 'POST':
                     assert path == JOBS, path
                     posts.append(path)
-                    ids.append(r.request.post_data_json['requestId'])
+                    bodies.append(r.request.post_data_json)
+                    ids.append(bodies[-1]['requestId'])
+                    if case == 'interrupted' and len(posts) == 2:
+                        return r.abort('connectionreset')
                     if state['drop_post']:
                         state['drop_post'] = False
                         reply = r.fetch(max_redirects=0)
@@ -74,9 +85,36 @@ def run(browser, width, case):
                 assert go.count() == changed.count() == 0
                 assert page.get_by_text(NOTE, exact=True).count() == 0
                 assert posts == [JOBS]
-            if case == 'double':
+            replacement = case in ('submit', 'allocation', 'interrupted')
+            if replacement:
+                page.get_by_label('نقطة بداية اليوم والعودة', exact=True).fill('فندق آخر')
+                changed.wait_for()
+                assert posts == [JOBS] and not reads
+                if case == 'allocation':
+                    changed.click()
+                    page.get_by_text('تعذّر بدء الطلب المعدّل', exact=False).wait_for()
+                    assert posts == [JOBS]
+                else:
+                    # The fixed host rejects an edited place. Capture the actual body and
+                    # exercise the original handle after refusal or interruption before receipt.
+                    with page.expect_request(lambda r: r.method == 'POST' and r.url == BASE + JOBS):
+                        changed.click()
+                    recover.wait_for()
+                    assert len(ids) == len(set(ids)) == 2
+                    assert bodies[1] == {**bodies[0], 'requestId': ids[1],
+                        'planning': {**bodies[0]['planning'], 'basePlace': 'فندق آخر'}}
+                    if case == 'interrupted':
+                        page.reload()
+                        connect(page, token)
+                        page.get_by_role('tab', name='رحلاتي').click()
+                        page.get_by_role('button', name='استرجعه', exact=True).click()
+                        page.get_by_text('تعذّر إكمال الطلب المعدّل', exact=False).wait_for()
+                        assert reads == [JOBS + '/' + ids[1]]
+                    else:
+                        page.get_by_text('تعذّر إكمال الطلب المعدّل', exact=False).wait_for()
+                recover.click()
+            elif case == 'double':
                 go.dblclick()
-                page.get_by_text(PALACE, exact=False).first.wait_for(timeout=20000)
                 assert posts == [JOBS], posts
             elif case in ('lost', 'spacing', 'changed'):
                 assert posts == [JOBS]
@@ -94,8 +132,6 @@ def run(browser, width, case):
                     changed.scroll_into_view_if_needed()
                     page.screenshot(path=OUT / f'{width}-changed-choice.png')
                 recover.click()
-                page.get_by_text(PALACE, exact=False).first.wait_for(timeout=20000)
-                assert posts == [JOBS] and reads, (posts, reads)
             elif case == 'unverified':
                 recover.click()
                 page.get_by_text(UNVERIFIED, exact=True).wait_for(timeout=20000)
@@ -104,7 +140,6 @@ def run(browser, width, case):
                 page.screenshot(path=OUT / f'{width}-{case}-warning.png')
                 state['drop_read'] = False
                 page.get_by_role('button', name='استرجع الطلب السابق دون بحث جديد', exact=True).click()
-                page.get_by_text(PALACE, exact=False).first.wait_for(timeout=20000)
                 assert posts == [JOBS]
             elif case == 'reload':
                 assert posts == [JOBS]
@@ -112,11 +147,14 @@ def run(browser, width, case):
                 connect(page, token)
                 page.get_by_role('tab', name='رحلاتي').click()
                 page.get_by_role('button', name='استرجعه', exact=True).click()
-                page.get_by_text(PALACE, exact=False).first.wait_for(timeout=20000)
                 assert posts == [JOBS], 'a reload reads the same attempt back'
+            # The fixed appointment is already on the form. Only the draft has this visit.
+            page.get_by_text('حديقة الريتيرو', exact=False).first.wait_for(timeout=20000)
+            assert go.count() == recover.count() == 0
             if case != 'double':
-                assert reads and all(path == JOBS + '/' + ids[0] for path in reads)
-                assert posts == [JOBS]
+                assert successful_reads and all(path == JOBS + '/' + ids[0] for path in successful_reads)
+                assert reads[-1] == JOBS + '/' + ids[0]
+                assert posts == [JOBS] * (2 if case in ('submit', 'interrupted') else 1)
             assert page.evaluate('document.documentElement.scrollWidth') == width
             assert not errors, errors
             page.screenshot(path=OUT / f'{width}-{case}-after.png')
@@ -129,6 +167,6 @@ def run(browser, width, case):
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
     for width in (320, 390):
-        for case in ('double', 'lost', 'changed', 'spacing', 'unverified', 'reload'):
+        for case in ('double', 'lost', 'changed', 'submit', 'allocation', 'interrupted', 'spacing', 'unverified', 'reload'):
             run(browser, width, case)
     browser.close()

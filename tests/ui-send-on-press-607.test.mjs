@@ -66,7 +66,8 @@ test('a second press reads the same attempt back; only a refusal or new inputs s
   const generate = flow.slice(flow.indexOf(' const generate=()=>{'), flow.indexOf(' const startOver='));
   assert.match(generate, /if\(sending\.current\)return;\n[^]*?if\(problem\)\{setError\(problem\);return\}\n {2}sending\.current=true;/);
   assert.match(generate, /if\(attempt\)return readBack\(attempt\);/);
-  assert.match(flow, /else if\(refused\(e\)\)\{forget\(\)\}\s*setStep\('basics'\);/);
+  assert.match(flow, /if\(attempt&&!id\)/);
+  assert.match(flow, /if\(\(!submitted\|\|refused\(e\)\)&&!restorePrevious\(\)\)\{forget\(\)\}/);
   assert.match(flow, /const refused=e=>e!=null&&e\.status>=400&&e\.status<500&&e\.status!==408&&e\.status!==429;/);
   const readBack = flow.slice(flow.indexOf(' const readBack=id=>{'), flow.indexOf(' const send=()=>{'));
   assert.doesNotMatch(readBack, /requestId\(|acceptJob|generate\(/, 'reading back never sends');
@@ -97,4 +98,14 @@ test('a press re-checks the form first, so a stale enabled button never locks or
   assert.throws(() => nt.attemptKey(form, later));
   const g = flow.slice(flow.indexOf('const generate=()=>{'));
   assert.match(g, /^const generate=\(\)=>\{\n {2}if\(sending\.current\)return;\n(?: {2}\/\/[^\n]*\n)+ {2}const problem=nt\.check\(form\);\n {2}if\(problem\)\{setError\(problem\);return\}\n {2}sending\.current=true;/);
+});
+
+test('replacement fallback has no form data, nested history or extended expiry', () => {
+  const old = nt.pendingRecord('11111111-1111-4111-8111-111111111111', 'Madrid', NOW);
+  const current = nt.pendingRecord('22222222-2222-4222-8222-222222222222', 'Seville', NOW + 1000);
+  const record = {...current, previous: {...old, previous: old, body: 'private'}};
+  assert.deepEqual(nt.previousPending(record, NOW+2000), old);
+  assert.equal(nt.previousPending(record, NOW+nt.PENDING_TTL_MS+1), null);
+  assert.equal(nt.previousPending({...current,previous:current}, NOW+2000), null);
+  assert.equal(nt.previousPending({...current,previous:{...old,requestId:'bad'}}, NOW+2000), null);
 });
