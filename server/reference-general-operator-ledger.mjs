@@ -12,6 +12,7 @@ import {archivedOperatorResponse,openGeneralOperatorArchive} from './reference-g
 import {auditConversionRow,generalDateConversionLedger,isDateConversionDraft} from './reference-general-date-conversion-ledger.mjs';
 import {conversionBinding,conversionOperationFingerprint,conversionReceiptDetails} from './reference-general-date-conversion-execution.mjs';
 import {recoverDateConversionResult} from './reference-traveler-date-conversion-result.mjs';
+import {conversionPeriodEnded} from './reference-general-travel-dates.mjs';
 
 const conflict=()=>fail('GENERAL_OPERATOR_CONFLICT');
 const missing=()=>fail('GENERAL_OPERATOR_NOT_FOUND');
@@ -206,6 +207,7 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant,archive,director
     grant.taskFingerprint!==draft.taskIdentity.fingerprint||grant.conversionLogicalFingerprint!==draft.logicalFingerprint)throw unauth();
    const at=clock(),estimate=authorize(grant,owner,draft,at,rates,validateGrant);
    const conversion=trips.dateConversionSource(draft);
+   if(conversionPeriodEnded(conversion.context,at))throw fail('REFERENCE_CONVERSION_PERIOD_ENDED');
    const claimToken=claimNew(db,get(state.requestId),draft,{grant,estimate,at,scope,conversion});
    return claimedState(conversions.recover(state.requestId),claimToken);
   });
