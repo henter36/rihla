@@ -1,0 +1,104 @@
+name: Chrome written pace
+on:
+  push:
+    branches: ['ui/603-pace-chrome']
+    paths: ['.github/workflows/pace-chrome.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 443db5365935b85b901e2b371750cb7302201232
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Confirm tree and run synthetic traveler web
+        run: |
+          test "$(git rev-parse 'HEAD^{tree}')" = 194f08dbe38ceb46dd524bb497dde2520f9bb9af
+          npm --prefix core ci --no-audit --no-fund
+          npm run build
+          cd mobile
+          npm ci --no-audit --no-fund
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.57.0
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/general"
+          export CHROME_BIN="$(which google-chrome)"
+          google-chrome --version
+          node scripts/check-traveler-answer.mjs "$RUNNER_TEMP/general" --activities --expect-conflicts --recheck-receipt
+      - name: Free text through the real preview endpoint
+        run: |
+          cd mobile
+          export CHROME_BIN="$(which google-chrome)"
+          mkdir -p "$RUNNER_TEMP/shots"
+          sed '/^const browser=await chromium.launch/,$d' scripts/check-traveler-answer.mjs >scripts/verify-written.mjs
+          sed -i '/assert.equal(++calls,1);/a\   sent.push(JSON.parse(body.input));' scripts/verify-written.mjs
+          cat >>scripts/verify-written.mjs <<'EOF'
+          const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
+          const sent=[];
+          const cases=[
+           ['أريد رحلة هادئة تتضمن ثلاث زيارات قصيرة يوميًا. اختر أنت الوجهة والمدة.',null,false],
+           ['أريد رحلة هادئة تتضمن ثلاث زيارات قصيرة يوميًا. اختر أنت الوجهة والمدة.',null,true],
+           ['أريد رحلة هادئة فيها أربع زيارات كل يوم',null,false],
+           ['أريد رحلة هادئة تتضمن ثلاث زيارات قصيرة يوميًا. اختر أنت الوجهة والمدة.',3,false]
+          ];
+          async function check(width,n){
+           const [words,cap,lost]=cases[n];
+           const owner='web-owner',root=mkdtempSync(join(tmpdir(),'pace-'));
+           const {settings}=operator(root,undefined,owner);
+           const web=await startGeneralOperator(process.argv[2],{...settings,owner},{dropStages:lost?['run']:[]});
+           const page=await browser.newPage({viewport:{width,height:800},serviceWorkers:'block'});
+           page.setDefaultTimeout(15000);
+           let clicks=0;
+           sent.length=0;
+           try{
+            await enterTravelerWeb(page,web);
+            async function click(locator){await locator.click();clicks++}
+            const press=name=>click(page.getByRole('button',{name,exact:true}));
+            await press('ابدأ');await press('أكتب');
+            await page.getByRole('textbox',{name:'رغباتك وقيود الرحلة',exact:true}).fill(words);clicks++;
+            await page.getByRole('button',{name:/وش تحب.*هدوء/}).waitFor();
+            if(cap){
+             await click(page.getByRole('button',{name:/تفاصيل إضافية/}));
+             await click(page.getByRole('radiogroup',{name:'إيقاع اليوم',exact:true}).getByRole('radio',{name:'متوازن',exact:true}));
+            }
+            assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+            await page.screenshot({path:join(process.env.RUNNER_TEMP,'shots',width+'-'+n+'.png')});
+            const start=performance.now();
+            const [res]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/general/preview')),press('اقترح البرنامج')]);
+            const input=res.request().postDataJSON().input;
+            console.log('Preview',width,n,res.status(),JSON.stringify({...input,requestId:undefined}));
+            assert.equal(res.status(),200);
+            assert.equal(input.travelerScenario.preferences,words);
+            assert.equal(input.activityPreferences?.maxDailyActivities??null,cap);
+            for(const key of ['origin','destination','travelers','startDate','endDate','durationDays','planning'])assert.equal(input[key],undefined);
+            await page.getByTestId('traveler-program').waitFor();
+            const ms=Math.round(performance.now()-start);
+            assert.equal(sent.length,1);
+            const context=sent[0];
+            const limits=JSON.stringify(context).match(/"maxDailyActivities":\d+/g)??[];
+            assert.deepEqual(limits,cap?['"maxDailyActivities":3']:[]);
+            assert.equal(context.travelerScenario.preferences,words);
+            assert.deepEqual(web.dropped(),lost?['run']:[]);
+            assert.equal(clicks,cap?6:4);
+            console.log('Pace result',JSON.stringify({width,n,cap,lost,clicks,ms,calls:sent.length}));
+           }catch(e){console.log('Failure',width,n,JSON.stringify(sent[0]??{}).slice(0,650),(await page.locator('body').innerText()).slice(0,350));throw e}
+           finally{await page.close();await web.close();settings.access.close();rmSync(root,{recursive:true,force:true})}
+          }
+          try{for(const width of [320,360,390])for(let i=0;i<cases.length;i++)await check(width,i)}finally{await browser.close()}
+          EOF
+          node scripts/verify-written.mjs "$RUNNER_TEMP/general"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pace-shots
+          path: ${{ runner.temp }}/shots/*.png
+          retention-days: 1
