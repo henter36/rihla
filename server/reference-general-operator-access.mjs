@@ -12,6 +12,7 @@ import {reportedOpenAIUsage} from './provider-meter.mjs';
 import {fail,jsonHash,matchesBinding,uuid} from './reference-general-rehearsal-record.mjs';
 import {isTravelerAnswerSnapshot,travelerAnswerSnapshot} from './reference-traveler-answer-snapshot.mjs';
 import {ingestTravelerAnswerPublicPlaces} from './model-public-venue-ingest.mjs';
+import {readSavedForSource} from './reference-general-source-readback.mjs';
 
 const stale=()=>fail('REHEARSAL_PREVIEW_STALE');
 function previewBinding(snapshot){
@@ -149,9 +150,10 @@ function ownerAccess(records,policy){
  const conversionSettings={model,rates,inputTokenAllowance:policy.grant?.inputTokenAllowance};
  const prepareDateConversionRequest=(command,expected)=>records.trips.prepareDateConversionRequest(command,expected,conversionSettings);
  const lockDateConversionRequest=(command,candidate,snapshot)=>records.trips.lockDateConversionRequest(command,candidate,snapshot,conversionSettings);
- return Object.freeze({createSession:()=>publicView(records.createSession()),preview,finalize,run,prepareDateConversionRequest,lockDateConversionRequest,runDateConversion,
+ const api={createSession:()=>publicView(records.createSession()),preview,finalize,run,prepareDateConversionRequest,lockDateConversionRequest,runDateConversion,
   recoverDateConversionRequest:records.trips.recoverDateConversionRequest,dateConversionResult:records.dateConversionResult,
-  recover:id=>publicView(records.recover(id)),result,trips:records.trips});
+  recover:id=>publicView(records.recover(id)),result,trips:records.trips};
+ return Object.freeze({...api,readSavedForSource:(sourceRequestId,tripId,expectedRevision)=>readSavedForSource(api,sourceRequestId,tripId,expectedRevision)});
 }
 export function openGeneralOperatorAccess(directory,{testOnly=false,liveEnabled=false,reopen=false,recoveryOnly=false,
  model,env=process.env,grant:givenGrant,testTransport,clock=Date.now,travelerAnswer=false,libraryIndex}={}){
