@@ -42,9 +42,13 @@ function calibrationLabel(state,profiles){
  const found=profiles.filter(p=>inputFingerprint({...p.input,requestId:state.requestId})===state.snapshot.inputFingerprint);
  return found.length===1?found[0].label:null;
 }
+function receiptWindow(receipt){
+ return [receipt.issuedAt,receipt.issuedAt+receipt.timeoutMs+60000];
+}
 function eventWindow(db,row,receipt){
  const next=db.prepare('SELECT MIN(claimed_at) AS at FROM general_operator_requests WHERE claimed_at>?').get(row.claimed_at).at;
- return [row.claimed_at,Math.min(next??Infinity,row.claimed_at+receipt.timeoutMs+60000)];
+ const [start,end]=receiptWindow(receipt);
+ return [start,Math.min(next??Infinity,end)];
 }
 function windowAssociation(rows){
  if(rows.length===1)return 'time_window_only';
@@ -54,7 +58,10 @@ function usageEvidence(db,state,window){
  const id=state.diagnostic?.usageAttemptId;
  if(!db)return {association:'ledger_missing',event:null,candidates:0};
  if(uuid(id)){
-  const event=db.prepare("SELECT id,started_at,finished_at,outcome,input_tokens,cached_tokens,output_tokens,reasoning_tokens,search_calls,estimated_usd FROM usage_events WHERE id=? AND provider='openai' AND operation='discovery' AND started_at>=? AND started_at<?").get(id,...window)??null;
+  // A receipt-bound UUID identifies this attempt even when another owner
+  // claims a separate request before metering starts. Only a time-only
+  // heuristic must stop at the next claim. Keep the receipt's own bounds.
+  const event=db.prepare("SELECT id,started_at,finished_at,outcome,input_tokens,cached_tokens,output_tokens,reasoning_tokens,search_calls,estimated_usd FROM usage_events WHERE id=? AND provider='openai' AND operation='discovery' AND started_at>=? AND started_at<?").get(id,...receiptWindow(state.receipt))??null;
   return {association:event?'receipt_attempt_id':'attempt_not_found',event,candidates:event?1:0};
  }
  // Older rows lack an attempt ID. A unique time-window candidate is useful
