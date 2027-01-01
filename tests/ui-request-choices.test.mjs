@@ -269,7 +269,9 @@ test('ranges, alternatives and separate city stays never become a single fixed t
  const original=fields.infer({choices:true},'٥ أيام في مدريد');
  for(const text of ['من ٣ إلى ٥ أيام','بين ثلاثة وخمسة أيام','٣ أو ٤ أيام','٣–٥ أيام','٣ - ٥ أيام',
   'أسبوع أو أسبوعين','٣ أيام في مدريد و٤ أيام في برشلونة','يومين في دبي ويومين في أبوظبي',
-  'أسبوع في مدريد ثم ٣أيام في برشلونة','ما بين يومين وأسبوع']){
+  'أسبوع في مدريد ثم ٣أيام في برشلونة','ما بين يومين وأسبوع',
+  'من يوم إلى ٣ أيام','أسبوع ونصف','يومين ونص','أسبوع إلا يوم','مدريد ٣.٥ أيام','مدة 3,5 أيام',
+  'أقل من ٥ أيام','أكثر من أسبوع','٥ أيام على الأقل','٤ أيام بحد أقصى','أسبوعين تقريبًا','حوالي ٣ أيام']){
   const form=fields.infer(original,text);
   const input=flexibleRequest(fields.forSubmission(form),'id');
   assert.equal(Object.hasOwn(input,'durationDays'),false,text);
