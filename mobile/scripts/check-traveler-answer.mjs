@@ -58,7 +58,8 @@ function sample(){
  const schedule=[
   entry('إلى المتحف','09:30','10:00',location('Meeting desk'),{kind:'transport',
    from:{...hotel,address:'North door'},to:{...museum,address:'Gate B'},mode:'walk'}),
-  entry('Fixed museum','10:00','11:00',museum),
+  entry('Fixed museum','10:00','11:00',museum,{price:{
+   currency:'EUR',amount:0,basis:'published',unit:'للشخص',observedAt:'2026-12-25',evidence}}),
   entry('Rest','11:00','11:30',museum,{kind:'rest'}),
   entry('To park','11:30','12:00',null,{kind:'transport',from:museum,to:park}),
   entry('Park visit',untimed?null:'12:30',untimed?null:'13:00',park)
@@ -354,6 +355,14 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   assert.ok(leg.includes('إلى · '+museum+' · Gate B · مدريد · إسبانيا'));
   const fixedCard=await program.getByTestId('schedule-entry').nth(1).innerText();
   assert.ok(fixedCard.includes('Fixed museum'));
+  // Check the specific cards, not the summary (100 EUR also contains "0 EUR").
+  const entries=program.getByTestId('schedule-entry');
+  const zero=entries.nth(1).getByTestId('listed-price');
+  assert.equal(await zero.count(),1);
+  assert.match(await zero.innerText(),/^0 EUR.*للشخص.*منشور.*25 ديسمبر 2026/u);
+  const unknown=entries.filter({hasText:'Park visit'});
+  assert.equal(await unknown.count(),1);
+  assert.equal(await unknown.getByTestId('listed-price').count(),0);
   assert.doesNotMatch(fixedCard,/المدة غير محددة/);
   assert.ok(leg.includes('Meeting desk'));
   for(const text of ['رحلة عائلية إلى مدريد','Carrier A','Carrier B','Carrier C','Carrier D','Hotel A','Hotel B','100 EUR','للغرفة في الليلة','تقديري','25 ديسمبر 2026',
