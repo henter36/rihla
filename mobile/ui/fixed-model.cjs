@@ -55,16 +55,17 @@ function remove(form, index) {
 // The list under «مواعيد ثابتة». An appointment left outside the trip after changing the dates
 // is flagged, not silently dropped: the traveler removes it or changes the dates back.
 function listView(form) {
-  const dates = tripDates(form);
+  const flexible = form.choices && (!form.startDate || !form.lastDate);
+  const dates = flexible ? [] : tripDates(form);
   const items = (form.fixed ?? []).map((a, i) => {
     const at = parseTime(a.start), end = at === null ? null : at + Number(a.duration);
     const day = dates.indexOf(a.date);
     return {key: `${a.date}-${a.start}-${i}`, index: i, title: a.title, place: a.place,
       ...(a.reviewBookingTime ? {reviewBookingTime:true} : {}),
-      when: `${day >= 0 ? `اليوم ${day + 1} · ` : ''}${f.shortDate(a.date)} · من ${a.start} إلى ${f.clock(end) ?? ''}`,
-      outside: day < 0 ? 'خارج تواريخ الرحلة؛ احذفه أو عدّل التواريخ.' : null};
+      when: `${day >= 0 ? `اليوم ${day + 1} · ` : ''}${flexible ? f.fullDate(a.date) : f.shortDate(a.date)} · من ${a.start} إلى ${f.clock(end) ?? ''}`,
+      outside: !flexible && day < 0 ? 'خارج تواريخ الرحلة؛ احذفه أو عدّل التواريخ.' : null};
   });
-  return {items, canAdd: dates.length > 0, note: 'لا يحرّكه رِحلة أبدًا: يُبنى اليوم حوله.'};
+  return {items, canAdd: dates.length > 0, note: flexible ? 'تغيير فترة السفر لا يغيّر تاريخ الموعد.' : 'لا يحرّكه رِحلة أبدًا: يُبنى اليوم حوله.'};
 }
 
 
