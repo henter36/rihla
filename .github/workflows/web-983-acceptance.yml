@@ -1,0 +1,55 @@
+name: Chrome web acceptance 983
+on:
+  push:
+    branches: ['ui/603-web-983-acceptance']
+    paths: ['.github/workflows/web-983-acceptance.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 85943d94081831ae1f61f5005e76403b56534530
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Confirm tree and run synthetic traveler web
+        run: |
+          test "$(git rev-parse 'HEAD^{tree}')" = 2e2b3ccf2a36e3b42bcc248b2003e3ef827ae908
+          npm --prefix core ci --no-audit --no-fund
+          npm run build
+          cd mobile
+          npm ci --no-audit --no-fund
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.57.0
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/general"
+          export CHROME_BIN="$(which google-chrome)"
+          google-chrome --version
+          node scripts/check-traveler-answer.mjs "$RUNNER_TEMP/general" --activities --expect-conflicts --recheck-receipt
+  gate:
+    needs: browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 74f0c3028cbd707fcadd91e444abfc762265cce3
+          persist-credentials: false
+      - name: Original independent read-only gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git hash-object scripts/merge-gate.mjs)" = b85b04f94b792322068931f6adb45bc0cc84ebdc
+          node scripts/merge-gate.mjs --repo henter36/rihla --pr 983
