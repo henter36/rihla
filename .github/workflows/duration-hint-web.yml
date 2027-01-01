@@ -1,4 +1,4 @@
-name: Chrome duration confirmation
+name: Chrome written trip duration
 on:
   push:
     branches: ['ui/603-duration-hint-web']
@@ -17,14 +17,14 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: d6b07f9cb9a877dc5765d056a91e676f918522aa
+          ref: fa6c724fc807875c68dfbefd4ede69d6c54e6a1c
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.23.5'
       - name: Confirm tree and run synthetic traveler web
         run: |
-          test "$(git rev-parse 'HEAD^{tree}')" = e47e47e723d8048fbdb75a94112c6318ff80867f
+          test "$(git rev-parse 'HEAD^{tree}')" = 5df49de84e97c5de497d71c21ddefa3e3931ab93
           npm --prefix core ci --no-audit --no-fund
           npm run build
           cd mobile
