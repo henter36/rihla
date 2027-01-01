@@ -8,6 +8,7 @@
 // rihla-native-replay-* directory. After confirming the process has stopped,
 // check for its abandoned copy locally; never delete the original store.
 import assert from 'node:assert/strict';
+import {isDeepStrictEqual} from 'node:util';
 import {DatabaseSync,backup} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {createReadStream,chmodSync,copyFileSync,existsSync,mkdtempSync,realpathSync,rmSync} from 'node:fs';
@@ -386,7 +387,8 @@ function exerciseCopy({access,owner,reopen},initial,row,phase,fullOptions,conver
   assert.deepEqual(reopened.trips.get(first.id),final);
   const recoveredRaw=reopened.result(row.requestId);
   assert.deepEqual(recoveredRaw.response,raw.response);
-  assert.deepEqual(recoveredRaw.travelerAnswer.view,raw.travelerAnswer.view);
+  const reopenedProjectionUnchanged=isDeepStrictEqual(recoveredRaw.travelerAnswer.view,raw.travelerAnswer.view);
+  assert.equal(reopenedProjectionUnchanged,true);
   assert.equal(reopened.recover(row.requestId).receipt.receiptId,row.receiptId);
   assert.equal(reopened.trips.save(row.requestId,state.binding,'draft').trip.id,first.id);
   assert.deepEqual(currentArchiveView(final,raw,initial,row,convertedProjection),originalView);
@@ -394,7 +396,7 @@ function exerciseCopy({access,owner,reopen},initial,row,phase,fullOptions,conver
    ...(initial.converted?{convertedFromSavedDraft:true}:{}),
    days:final.view.days.length,entries:entries(final).length,
    // An already edited or converted draft is not required to equal the original projection.
-   sourceAnswerContent:{...sourceAnswerContent,reopenedProjectionUnchanged:true,initialSavedViewMatched:initial.saved===null?true:null},
+   sourceAnswerContent:{...sourceAnswerContent,reopenedProjectionUnchanged,initialSavedViewMatched:initial.saved===null?true:null},
    ...(fullOptions?{optionMode:'all_groups_sequential'}:{}),travel:travelEdit.proof,lodging:lodgingEdit.proof,visitTime:timeEdit.proof,
    activityEdit:{...activityEdit.proof,kind:activityEdit.replay?.command.kind??null},appointments:fixed,
    conflicts:codes(final.review.conflicts),unresolved:codes(final.review.unresolved),

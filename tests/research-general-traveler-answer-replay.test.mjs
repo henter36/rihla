@@ -332,11 +332,14 @@ test('shared copy capability is bounded to selected request, hides other saved t
   assert.deepEqual(api.trips.list(),[trip]);
   const command={tripId:trip.id,baseRevision:trip.revision,activityId:choice.id,proposedStart:choice.proposedStart};
   const edit=api.trips.previewEdit(command),applied=api.trips.approveEdit(command,edit.previewFingerprint);
-  const final=api.trips.get(trip.id),raw=api.result(f.requestId).response;
+  const final=api.trips.get(trip.id),raw=api.result(f.requestId);
+  assert.deepEqual(trip.view,raw.travelerAnswer.view);
   settings.reopen();
   assert.deepEqual(api.trips.list(),[final]);
   assert.deepEqual(api.trips.approveEdit(command,edit.previewFingerprint),applied);
-  assert.deepEqual(api.result(f.requestId).response,raw);
+  const recoveredRaw=api.result(f.requestId);
+  assert.deepEqual(recoveredRaw.response,raw.response);
+  assert.deepEqual(recoveredRaw.travelerAnswer.view,raw.travelerAnswer.view);
   assertScoped(settings,f);
   await Promise.resolve();
   return {revision:final.revision};
