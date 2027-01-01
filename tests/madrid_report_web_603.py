@@ -1,4 +1,4 @@
-"""From the repo root: python tests/madrid_report_web_603.py WEB_EXPORT REPORT.json EVIDENCE.json [--expect-run RUN_ID]. Local replay only."""
+"""From the repo root: python tests/madrid_report_web_603.py WEB_EXPORT REPORT.json EVIDENCE.json [--expect-run RUN_ID] [--drop-replies job|save|both]. Local replay only."""
 import argparse
 import hashlib
 import json
@@ -14,10 +14,16 @@ parser.add_argument('export', type=Path)
 parser.add_argument('report', type=Path)
 parser.add_argument('evidence', type=Path)
 parser.add_argument('--expect-run', help='Operator-selected report ID, requires host support from #670')
+parser.add_argument('--drop-replies', choices=('job', 'save', 'both'),
+                    help='Discard successful local HTTP replies after the fixture processes the POST')
 args = parser.parse_args()
 ROOT = args.export.resolve()
+lose_job = args.drop_replies in ('job', 'both')
+lose_save = args.drop_replies in ('save', 'both')
 OUT = Path('evidence')
-OUT.mkdir(exist_ok=True)
+if args.drop_replies:
+    OUT = OUT / ('lost-' + args.drop_replies)
+OUT.mkdir(parents=True, exist_ok=True)
 BASE = 'http://127.0.0.1:8788'
 # The historical trip must still be in the future for both browser and fixture.
 # Scope the clock to the disposable Node child. Keep real timers for HTTP and measurements.
@@ -68,6 +74,8 @@ def exercise(pw,width):
             page=b.new_page(viewport={'width':width,'height':844},locale='ar-SA')
             page.set_default_timeout(15000)
             posts=[]
+            job_inputs=[]
+            dropped={}
             responses=[]
             errors=[]
             def route(r):
@@ -75,6 +83,15 @@ def exercise(pw,width):
                 path=unquote(urlsplit(r.request.url).path)
                 if r.request.method=='POST':
                     posts.append(path)
+                    if path=='/itineraries/jobs':
+                        job_inputs.append(r.request.post_data_json)
+                    discard=(lose_job and path=='/itineraries/jobs') or (
+                        lose_save and job_inputs and path=='/itineraries/'+job_inputs[0]['requestId']+'/approve')
+                    if discard and path not in dropped:
+                        # Forward once to the fixture. Never fabricate a response or retry the write.
+                        response=r.fetch(max_retries=0, max_redirects=0)
+                        dropped[path]=(response.status,response.json())
+                        return r.abort('failed')
 
                 f=(ROOT/('index.html' if path=='/' else path[1:])).resolve()
                 if f.is_relative_to(ROOT) and f.is_file():return r.fulfill(path=f)
@@ -107,16 +124,25 @@ def exercise(pw,width):
             started = time.perf_counter()
             click('اقترح البرنامج')
             consent=page.get_by_role('checkbox',name='أفهم')
+            if lose_job:
+                recover=page.get_by_role('button',name='استرجع الطلب السابق دون بحث جديد',exact=True)
+                recover.wait_for()
+                assert dropped['/itineraries/jobs'][0]==200
+                for label in ('اقترح البرنامج','أرسل طلبًا جديدًا بالتعديلات'):
+                    assert page.get_by_role('button',name=label,exact=True).count()==0
+                recover.scroll_into_view_if_needed()
+                snap('recovery')
+                started=time.perf_counter()
+                recover.click()
             consent.wait_for()
-            print(width, 'proposal to visible save consent (ms)', round((time.perf_counter()-started)*1000))
+            print(width, 'recovery' if lose_job else 'proposal', 'to visible save consent (ms)', round((time.perf_counter()-started)*1000))
             cards = page.get_by_test_id('schedule-visit')
             assert cards.count() == 3
             assert cards.get_by_role('link', name='في الخرائط').count() > 0
             assert 'المصدر:' not in page.locator('body').inner_text()
             assert page.get_by_test_id('visit-no-photo').count() == 0
             snap('plan')
-            job=next(r for r in responses if r.url==BASE+'/itineraries/jobs')
-            data=job.request.post_data_json
+            data,=job_inputs
             assert data['travelers']['adults']==2 and data['travelers']['children']==0
             assert data['startDate']==data['endDate']=='2026-12-22'
             url=BASE+'/itineraries/'+data['requestId']
@@ -125,10 +151,18 @@ def exercise(pw,width):
             assert len(day['visits'])==3 and len(day['legs'])==4
             check_schedule(day)
             consent.click()
-            with page.expect_response(url+'/approve') as save:
+            saved=time.perf_counter()
+            if lose_save:
                 click('احفظ الرحلة')
-            result=save.value.json()
-            assert save.value.status==201 and result['bookingExecuted'] is False
+                page.get_by_role('button',name='رجوع إلى رحلاتي',exact=True).wait_for()
+                status,result=dropped['/itineraries/'+data['requestId']+'/approve']
+                print(width,'save recovery (ms)',round((time.perf_counter()-saved)*1000))
+                snap('recovered-save')
+            else:
+                with page.expect_response(url+'/approve') as save:
+                    click('احفظ الرحلة')
+                status,result=save.value.status,save.value.json()
+            assert status==201 and result['bookingExecuted'] is False
             trip=result['trip']['id']
             click('رجوع إلى رحلاتي')
             page.get_by_text('افتح البرنامج',exact=True).first.wait_for()
@@ -149,6 +183,7 @@ def exercise(pw,width):
                 start=f'{minutes//60:02d}:{minutes%60:02d}'
                 cursor=body.index(start,cursor)+len(start)
             assert posts==['/itineraries/jobs','/itineraries/'+data['requestId']+'/approve']
+            assert len(dropped)==int(lose_job)+int(lose_save)
             assert not errors
             print(width,'OK: identical saved plan after reload, 3 visits, 4 legs, one job, one save, no booking')
         finally:
