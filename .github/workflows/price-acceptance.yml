@@ -1,0 +1,55 @@
+name: Chrome traveler price readback
+on:
+  push:
+    branches: ['ui/603-zero-price-chrome-proof']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: a9e147b69af03086d3ca06094fc56197a91d767c
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Verify checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = a9e147b69af03086d3ca06094fc56197a91d767c
+          git rev-parse HEAD
+          test "$(git rev-parse 'HEAD^{tree}')" = dddd08d49942532ef93e1183de134f8ab10ee764
+          node scripts/safeguards-report.mjs --check
+          git rev-parse 'HEAD^{tree}'
+          git config user.name CI
+          git config user.email ci@example.invalid
+          for head in 80891a54033ef5db2c11da9dc138de29c674e295 b99b338e90bc54f16c6797dd5cf2c9ad2d337682 6507c832b2aa3343cb11ae189b32d60e568e1358; do
+            git merge --no-edit --no-ff "$head"
+          done
+          git rev-parse 'HEAD^{tree}'
+          npm --prefix core ci --no-audit --no-fund
+          npm --prefix mobile ci --no-audit --no-fund
+          npm run build
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.57.0
+          export CHROME_BIN="$(which google-chrome)"
+          google-chrome --version
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/general"
+          mkdir -p "$RUNNER_TEMP/shots"
+          node scripts/check-traveler-answer.mjs "$RUNNER_TEMP/general" --activities --expect-conflicts --recheck-receipt
+          cd ..
+      - name: Full merged suite
+        run: |
+          npm test > "$RUNNER_TEMP/suite" 2>&1 || { tail -100 "$RUNNER_TEMP/suite"; exit 1; }
+          grep -E '^# (tests|pass|fail|skipped)' "$RUNNER_TEMP/suite"
+          npm run contract:check
