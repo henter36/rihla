@@ -138,7 +138,25 @@ async function checkBookingSelection(page,click){
  assert.doesNotMatch(await summary.innerText(),/طيران|فندق/);
  await click('أختار');
 }
-async function submit(page,click){
+async function reviewFlexibleFixed(page,click,action){
+ await click('مرن');
+ const remove=page.getByRole('button',{name:'احذفه',exact:true});
+ await remove.waitFor();
+ const slot=page.getByText(/5 مايو 2027.*10:00.*11:00/);
+ await slot.waitFor();
+ assert.equal(await page.getByText(/خارج تواريخ الرحلة/).count(),0);
+ assert.equal(await page.getByRole('button',{name:'+ أضف موعدًا ثابتًا',exact:true}).count(),0);
+ await click('أكتب');
+ await click(page.getByRole('textbox',{name:'رغباتك وقيود الرحلة'}),'رحلة عائلية مرنة');
+ await click(page.getByRole('button',{name:/عندك شيء محجوز.*موعد ثابت/}));
+ await slot.waitFor();
+ if(action==='remove'){
+  await click(remove);
+  await slot.waitFor({state:'hidden'});
+ }
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+}
+async function submit(page,click,flexible){
  const fill=(name,value)=>click(page.getByRole('textbox',{name,exact:true}),value);
  await click('ابدأ');
  await page.getByText('وين ودّك تروح؟').waitFor();
@@ -185,10 +203,18 @@ async function submit(page,click){
  await click(page.getByRole('radiogroup',{name:'الوقت: الساعة',exact:true}).getByRole('radio',{name:'الساعة 10',exact:true}));
  await click('أضفه');
  if(activities)await checkBookingSelection(page,click);
+ if(flexible)await reviewFlexibleFixed(page,click,flexible);
  const last=await suggest.boundingBox();
  assert.ok(last.y>=0&&last.y+last.height<=page.viewportSize().height);
  const start=performance.now();
- await click('اقترح البرنامج');
+ if(flexible){
+  // Arm the listener just before the click so form entry never consumes the response timeout.
+  const [response]=await Promise.all([
+   page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/general/preview')),
+   click('اقترح البرنامج')
+  ]);
+  assert.ok(response.ok());
+ }else await click('اقترح البرنامج');
  return start;
 }
 async function checkTransferClock(card){
@@ -238,7 +264,7 @@ async function checkLandmark(program){
 // Lose the real readback only after the disposable operator has answered.
 // This does not supply a response or replace the browser-to-host connection.
 const repeated=process.argv.includes('--recheck-receipt');
-async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,afterOpen}={}){
+async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,afterOpen,flexible}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-answer-'));
  const libraryIndex=sharedIndex??(withLibrary?testLibrary(root,madrid.city,madrid.country):undefined);
  const fixture=operator(root,libraryIndex,owner);
@@ -278,7 +304,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   if(requestId)assert.equal(initial.requestId,requestId);
   else{
    requestId=initial.requestId;
-   submittedAt=await submit(page,click);
+   submittedAt=await submit(page,click,flexible);
   }
  }
  async function activityFlow(){
@@ -519,6 +545,18 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   assert.match(actions[1],/^\/trips\/[a-f0-9-]+\/reference-visit-edit\/approve$/);
  }
  try{
+  if(flexible){
+   await launch();
+   const preview=inputs[0];
+   assert.equal(inputs.length,1);
+   assert.equal(preview.startDate,undefined);
+   assert.equal(preview.endDate,undefined);
+   assert.equal(preview.travelerScenario.preferences,'رحلة عائلية مرنة');
+   const expected={title:'Fixed museum',place:museumName,date:'2027-05-05',start:600,duration:60};
+   assert.deepEqual(preview.fixedAppointments??[],flexible==='keep'?[expected]:[]);
+   console.log('Flexible appointment',viewport.width,flexible,'OK');
+   return;
+  }
   if(untimed){
    await launch();
    await page.getByTestId('traveler-program').waitFor();
@@ -575,7 +613,12 @@ async function verifyUntimedArchive(browser,store,owner){
 }
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
 try{
- if(untimed){
+ if(process.argv.includes('--check-flexible-fixed')){
+  assert.ok(activities&&!withLibrary&&!untimed);
+  for(const width of [320,360,390]){
+   for(const flexible of ['keep','remove'])await exercise(browser,false,{width,height:800},{flexible});
+  }
+ }else if(untimed){
   assert.ok(!official&&!activities&&!withLibrary);
   await exercise(browser,false,{width:390,height:844});
  }else if(process.argv.includes('--shared-photo')){
