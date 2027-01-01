@@ -70,6 +70,23 @@ test('exact original, all travel and lodging choices with unknowns, dates, sourc
  assert.equal(JSON.stringify(p.original),before);
  assert.equal(JSON.stringify(answer),before);
 });
+test('published zero is retained separately from an unknown price in the original, view and estimated subtotal',()=>{
+ const answer=sample(),zero={...price,amount:0,unit:'per person',basis:'published'};
+ answer.days[0].schedule[1].price=zero;
+ answer.days[0].schedule.push(entry('activity','Unpriced visit','12:00','12:30',{place:place('Park')}));
+ const original=structuredClone(answer);
+ const p=projectTravelerAnswer(answer,{...context,travelers:{adults:2,children:0}});
+ const [free,unknown]=[p.view.days[0].schedule[1],p.view.days[0].schedule[4]];
+ assert.deepEqual(p.original,original);
+ assert.deepEqual(answer,original);
+ assert.deepEqual(free.price,zero);
+ assert.equal(unknown.price,null);
+ assert.deepEqual(p.view.costSummary.totals,[{currency:'EUR',amount:0}]);
+ assert.equal(p.view.costSummary.selected.find(row=>row.id===free.id).amount,0);
+ assert.ok(!p.view.costSummary.missing.some(row=>row.id===free.id));
+ assert.deepEqual(p.view.costSummary.missing.find(row=>row.id===unknown.id),{id:unknown.id,reason:'PRICE_UNKNOWN'});
+ assert.equal(p.view.costSummary.complete,false);
+});
 test('genuine overlap and changed protected appointment are diagnosed, not retimed',()=>{
  const answer=sample();answer.days[0].schedule[1].start='09:50';answer.days[0].schedule[1].end='10:50';
  const p=projectTravelerAnswer(answer,context);
