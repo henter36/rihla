@@ -83,6 +83,7 @@ import {durationNotice,flexibleRequest} from '../mobile/ui/general-entry.cjs';
 test('confirmed dates supersede hidden duration without losing the original wording',()=>{
  const text='أسبوع في مدريد من 4 إلى 8 مايو';
  const written=fields.infer({},text);
+ assert.match(durationNotice({...written,startDate:'2027-05-04',lastDate:'2027-05-08'}),/5 أيام.*ورد في النص 7 أيام/);
  const form={...written,durationDays:7,startDate:'2027-05-04',lastDate:'2027-05-08'};
  assert.match(durationNotice(form),/5 أيام.*7 أيام/);
  const input=flexibleRequest(form,'request');
