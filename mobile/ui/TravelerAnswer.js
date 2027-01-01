@@ -2,6 +2,7 @@ import React,{useState,useEffect,useRef} from 'react';
 import {Linking,Pressable,View,ScrollView,StyleSheet} from 'react-native';
 import {Txt,Button} from './components';
 import {Costs,Option} from './AnswerOptions';
+import DayRouteMap from './DayRouteMap';
 import DateConversion from './DateConversion';
 import ActivityActions from './ActivityActions';
 import VisitCover,{VisitMediaProvider} from './VisitCover';
@@ -147,6 +148,7 @@ function Days({days,editing,index,select,controls}){
   <ScrollView horizontal contentContainerStyle={s.tabs}>{days.map((day,i)=><Button key={day.id}
    variant={i===index?'primary':'quiet'} title={join('اليوم '+(i+1),localText(day.date))} onPress={()=>select(i)}/>)}</ScrollView>
   <Title>{join(d.city,localText(d.date)||'التاريخ غير محدد')}</Title>
+  <DayRouteMap key={d.id} day={d}/>
   <Line>{d.note}</Line><Place label="البداية" item={d.startPlace}/>
   {!d.schedule.length&&<Line>اليوم غير مكتمل</Line>}
   {d.schedule.map(e=><Entry testID="schedule-entry" controls={controls} editing={editing} key={e.id} entry={e} day={d}/>)}
