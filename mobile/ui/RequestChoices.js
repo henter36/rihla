@@ -109,11 +109,12 @@ function Likes({form:f,put}){
 }
 function Booked({form:f,put,Field,Fixed}){
  const open=bookingChoices(f);
+ const dated=Boolean(f.startDate&&f.lastDate);
  return <>
   <Grid items={['موعد ثابت','طيران','فندق']} selected={open} pick={v=>put('booked',{booked:toggle(open,v)})}/>
   {!open.includes('موعد ثابت')&&!!f.fixed?.length&&<Txt>الموعد الثابت باقٍ في الطلب. يمكنك حذفه من قائمة المواعيد.</Txt>}
-  {(open.includes('موعد ثابت')||!!f.fixed?.length)&&(f.startDate&&f.lastDate?
-   <Fixed form={f} onChange={next=>put('fixed',{fixed:next.fixed})}/>:<Txt>حدّد تاريخي السفر لإضافة الموعد إلى الجدول، أو اذكره في وصفك.</Txt>)}
+  {(open.includes('موعد ثابت')||!!f.fixed?.length)&&(dated||f.fixed?.length?
+   <Fixed key={dated?'dated':'flexible'} form={f} onChange={next=>put('fixed',{fixed:next.fixed})}/>:<Txt>حدّد تاريخي السفر لإضافة الموعد إلى الجدول، أو اذكره في وصفك.</Txt>)}
   {open.includes('طيران')&&<Field label="تفاصيل الطيران المحجوز" value={f.flightNote??''} onChange={flightNote=>put('flightNote',{flightNote})}/>}
   {open.includes('فندق')&&<Field label="تفاصيل الفندق المحجوز" value={f.hotelNote??''} onChange={hotelNote=>put('hotelNote',{hotelNote})}/>}
  </>;
