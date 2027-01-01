@@ -1,0 +1,59 @@
+name: Chrome 981 and integration 603
+on:
+  push:
+    branches: ['ui/603-price-final-chrome']
+    paths: ['.github/workflows/price-final-chrome.yml']
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 0af8368bc00c888ea3b60c6d05ba3aeb1b3f2fdb
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Build web on 981
+        run: |
+          test "$(git rev-parse HEAD)" = 0af8368bc00c888ea3b60c6d05ba3aeb1b3f2fdb
+          git rev-parse 'HEAD^{tree}'
+          npm --prefix core ci --no-audit --no-fund
+          npm run build
+          cd mobile
+          npm ci --no-audit --no-fund
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.57.0
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/general"
+      - name: Chrome on 981
+        run: |
+          cd mobile
+          export CHROME_BIN="$(which google-chrome)"
+          google-chrome --version
+          node scripts/check-traveler-answer.mjs "$RUNNER_TEMP/general" --activities --expect-conflicts --recheck-receipt
+      - name: Integrate 982 and 983 in runner only
+        run: |
+          git config user.name CI
+          git config user.email ci@example.invalid
+          git merge --no-edit --no-ff 6628576d70027492d33e0e242ba84cc3437b508a
+          git merge --no-edit --no-ff 2f23d0f5b400f90b863af3d5dd73b462b8451dc3
+          git rev-parse 'HEAD^{tree}'
+          git diff --exit-code 0af8368bc00c888ea3b60c6d05ba3aeb1b3f2fdb HEAD -- mobile
+          npm test > "$RUNNER_TEMP/suite" 2>&1 || { tail -100 "$RUNNER_TEMP/suite"; exit 1; }
+          grep -E '^# (tests|pass|fail|skipped)' "$RUNNER_TEMP/suite"
+          npm run contract:check
+      - name: Chrome integrated bilingual and photo cases
+        run: |
+          cd mobile
+          export CHROME_BIN="$(which google-chrome)"
+          for mode in --bilingual-landmark --library; do
+            node scripts/check-traveler-answer.mjs "$RUNNER_TEMP/general" --activities --expect-conflicts --recheck-receipt "$mode"
+          done
