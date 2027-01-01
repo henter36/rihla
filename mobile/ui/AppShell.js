@@ -129,9 +129,10 @@ function TripsArea(props){
   return <ScreenBoundary onBack={back}><TravelerAnswer key={newTrip.answerTrip?.id??'draft'}
    onBegin={props.onBegin} source={source} trip={newTrip.answerTrip} onSaved={onSaved} onBack={back}/></ScreenBoundary>;
  }
- return <TripFlows {...props}/>;
+ const onOriginal=source.recoveredOriginal?()=>setNewTrip({original:true}):null;
+ return <TripFlows {...props} onOriginal={onOriginal}/>;
 }
-function TripFlows({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction,onForward,account,flexible,onFlexibleSaved,onOpenFlexible,fixture}){
+function TripFlows({newTrip,setNewTrip,onOriginal,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction,onForward,account,flexible,onFlexibleSaved,onOpenFlexible,fixture}){
  const fromBooking=offline?null:id=>{const initial=mail.formFor(id);if(initial)setNewTrip({initial})};
  // «ابدأ من أي شيء» (#583): a new trip starts here; a dated request continues in the form below.
  // A flexible plan in flight when the app closed (#320) resumes here too, read back, not started again.
@@ -145,7 +146,6 @@ function TripFlows({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,o
   fixture={fixture} onSaved={onFlexibleSaved} resume={flexResume} onAttempt={pending.remember}/></ScreenBoundary>;
  // A render error here shows a message instead of closing the app (#21); the saved request stays.
  if(newTrip)return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source,setNewTrip)} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
- const onOriginal=source.recoveredOriginal?()=>setNewTrip({original:true}):null;
  const start=offline||source.recoveredOriginal||source.calibrationReadOnly||source.calibrationRepair?null:()=>setNewTrip(source.operatorPilot&&pending.record?{resume:pending.record}:{});
  // A new trip still being built when the app closed (#320); reading it back needs the server.
  const resume=pending.record&&!offline?{...(source.operatorPilot?pilotReminder(pending.record):nt.pendingView(pending.record)),onResume:()=>setNewTrip({resume:pending.record}),onDismiss:source.operatorPilot?null:()=>pending.remember(null)}:null;
@@ -460,17 +460,17 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
   if(rv.isReferenceSummary(summary)&&model.revision<summary.revision)throw new Error('لم تصل أحدث نسخة من الرحلة. أعد فتحها من «رحلاتي».');
   return model;
  };
+ const openPartial=target=>{
+  if(target.error){setNote(target.error);return}
+  setProgram({partial:target});
+ };
  const openProgram=async(tripId,title,wholeRevision,reviewedJourney,list=data.trips.trips)=>{
   const t0=list.find(x=>x.id===tripId);
   if(source.travelerAnswer&&t0?.requestId===source.generalPreview.requestId){
    setNewTrip({answerTrip:t0});return;
   }
   const target=readPartial&&partialTarget(t0,tripId,offline);
-  if(target){
-   if(target.error){setNote(target.error);return}
-   setProgram({partial:target});
-   return;
-  }
+  if(target){openPartial(target);return}
   if(offline){
    const stored=snapshotRef.current.models?.[tripId];
    if(stored?.referencePlan?.version===3&&source.readPartial){setNote('اتصل بالإنترنت للتحقق من سجل الموعد.');return}
