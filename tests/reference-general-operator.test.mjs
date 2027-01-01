@@ -689,3 +689,68 @@ test('operator HTTP: multiline description only preserves unknown destination an
  assert.deepEqual(await call(base,token,path),after);assert.deepEqual(await call(base,token,resultPath),result);
  assert.equal(attempts,1);
 });
+
+test('readback associates a receipt-bound metered attempt even after another owner claims a request',async t=>{
+ const {openUsageLedger}=await import('../server/provider-usage.mjs');
+ const {readGeneralOperatorStore}=await import('../scripts/research-general-operator-readback.mjs');
+ const dir=directory(t),usagePath=join(dir,'general-operator-usage.sqlite');
+ writeFileSync(usagePath,'',{mode:0o600});
+ const meter=openUsageLedger(usagePath);
+ let at=now,attempts=0,firstId,secondId;
+ const clock=()=>at;
+ let firstClaimed,releaseFirst;
+ const entered=new Promise(resolve=>{firstClaimed=resolve});
+ const release=new Promise(resolve=>{releaseFirst=resolve});
+ const transport=which=>async(body,callbacks)=>{
+  if(which==='first'){firstClaimed();await release}
+  attempts++;
+  return meterProviderCall('openai','discovery',{env:{...env,RIHLA_OPENAI_DAILY_LIMIT:'20'},ledger:meter,
+   fetcher:async()=>assert.fail('external network forbidden'),model,descriptor:JSON.stringify(body),clock,onMeterAttempt:id=>{
+    if(which==='first')firstId=id;else secondId=id;
+    callbacks.onMeterAttempt(id);
+   }},async()=>{
+    const response=syntheticResponse(body);
+    callbacks.onRawResponse(Buffer.from(JSON.stringify(response)),{httpStatus:200,providerRequestId:'req_synthetic'});
+    callbacks.onResponse(response);
+    return response;
+   });
+ };
+ const authorization=grant(dir);
+ const first=access(dir,{testOnly:true,model,env,grant:authorization,clock,testTransport:transport('first')});
+ const firstApi=first.forOwner(owner),a=lockedRequest(firstApi,forms[0].input);
+ const firstRun=firstApi.run(a.requestId,a.binding);
+ let second,b,doneA,doneB;
+ try{
+  await Promise.race([entered,firstRun.then(()=>assert.fail('first claim did not enter transport'))]);
+  at+=100;
+  second=access(dir,{testOnly:true,reopen:true,model,env,grant:grant(dir,{ownerId:other}),clock,testTransport:transport('second')});
+  const secondApi=second.forOwner(other);
+  b=lockedRequest(secondApi,forms[1].input);doneB=await secondApi.run(b.requestId,b.binding);
+  at+=100;releaseFirst();doneA=await firstRun;
+ }finally{releaseFirst();await firstRun;second?.close();first.close();meter.close()}
+ assert.equal(attempts,2);
+ assert.equal(doneA.status,'completed');assert.equal(doneB.status,'completed');
+ assert.notEqual(firstId,secondId);
+ assert.equal(doneA.diagnostic.usageAttemptId,firstId);assert.equal(doneB.diagnostic.usageAttemptId,secondId);
+ const operatorPath=join(dir,'general-operator-test.sqlite'),beforeDb=readFileSync(operatorPath),beforeUsage=readFileSync(usagePath);
+ const beforeArchives=[privateOriginal(dir,doneA.receipt),privateOriginal(dir,doneB.receipt)];
+ const rowsA=readGeneralOperatorStore(dir,owner,{testOnly:true}).claims,rowsB=readGeneralOperatorStore(dir,other,{testOnly:true}).claims;
+ assert.equal(rowsA.length,1);assert.equal(rowsB.length,1);
+ const [rowA]=rowsA,[rowB]=rowsB;
+ assert.equal(rowA.requestId,a.requestId);assert.equal(rowB.requestId,b.requestId);
+ assert.equal(rowA.usage.association,'receipt_attempt_id');assert.equal(rowA.usage.event.id,firstId);
+ assert.equal(rowB.usage.association,'receipt_attempt_id');assert.equal(rowB.usage.event.id,secondId);
+ assert.ok(rowA.usage.event.started_at>doneB.receipt.issuedAt);
+ assert.ok(rowA.usage.event.estimated_usd>0);assert.ok(rowB.usage.event.estimated_usd>0);
+ assert.deepEqual(readFileSync(operatorPath),beforeDb);assert.deepEqual(readFileSync(usagePath),beforeUsage);
+ assert.deepEqual([privateOriginal(dir,doneA.receipt),privateOriginal(dir,doneB.receipt)],beforeArchives);
+ // Exact identity is not a reason to accept a timestamp outside its own
+ // receipt window, or fall back to a different attempt's price.
+ const outOfBounds=[doneA.receipt.issuedAt-1,doneA.receipt.issuedAt+authorization.timeoutMs+60000];
+ for(const started of outOfBounds){
+  const sql=new DatabaseSync(usagePath);
+  try{sql.prepare('UPDATE usage_events SET started_at=? WHERE id=?').run(started,firstId)}finally{sql.close()}
+  const [invalid]=readGeneralOperatorStore(dir,owner,{testOnly:true}).claims;
+  assert.deepEqual(invalid.usage,{association:'attempt_not_found',event:null,candidates:0});
+ }
+});
