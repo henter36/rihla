@@ -37,7 +37,11 @@ export async function saveAnswer(host,body,reviewed,result){
  check(receipt?.status==='saved'&&receipt.bookingExecuted===false&&receipt.trip?.id);
  return receipt;
 }
+export function requireWritable(current){
+ if(current.readOnly===true)throw Object.assign(new Error('Read-only recovery'),{status:403});
+}
 export async function changeAnswer(trips,current,action,body){
+ requireWritable(current);
  const {activityId,delta,baseRevision}=body;
  check(action==='approve'&&isDeepStrictEqual(body,{activityId,delta,baseRevision}));
  const choice=current.choices.find(c=>c.id===activityId&&c.delta===delta);
@@ -81,6 +85,7 @@ export async function optionEdit(host,model,approve,body){
  const command=approve?body.command:body;
  check(command&&['select_lodging','select_travel','remove_activity','replace_activity'].includes(command.kind));
  const current=await model(command.tripId);
+ requireWritable(current);
  check(current.requestId===host.id&&current.view?.costSummary?.scope==='selected_listed_items_only');
  if(!approve){
   try{return await host.trips.preview(command)}

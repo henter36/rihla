@@ -122,6 +122,20 @@ function ReferenceDays({program,plan,onBack,onOpenUrl:onError,source,onUpdated,o
   onOpenVisit={item=>setVisit({dayId:view.dayId,id:item.activityId})}
   lodgingLine={view.empty?null:`من ${view.startPlace} إلى ${view.endPlace}`}/>;
 }
+function useRecoveryFocus(source,load,setNewTrip){
+ useEffect(()=>{
+  const initial=source.generalPreview?.initial;
+  if(Platform.OS!=='web'||!initial?.recoveryOnly||!initial.travelerAnswer)return;
+  let mounted=true;
+  const refresh=async()=>{
+   const before=source.recoveredOriginal;
+   await load();
+   if(mounted&&!before&&source.recoveredOriginal)setNewTrip(false);
+  };
+  window.addEventListener('focus',refresh);
+  return ()=>{mounted=false;window.removeEventListener('focus',refresh)};
+ },[source,load,setNewTrip]);
+}
 function TripsArea(props){
  const {newTrip,source,setNewTrip,onRefresh,onSaved}=props;
  if(newTrip&&source.travelerAnswer){
@@ -562,6 +576,7 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
   }
  },[source,store,readPartial]);
  useEffect(()=>{load()},[load]);
+ useRecoveryFocus(source,load,setNewTrip);
 
  const views=useMemo(()=>data&&{
   trips:{...vm.tripsView({trips:data.trips,actions:data.actions,today,actionsUnavailable:data.unavailable?.includes('actions')}),bookingAttention:brm.attentionItems(data.requests)},

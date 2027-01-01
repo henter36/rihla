@@ -24,16 +24,27 @@ export function tripsForRequest(trips,requestId){
  if(typeof trips.listForRequest==='function')return trips.listForRequest(requestId);
  return trips.list().filter(trip=>trip.requestId===requestId);
 }
-export async function ownerSession(access,owner,requestId,answerEntry=false){
+function sourceReader(api){
+ const reader=typeof api.readSavedForSource==='function'?api:api.dateConversion;
+ if(typeof reader?.readSavedForSource!=='function')return {};
+ return {readSavedForSource:(source,key,revision)=>reader.readSavedForSource(source,key,revision)};
+}
+export async function ownerSession(access,owner,requestId,answerEntry=false,recoveryOnly=false){
  const api=access.forOwner(owner);
  const state=requestId===undefined?await api.createSession():await api.recover(requestId);
  const id=state.requestId;
  if(state.mode!=='operator'||!id)throw new Error('Owner request mismatch');
  if(requestId!==undefined&&id!==requestId)await verifyAlias(api,state);
+ // Re-read at dispatch too: another window may convert during preview.
+ function writable(){
+  if(recoveryOnly&&state.taskIdentity?.strategy==='traveler_answer'){
+   const rows=tripsForRequest(api.trips,id);
+   if(rows.some(row=>row.requestId!==id))throw Object.assign(new Error('Read-only recovery'),{status:403});
+  }
+  return api.trips;
+ }
  return {
-  ...(typeof api.readSavedForSource==='function'?{
-   readSavedForSource:(source,key,revision)=>api.readSavedForSource(source,key,revision)
-  }:{}),
+  ...sourceReader(api),
   ...(answerEntry&&api.dateConversion?.readSavedForSource?{dates:api.dateConversion}:{}),
   id,previousOrigin:answerEntry&&!state.locked?previousOrigin(api):null,
   recover:()=>api.recover(id),
@@ -47,9 +58,9 @@ export async function ownerSession(access,owner,requestId,answerEntry=false){
   trips:{
    list:(activeId=id)=>tripsForRequest(api.trips,activeId),
    detail:key=>api.trips.get(key),
-   save:(binding,...intent)=>api.trips.save(binding.requestId??id,binding,...intent),
-   preview:command=>api.trips.previewEdit(command),
-   approve:(command,fingerprint)=>api.trips.approveEdit(command,fingerprint)
+   save:(binding,...intent)=>writable().save(binding.requestId??id,binding,...intent),
+   preview:command=>writable().previewEdit(command),
+   approve:(command,fingerprint)=>writable().approveEdit(command,fingerprint)
   },
   // Access can serve multiple windows. Only its creator may close it.
   close:()=>undefined

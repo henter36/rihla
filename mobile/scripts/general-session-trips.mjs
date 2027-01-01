@@ -1,7 +1,7 @@
 // Adapt the authenticated V4 HTTP responses to existing traveler views.
 // No local trip persistence, no reconstruction from a profile or approval body.
 import {savedForSession} from './date-conversion-web.mjs';
-import {periodDisplay,answerSummary,answerModel,saveAnswer,changeAnswer} from './traveler-answer-session.mjs';
+import {periodDisplay,answerSummary,answerModel,saveAnswer,changeAnswer,requireWritable} from './traveler-answer-session.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {projectUnverifiedReferenceDraft} from '../../server/reference-draft-projection.mjs';
 
@@ -174,6 +174,7 @@ export function sessionTrips(host){
  }
  async function promote(key,body){
   const current=await model(key,false);
+  requireWritable(current);
   requireMatch(decisions.canPromote(current)&&isDeepStrictEqual(body,{baseRevision:current.revision}));
   const {binding}=await host.recover();
   const receipt=await trips.save(binding,'approve',current.revision);
@@ -185,6 +186,7 @@ export function sessionTrips(host){
   requireMatch(!Object.hasOwn(fields,'tripId'));
   const command={...fields,tripId:key};
   const current=await model(key,false);
+  requireWritable(current);
   requireMatch(current.revision===command.baseRevision);
   if(current.status==='projected')return changeAnswer(trips,current,action,body);
   if(action==='approve')return trips.approve(command,previewFingerprint);

@@ -42,7 +42,16 @@ async function openGeneralWebSource(host){
   }
   throw await rejection(response,path);
  }
- const get=path=>call('GET',path),post=(path,body)=>call('POST',path,body);
+ let recoveredOriginal=false;
+ const post=(path,body)=>call('POST',path,body);
+ async function get(path){
+  const value=await call('GET',path);
+  // A conversion cannot revert. A late response must not re-enable creation.
+  if(path==='/me/trips'&&session.recoveryOnly===true&&session.travelerAnswer===true){
+   recoveredOriginal ||= value.trips.some(trip=>trip.requestId===session.requestId&&trip.readOnly===true);
+  }
+  return value;
+ }
  const session=validate(await post('/general/sessions',{}));
  let active=session;
  async function checked(promise){
@@ -82,9 +91,7 @@ async function openGeneralWebSource(host){
   read:()=>get('/itineraries/'+active.requestId)};
  const savedTrips=session.locked?(await get('/me/trips')).trips:[];
  const hasTrip=savedTrips.length>0;
- const recoveredOriginal=session.recoveryOnly===true&&session.travelerAnswer===true&&
-  savedTrips.some(trip=>trip.requestId===session.requestId&&trip.readOnly===true);
- return {get,post,generalPreview,generalSaved:hasTrip,recoveredOriginal,visitEdit:editApi(call),
+ return {get,post,generalPreview,generalSaved:hasTrip,get recoveredOriginal(){return recoveredOriginal},visitEdit:editApi(call),
   get travelerAnswer(){return active.mode==='operator'&&active.locked&&active.status==='completed'&&active.travelerAnswer===true}};
 }
 module.exports={openGeneralWebSource};
