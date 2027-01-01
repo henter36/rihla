@@ -1,7 +1,7 @@
 // Adapt the authenticated V4 HTTP responses to existing traveler views.
 // No local trip persistence, no reconstruction from a profile or approval body.
 import {savedForSession} from './date-conversion-web.mjs';
-import {periodDisplay,answerSummary,answerModel,saveAnswer,changeAnswer} from './traveler-answer-session.mjs';
+import {periodDisplay,answerSummary,answerModel,saveAnswer,changeAnswer,requireWritable} from './traveler-answer-session.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {projectUnverifiedReferenceDraft} from '../../server/reference-draft-projection.mjs';
 
@@ -86,6 +86,12 @@ function impactFor(journey,command){
  return {dayId:day.id,previousStart:visit.start,proposedStart,proposedEnd,legs,gapMinutes:departure===null?null:departure-proposedEnd,gapBeforeTransfer:true,
   nextActivityId:next?.id??null,nextProtected:next?.kind==='protected',openingHoursVerified:false};
 }
+// Scoped listForRequest also includes the converted projection of this source.
+export async function hasConversion(host){
+ if(!host.readSaved)return false;
+ const items=await host.trips.list(host.id);
+ return items.some(item=>item.status==='projected'&&item.requestId!==host.id);
+}
 export function sessionTrips(host){
  const {trips}=host;
  let reviewed,dates;
@@ -109,7 +115,9 @@ export function sessionTrips(host){
    requireMatch(travelerAnswer.requestId===host.id&&travelerAnswer.revision===1);
    reviewed=structuredClone(travelerAnswer);
    remember(context?.input);
-   return displayed(host,periodDisplay(travelerAnswer,context?.input));
+   const draftView=periodDisplay(travelerAnswer,context?.input);
+   if(host.recoveryOnly&&await hasConversion(host))return displayed(host,{...draftView,readOnly:true});
+   return displayed(host,draftView);
   }
   if(claims?.result==='needs_input'){
    reviewed=null;
@@ -123,13 +131,13 @@ export function sessionTrips(host){
   return {...mediaFor(activityMedia,host.id),status:'itinerary_draft',requestId:host.id,trip:{revision:1},...flags,review,journey,bookingExecuted:false};
  }
  async function model(key,includeMedia=true){
-  if(host.dates){
+  if(host.dates||await hasConversion(host)){
    const {trip,dateContext,currentRequestId}=savedForSession(host,key);
    const answer=periodDisplay(answerModel(trip),dateContext);
-   const flexible=currentRequestId===host.id&&(!dateContext.startDate||!dateContext.endDate);
+   const flexible=host.dates&&currentRequestId===host.id&&(!dateContext.startDate||!dateContext.endDate);
    // The web shell keys the whole session by its original request. Only
    // project back to this namespace after verifying the actual current ID.
-   const view={...answer,requestId:host.id,...(flexible?{dateChoice:{start:dateContext.startDate,end:dateContext.endDate}}:{})};
+   const view={...answer,requestId:host.id,...(host.recoveryOnly?{readOnly:true,choices:[],activityChoices:[]}:{}),...(flexible?{dateChoice:{start:dateContext.startDate,end:dateContext.endDate}}:{})};
    return includeMedia?displayed(host,view):view;
   }
   const trip=await trips.detail(key);
@@ -145,7 +153,7 @@ export function sessionTrips(host){
  async function list(){
   // A duplicate can switch the trusted session to its canonical request after launch.
   const items=await trips.list(host.id);
-  const matching=host.dates?items:items.filter(item=>item.requestId===host.id);
+  const matching=items.filter(item=>host.dates||item.requestId===host.id||(host.readSaved&&item.status==='projected'));
   return {trips:await Promise.all(matching.map(async item=>{
    const current=await model(item.id,false);
    return current.status==='projected'?answerSummary(current):summary(current);
@@ -166,6 +174,7 @@ export function sessionTrips(host){
  }
  async function promote(key,body){
   const current=await model(key,false);
+  requireWritable(current);
   requireMatch(decisions.canPromote(current)&&isDeepStrictEqual(body,{baseRevision:current.revision}));
   const {binding}=await host.recover();
   const receipt=await trips.save(binding,'approve',current.revision);
@@ -177,6 +186,7 @@ export function sessionTrips(host){
   requireMatch(!Object.hasOwn(fields,'tripId'));
   const command={...fields,tripId:key};
   const current=await model(key,false);
+  requireWritable(current);
   requireMatch(current.revision===command.baseRevision);
   if(current.status==='projected')return changeAnswer(trips,current,action,body);
   if(action==='approve')return trips.approve(command,previewFingerprint);

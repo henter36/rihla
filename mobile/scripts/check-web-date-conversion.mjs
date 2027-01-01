@@ -7,6 +7,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {chromium} from 'playwright-core';
 import {generalOperatorLaunchOptions,launchConfiguredOwnerGeneralWeb} from '../../scripts/research-general-operator-web.mjs';
 import {syntheticTravelerAnswerTransport} from '../../scripts/research-general-traveler-answer-fixture.mjs';
+import {checkConvertedRecovery,withRecoveryWindow} from './check-converted-recovery.mjs';
 import {startGeneralOperator,enterTravelerWeb} from './general-browser.mjs';
 
 function claims(directory){
@@ -46,7 +47,7 @@ async function exercise(browser,width,loss){
    page.on('request',r=>{if(r.method()==='POST')posts.push(new URL(r.url()).pathname)});
    try{
     await enterTravelerWeb(page,web);
-    await action();
+    await action(settings);
     assert.deepEqual(web.dropped(),dropStages);
    }catch(error){
     console.error(error.message.slice(0,260),(await page.locator('body').innerText()).slice(-560));
@@ -54,10 +55,29 @@ async function exercise(browser,width,loss){
    }finally{await page.close();await web.close()}
   }});
  }
- async function compare(){
+ async function expiredSelection(){
+  // A stale device clock allows an old range. The operator keeps its real clock.
+  await page.clock.setFixedTime(new Date('2026-11-01T12:00:00Z'));
   await click('اختيار تواريخ السفر');
+  await click('2026-11-10');await click('2026-11-12');
+  await click('قارن بالتواريخ الجديدة');
+  await visible('انتهت فترة السفر المختارة. مسودتك محفوظة. اختر تواريخ جديدة للمقارنة.');
+  assert.equal(await button('استرجع نتيجة التواريخ').count(),0);
+  assert.equal(await button('قارن بالتواريخ الجديدة').isDisabled(),true);
+  assert.equal(current().revision,2);
+  assert.equal(claims(directory),1);
+  assert.deepEqual(archive(current().receiptId),original);
+  await shot('elapsed');
+ }
+ async function compare(reselect=false){
+  if(!reselect)await click('اختيار تواريخ السفر');
   for(let n=0;n<12&&!await button('2027-06-10').count();n++)await click('الشهر التالي');
-  await click('2027-06-10');await click('2027-06-12');
+  await click('2027-06-10');
+  await visible('اختر النهاية');
+  assert.equal(await button('قارن بالتواريخ الجديدة').isDisabled(),true);
+  await click('2027-06-12');
+  await visible('لتغيير التواريخ اختر بداية جديدة');
+  assert.equal(await button('قارن بالتواريخ الجديدة').isEnabled(),true);
   await shot('calendar');
   const start=performance.now();
   await click('قارن بالتواريخ الجديدة');
@@ -71,7 +91,7 @@ async function exercise(browser,width,loss){
   assert.equal(current().revision,2);
   assert.equal(claims(directory),2);
  }
- async function convert(){
+ async function convert(settings){
   await click('ابدأ');await click('مدريد');
   await page.getByRole('textbox',{name:'مدينة المغادرة',exact:true}).fill('الرياض');interactions++;
   await click('اقترح البرنامج');
@@ -79,12 +99,18 @@ async function exercise(browser,width,loss){
   await click('احفظ في رحلاتي');
   await visible('مسودة محفوظة');
   id=current().id;original=archive(current().receiptId);
-  await compare();
-  if(loss){
+  if(loss==='elapsed')await expiredSelection();
+  await compare(loss==='elapsed');
+  if(loss&&loss!=='elapsed'){
    await click('الاحتفاظ بالمسودة الحالية');
    assert.equal(current().revision,2);
    await compare();
   }
+  if(process.argv.includes('--recover-converted')&&loss===false){
+   await withRecoveryWindow({browser,settings,width,page},approveDates);
+  }else await approveDates();
+ }
+ async function approveDates(){
   // Drop only the first recovery GET. No response or scenario data is supplied by the browser.
   if(loss==='double')await page.route(/\/general\/dates\/[0-9a-f-]{36}$/,route=>route.abort(),{times:1});
   const start=performance.now();
@@ -140,11 +166,17 @@ async function exercise(browser,width,loss){
    assert.equal(api.trips.list().length,1);
    assert.equal(claims(directory),2);
   });
+  if(process.argv.includes('--recover-converted')){
+   await checkConvertedRecovery({browser,directory,requestId,width,loss,id,stamp});
+  }
   assert.deepEqual(errors,[]);
-  for(const path of ['/general/run','/general/dates/run','/general/dates/approve'])assert.equal(posts.filter(p=>p===path).length,1);
+  assert.equal(posts.filter(p=>p==='/general/dates/run').length,loss==='elapsed'?2:1);
+  for(const path of ['/general/run','/general/dates/approve'])assert.equal(posts.filter(p=>p===path).length,1);
   console.log(JSON.stringify({width,loss,compareMs,saveMs,throughCompare,interactions,claims:2,paidCalls:0,unchanged:true}));
  }finally{rmSync(directory,{recursive:true,force:true})}
 }
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
-try{for(const width of [320,360,390])for(const loss of [false,true,'double'])await exercise(browser,width,loss)}
+const cases=[false,true,'double'];
+if(process.argv.includes('--elapsed'))cases.push('elapsed');
+try{for(const width of [320,360,390])for(const loss of cases)await exercise(browser,width,loss)}
 finally{await browser.close()}

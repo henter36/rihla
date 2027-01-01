@@ -7,7 +7,7 @@ const {color:c,radius,space,size}=require('../tokens.cjs');
 const vm=require('../view-models.cjs');
 
 // flexible: saved flexible plans (#615, unified-fixture-client savedList), apart from dated trips.
-export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOther,arrivals,onStartFrom,onOpenBooking,resume,onForward,flexible=[],onOpenFlexible}){
+export default function TripsScreen({view,onOriginal,onOpenTrip,onAction,onStart,onOpenOther,arrivals,onStartFrom,onOpenBooking,resume,onForward,flexible=[],onOpenFlexible}){
  const entries=vm.emptyEntries({canPlan:!!onStart,canForward:!!onForward});
  const enter=id=>(id==='booking'?onForward():onStart(id));
  return <ScrollView contentContainerStyle={s.body}>
@@ -57,6 +57,12 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
     </View>
    </View>
   </View>}
+
+  {onOriginal&&<Card>
+   <Txt weight="semibold">قبل اعتماد تواريخ السفر</Txt>
+   <Txt style={s.muted}>يمكنك مراجعة المسودة الأصلية دون تغيير البرنامج المحفوظ.</Txt>
+   <Button variant="outline" title="عرض المسودة الأصلية" onPress={onOriginal}/>
+  </Card>}
 
   {view.warnings.map(w=><Banner key={w} text={w}/>)}
 
