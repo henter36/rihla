@@ -254,3 +254,27 @@ test('the fixed appointment stays in the summary and payload until explicitly re
   [{date:'2027-05-05',title:'Museum',place:'Museum',start:600,duration:60}]);
  assert.equal(fields.bookingSummary({...form,fixed:[]}), '');
 });
+
+test('short stays are durations, but a departure offset alone is not a stay',()=>{
+ for(const [text,days] of [['بعد أسبوع لمدة يومين',2],['ليوم واحد في دبي',1],['يومان في جدة',2],
+  ['بعد يومين لمدة ٣ أيام',3],['يوم واحد في الرياض',1],['لمدة ليلتين',undefined],
+  ['بعد يومين',undefined],['قبل يوم واحد',undefined],['خلال يومين',undefined],['يوم الجمعة',undefined],['بعد أسبوع أو أسبوعين',undefined],['٣ أيام أو أكثر',undefined],['بعد مرور يومين',undefined]]){
+  const form=fields.infer({choices:true},text);
+  const input=flexibleRequest(fields.forSubmission(form),'id');
+  assert.equal(input.durationDays,days,text);
+  assert.equal(input.travelerScenario.preferences,text);
+ }
+});
+test('ranges, alternatives and separate city stays never become a single fixed trip length',()=>{
+ const original=fields.infer({choices:true},'٥ أيام في مدريد');
+ for(const text of ['من ٣ إلى ٥ أيام','بين ثلاثة وخمسة أيام','٣ أو ٤ أيام','٣–٥ أيام','٣ - ٥ أيام',
+  'أسبوع أو أسبوعين','٣ أيام في مدريد و٤ أيام في برشلونة','يومين في دبي ويومين في أبوظبي',
+  'أسبوع في مدريد ثم ٣أيام في برشلونة','ما بين يومين وأسبوع']){
+  const form=fields.infer(original,text);
+  const input=flexibleRequest(fields.forSubmission(form),'id');
+  assert.equal(Object.hasOwn(input,'durationDays'),false,text);
+  assert.equal(input.travelerScenario.preferences,text);
+  const manual=fields.manual(form,'durationDays',{durationDays:4});
+  assert.equal(fields.infer(manual,text+' مع العائلة').durationDays,4);
+ }
+});

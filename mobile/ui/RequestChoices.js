@@ -4,7 +4,7 @@ import {Txt,Button} from './components';
 import {TravelDates} from './TripChoices';
 import {Stepper} from './screens/PreferenceEditor';
 const {color:c}=require('./tokens.cjs');
-const {fullDate,monthYear}=require('./format.cjs');
+const {daysCount,fullDate,monthYear}=require('./format.cjs');
 const {nextRange}=require('./written-trip.cjs');
 const {range,durationNotice}=require('./general-entry.cjs');
 const {localToday}=require('./picker-model.cjs');
@@ -148,7 +148,7 @@ export default function RequestChoices({form:f,onChange:change,Field,Fixed,More}
   {f.writing&&f.routeHint&&<Button title="تأكيد المسار" onPress={()=>change(confirmRoute(f))}/>}
   <Group {...common} name="تاريخ السفر" value={f.writtenWhen||f.month||[fullDate(f.startDate),fullDate(f.lastDate)].filter(Boolean).join(' — ')||f.when}><Dates {...controls}/></Group>
   {!!notice&&<Txt weight="semibold">{notice}</Txt>}
-  {!(f.startDate&&f.lastDate)&&<Group {...common} name="كم المدة؟" value={f.durationDays&&f.durationDays+' أيام'}>
+  {!(f.startDate&&f.lastDate)&&<Group {...common} name="كم المدة؟" value={f.durationDays&&daysCount(f.durationDays)}>
    <Grid items={Object.keys(days)} selected={Object.keys(days).filter(k=>days[k]===f.durationDays)} pick={key=>put('durationDays',{durationDays:days[key]})}/>
    {!!f.durationDays&&<Stepper label="مدة الرحلة بالأيام" min={1} max={14} value={f.durationDays} onChange={durationDays=>put('durationDays',{durationDays})}/>}
   </Group>}

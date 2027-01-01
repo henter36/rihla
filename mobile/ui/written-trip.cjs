@@ -3,19 +3,36 @@ const months=['يناير','فبراير','مارس','أبريل','مايو','ي
 const plain=s=>s.replace(/[أإآ]/g,'ا');
 const durations=new Map([['ثلاثة',3],['اربعة',4],['خمسة',5],['ستة',6],['سبعة',7],['ثمانية',8],['تسعة',9],['عشرة',10]]);
 const offsets=new Set(['بعد','قبل','خلال','منذ']);
+const stayWords=new Map([['يومين',2],['يومان',2],['اسبوع',7],['اسبوعا',7],['اسبوعين',14],['اسبوعان',14]]);
+const dayUnits=new Set(['ايام','يوما','يوم']);
+const connectors=new Set(['الى','حتى','و','-','–','—']);
+function stayLength(count,next){
+ if(stayWords.has(count))return stayWords.get(count);
+ if(count==='يوم'&&next==='واحد')return 1;
+ const joined=/^(\d{1,2})(?:ايام|يوما|يوم)$/u.exec(count);
+ if(joined)return Number(joined[1]);
+ if(!dayUnits.has(next))return null;
+ return durations.get(count)??(/^\d+$/u.test(count)?Number(count):null);
+}
+const qualifiers=new Set(['او','ليس','لا','مو','غير','بعدها','بدون','دون','مرور']);
+const quantity=word=>durations.has(word)||/^\d+$/u.test(word);
 function duration(text){
- const words=text.split(/\s+/);
+ const words=text.replace(/[-–—]/gu,' $& ').split(/\s+/);
+ let days=null;
  for(const [index,word] of words.entries()){
-  if(offsets.has(words[index-1]?.replace(/^و/u,'')))continue;
-  const count=word.replace(/^ل(?=اسبوع|\d)/u,'');
-  if(count==='اسبوعين'||count==='اسبوعان')return 14;
-  if(count==='اسبوع'||count==='اسبوعا')return 7;
-  const joined=/^(\d{1,2})(?:ايام|يوما|يوم)$/u.exec(count);
-  if(!joined&&!['ايام','يوما','يوم'].includes(words[index+1]))continue;
-  const number=durations.get(count)??Number(joined?.[1]??count);
-  if(Number.isInteger(number)&&number>=1&&number<=14)return number;
+  const previous=words[index-1];
+  if(offsets.has(previous?.replace(/^و/u,'')))continue;
+  const count=word.replace(/^و/u,'').replace(/^ل(?=اسبوع|يوم|\d)/u,'');
+  const length=stayLength(count,words[index+1]);
+  if(length===null)continue;
+  // A range or separate stays belong in the prose, not a single binding trip duration.
+  if(days!==null||length<1||length>14)return null;
+  if(qualifiers.has(previous)||words[index+(dayUnits.has(words[index+1])?2:1)]==='او')return null;
+  if(connectors.has(previous)&&quantity(words[index-2]))return null;
+  if(word.startsWith('و')&&quantity(previous))return null;
+  days=length;
  }
- return null;
+ return days;
 }
 function when(text){
  const words=text.split(/\s+/);
