@@ -10,6 +10,11 @@ function caption(row){
  if(!row.leg)return label(row.title);
  return row.from&&row.to?'من '+label(row.from)+' إلى '+label(row.to):label(row.title)||'انتقال';
 }
+function clockRange(row){
+ if(row.start&&row.end)return 'من '+row.start+' إلى '+row.end;
+ if(row.end)return 'حتى '+row.end;
+ return row.start||'وقت غير محدد';
+}
 function Choice({option,selected,onSelect}){
  const {mode,duration,meters,excess,available}=option;
  const blocked=!available||excess!==0;
@@ -54,8 +59,9 @@ export default function DayRouteMap({day}){
     </View>
     <View style={s.content}>
      <Txt weight="bold">{caption(r)}</Txt>
-     <Txt>{r.start||'وقت غير محدد'}{r.leg?' · '+modeLabel(r.mode):''}</Txt>
-     {r.leg&&<Button variant="quiet" title={(active===r.id?'إخفاء تفاصيل المقطع ':'تفاصيل المقطع ')+(i+1)}
+     <Txt>{clockRange(r)}{r.leg?' · '+modeLabel(r.mode):''}</Txt>
+     {r.leg&&!simulation&&<Txt>لا تتوفر مقارنة للوسائل</Txt>}
+     {r.leg&&simulation&&<Button variant="quiet" title={(active===r.id?'إخفاء تفاصيل المقطع ':'تفاصيل المقطع ')+(i+1)}
       onPress={()=>select(active===r.id?null:r.id)}/>}
      {r.leg&&active===r.id&&<Comparison key={JSON.stringify(r)} row={r}/>}
     </View>

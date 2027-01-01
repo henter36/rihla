@@ -30,9 +30,12 @@ function range(form,change){
  return next;
 }
 function durationNotice(form){
- if(!form.durationDays||!form.startDate||!form.lastDate)return '';
+ const hint=form.manual?.durationDays?null:form.durationHint;
+ const length=form.durationDays||hint;
+ if(!length||!form.startDate||!form.lastDate)return '';
  const difference=daysBetween(form.startDate,form.lastDate);
- if(difference===null||difference<0||difference+1===form.durationDays)return '';
+ if(difference===null||difference<0||difference+1===length)return '';
+ if(!form.durationDays)return 'المدة حسب التواريخ المحددة · '+daysCount(difference+1)+' · ورد في النص '+daysCount(length)+'.';
  return 'المدة حسب التواريخ المحددة · '+daysCount(difference+1)+' بدلًا من '+daysCount(form.durationDays)+'. لتغيير المدة عدّل تاريخ السفر.';
 }
 function flexibleRequest(form,requestId){
