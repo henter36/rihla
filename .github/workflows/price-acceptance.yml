@@ -2,7 +2,7 @@ name: Chrome traveler price readback
 on:
   push:
     branches: ['ui/603-zero-price-chrome-proof']
-    paths: ['.github/workflows/dated-web-click-check.yml']
+    paths: ['.github/workflows/price-acceptance.yml']
 permissions:
   contents: read
 jobs:
@@ -46,10 +46,27 @@ jobs:
           google-chrome --version
           EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/general"
           mkdir -p "$RUNNER_TEMP/shots"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/check-traveler-answer.mjs')
+          s=p.read_text().replace(" async function check(returnUnknown=false){"," let priceCheck=0;\\n async function check(returnUnknown=false){".replace("\\n","\n"))
+          marker="  assert.equal(await unknown.getByTestId('listed-price').count(),0);"
+          assert s.count(marker)==1
+          p.write_text(s.replace(marker,marker+"""
+            await zero.evaluate(el=>el.scrollIntoView({block:'center'}));
+            await page.screenshot({path:join(process.env.RUNNER_TEMP,'shots',viewport.width+'-'+loss+'-'+(++priceCheck)+'.png')});"""))
+          PY
           node scripts/check-traveler-answer.mjs "$RUNNER_TEMP/general" --activities --expect-conflicts --recheck-receipt
+          git restore scripts/check-traveler-answer.mjs
           cd ..
       - name: Full merged suite
         run: |
           npm test > "$RUNNER_TEMP/suite" 2>&1 || { tail -100 "$RUNNER_TEMP/suite"; exit 1; }
           grep -E '^# (tests|pass|fail|skipped)' "$RUNNER_TEMP/suite"
           npm run contract:check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: price-shots
+          path: ${{ runner.temp }}/shots/*.png
+          retention-days: 1
