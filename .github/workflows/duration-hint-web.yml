@@ -1,4 +1,4 @@
-name: Chrome written trip duration
+name: Chrome duration confirmation
 on:
   push:
     branches: ['ui/603-duration-hint-web']
