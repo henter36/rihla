@@ -60,9 +60,11 @@ function listView(form) {
   const items = (form.fixed ?? []).map((a, i) => {
     const at = parseTime(a.start), end = at === null ? null : at + Number(a.duration);
     const day = dates.indexOf(a.date);
+    const prefix = day >= 0 ? `اليوم ${day + 1} · ` : '';
+    const date = flexible ? f.fullDate(a.date) : f.shortDate(a.date);
     return {key: `${a.date}-${a.start}-${i}`, index: i, title: a.title, place: a.place,
       ...(a.reviewBookingTime ? {reviewBookingTime:true} : {}),
-      when: `${day >= 0 ? `اليوم ${day + 1} · ` : ''}${flexible ? f.fullDate(a.date) : f.shortDate(a.date)} · من ${a.start} إلى ${f.clock(end) ?? ''}`,
+      when: `${prefix}${date} · من ${a.start} إلى ${f.clock(end) ?? ''}`,
       outside: !flexible && day < 0 ? 'خارج تواريخ الرحلة؛ احذفه أو عدّل التواريخ.' : null};
   });
   return {items, canAdd: dates.length > 0, note: flexible ? 'تغيير فترة السفر لا يغيّر تاريخ الموعد.' : 'لا يحرّكه رِحلة أبدًا: يُبنى اليوم حوله.'};
