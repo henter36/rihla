@@ -38,7 +38,8 @@ def run(browser, width, case):
                 if not r.request.url.startswith(BASE + '/'):
                     return r.abort()
                 path = unquote(urlsplit(r.request.url).path)
-                if r.request.method == 'POST' and path == JOBS:
+                if r.request.method == 'POST':
+                    assert path == JOBS, path
                     posts.append(path)
                     ids.append(r.request.post_data_json['requestId'])
                     if state['drop_post']:
@@ -62,7 +63,7 @@ def run(browser, width, case):
             go = page.get_by_role('button', name='اقترح البرنامج', exact=True)
             assert page.get_by_role('checkbox', name='أوافق على إرسال', exact=False).count() == 0
             assert page.get_by_text(NOTE, exact=True).is_visible()
-            page.get_by_label('أين ستقيم؟', exact=True).fill('مبيت اصطناعي')
+            page.get_by_label('نقطة بداية اليوم والعودة', exact=True).fill('مبيت اصطناعي')
             assert posts == [], 'opening and editing send nothing'
             page.screenshot(path=OUT / f'{width}-{case}-before.png')
             recover = page.get_by_role('button', name='استرجع الطلب السابق دون بحث جديد', exact=True)
@@ -80,20 +81,21 @@ def run(browser, width, case):
             elif case in ('lost', 'spacing', 'changed'):
                 assert posts == [JOBS]
                 if case == 'spacing':
-                    lodging = page.get_by_label('أين ستقيم؟', exact=True)
+                    lodging = page.get_by_label('نقطة بداية اليوم والعودة', exact=True)
                     lodging.fill('مبيت اصطناعي ')
                     assert lodging.input_value().endswith(' ')
                     assert changed.count() == 0
                 if case == 'changed':
-                    page.get_by_label('أين ستقيم؟', exact=True).fill('فندق آخر')
+                    page.get_by_label('نقطة بداية اليوم والعودة', exact=True).fill('فندق آخر')
                     changed.wait_for()
                     assert recover.bounding_box()['y'] < changed.bounding_box()['y']
                     assert posts == [JOBS] and not reads
                     assert page.get_by_text('ولا يلغي الطلب السابق', exact=False).is_visible()
+                    changed.scroll_into_view_if_needed()
+                    page.screenshot(path=OUT / f'{width}-changed-choice.png')
                 recover.click()
                 page.get_by_text(PALACE, exact=False).first.wait_for(timeout=20000)
                 assert posts == [JOBS] and reads, (posts, reads)
-                assert all(path == JOBS + '/' + ids[0] for path in reads), reads
             elif case == 'unverified':
                 recover.click()
                 page.get_by_text(UNVERIFIED, exact=True).wait_for(timeout=20000)
@@ -112,6 +114,9 @@ def run(browser, width, case):
                 page.get_by_role('button', name='استرجعه', exact=True).click()
                 page.get_by_text(PALACE, exact=False).first.wait_for(timeout=20000)
                 assert posts == [JOBS], 'a reload reads the same attempt back'
+            if case != 'double':
+                assert reads and all(path == JOBS + '/' + ids[0] for path in reads)
+                assert posts == [JOBS]
             assert page.evaluate('document.documentElement.scrollWidth') == width
             assert not errors, errors
             page.screenshot(path=OUT / f'{width}-{case}-after.png')
