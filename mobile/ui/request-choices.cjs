@@ -54,7 +54,8 @@ function confirmRoute(form){
 function infer(form,preferences){
  const manual=form.manual??{};
  const text=normal(preferences).replace(/[٠-٩]/g,n=>'٠١٢٣٤٥٦٧٨٩'.indexOf(n));
- return {...form,preferences,...routeFields(text,form,manual),...suggestions(text,manual)};
+ const hints=suggestions(text,manual);
+ return {...form,preferences,...routeFields(text,form,manual),...hints,paceFromText:Boolean(hints.wholePace)};
 }
 function manual(form,key,value){
  const reset=key==='origin'||key==='destination'?{routeHint:null}:{};
@@ -77,6 +78,9 @@ function bookingSummary(form){
 }
 function forSubmission(form,zone){
  const next={...form,appointmentZone:form.appointmentZone||zone||undefined};
+ // A prose hint may highlight هدوء, but only a deliberate pace choice sets a numeric limit.
+ if(form.paceFromText&&!form.manual?.pace&&!form.manual?.wholePace)delete next.wholePace;
+ delete next.paceFromText;
  const ages=(form.ages??[]).slice(0,form.children);
  const extras=[];
  const choices=bookingChoices(form);
