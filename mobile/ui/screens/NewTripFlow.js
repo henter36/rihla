@@ -413,6 +413,18 @@ function DraftReview({dv,busy,startEdit,startRoute,onReset}){
  </>;
 }
 
+function PendingActions({busy,recover,changed,sendChanged,notice}){
+ return <Card style={s.gap}>
+  <Txt>لم نتأكد من نتيجة الطلب السابق. يمكنك استرجاعه ببياناته الأصلية.</Txt>
+  <Button title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={recover}/>
+  {changed&&<>
+   <Txt style={s.caption}>إرسال التعديلات يبدأ طلبًا جديدًا ولا يلغي الطلب السابق.</Txt>
+   {notice&&<Banner tone="info" text={notice}/>}
+   <Button variant="outline" title="أرسل طلبًا جديدًا بالتعديلات" disabled={busy} onPress={sendChanged}/>
+  </>}
+ </Card>;
+}
+
 export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
  const [fields,setFields]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
  const [step,setStep]=useState(initialStep(resume));// basics → generating → draft → route → review
@@ -453,13 +465,33 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  // #320: the server keeps the accepted request; this screen only reads its state while open.
  const timer=useRef(null),alive=useRef(true);
  useEffect(()=>()=>{alive.current=false;clearTimeout(timer.current)},[]);
- const forget=()=>{onAttempt?.(null);setAttempt(null);setAttemptKey(null)};
+ const pending=useRef(resume),previousKey=useRef(null);
+ const remember=(record,key)=>{
+  pending.current=record;
+  setAttempt(record?.requestId??null);setAttemptKey(key);
+  return onAttempt?.(record?.requestId??null,record?.destination,null,record);
+ };
+ const forget=()=>remember(null,null);
+ const restorePrevious=()=>{
+  const original=nt.previousPending(pending.current);
+  if(!original)return false;
+  remember(original,previousKey.current);
+  setWait(null);setStep('basics');
+  setError('تعذّر إكمال الطلب المعدّل. يمكنك استرجاع الطلب السابق.');
+  return true;
+ };
+ const missingJob=()=>{if(!restorePrevious())stopJob(gj.NOT_FOUND)};
  const stopJob=(text,status)=>{setWait(null);if(!api.operatorPilot){forget()}setError(api.operatorPilot?pilotStatusText(status):text);setStep('basics')};
  const [outcome,setOutcome]=useState(null);
  const follow=(status,id,n)=>{
   if(!alive.current)return;
   if(form.wholeJourney&&status?.requestId!==id){
    setWait(null);setError(api.operatorPilot?PILOT_PENDING:nt.UNVERIFIED);setStep('basics');return;
+  }
+  if(pending.current?.requestId===id&&pending.current.previous&&status?.requestId===id){
+   const {requestId,destination,savedAt}=pending.current;
+   pending.current=nt.pendingRecord(requestId,destination,savedAt);
+   onAttempt?.(id,destination,null,pending.current);
   }
   // A question, a partial plan or a plan that needs correcting (#557): shown, not saved.
   const review=localReview(api,status);
@@ -479,7 +511,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  };
  const poll=(id,n)=>api.jobStatus(id).then(st=>follow(st,id,n)).catch(e=>{
   if(!alive.current)return;
-  if(e?.status===404)return stopJob(gj.NOT_FOUND);
+  if(e?.status===404)return missingJob();
   timer.current=setTimeout(()=>poll(id,n+1),gj.pollDelay(n));// a dropped read is read again, never re-sent
  });
  // A server without the jobs route keeps the earlier single request (development server).
@@ -496,20 +528,33 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   setStep('generating');setBusy(true);setError('');
   return api.jobStatus(id).then(st=>follow(st,id,0)).catch(e=>{
    if(gj.routeMissing(e))return readDraft(id);
-   if(e?.status===404)return stopJob(gj.NOT_FOUND);
+   if(e?.status===404)return missingJob();
    throw e;
   }).catch(()=>{setError(api.operatorPilot?PILOT_PENDING:nt.UNVERIFIED);setStep('basics')}).finally(()=>{setBusy(false);sending.current=false});
  };
  const send=()=>{
   known.current=ap.emptyKnown();setStep('generating');setWait(null);
   const key=nt.attemptKey(form);
-  let id=null;
-  call(api.requestId().then(({requestId})=>{id=requestId;setAttempt(requestId);setAttemptKey(key);const body=nt.buildRequest(form,requestId);return Promise.resolve(onAttempt?.(requestId,form.destination)).then(()=>submit(body))}),
+  let id=null,submitted=false;
+  const start=async({requestId})=>{
+   const body=nt.buildRequest(form,requestId);
+   const record=nt.pendingRecord(requestId,form.destination);
+   if(attempt&&pending.current?.requestId===attempt){
+    previousKey.current=attemptKey;
+    record.previous=nt.previousPending({...record,previous:pending.current});
+   }
+   id=requestId;
+   await remember(record,key);
+   submitted=true;
+   return submit(body);
+  };
+  call(api.requestId().then(start),
    r=>r.draft?showDraft(r.draft,id):follow(r.status,id,0),
    e=>{
-    if(e.code===PILOT_INPUT_ERROR){forget();setError(api.calibrationLabel??PILOT_CASE)}
+    if(attempt&&!id){setError('تعذّر بدء الطلب المعدّل. يمكنك استرجاع الطلب السابق.')}
+    else if(e.code===PILOT_INPUT_ERROR){forget();setError(api.calibrationLabel??PILOT_CASE)}
     else if(api.operatorPilot){setError(id===null?nt.generationError(e):PILOT_PENDING)}
-    else if(refused(e)){forget()}
+    else if((!submitted||refused(e))&&!restorePrevious()){forget()}
     setStep('basics');
    }).finally(()=>{sending.current=false});
  };
@@ -521,13 +566,13 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   if(problem){setError(problem);return}
   sending.current=true;
   // A request reopened after a reload has no key here: it is read back too, never replaced unasked.
-  if(attempt&&(api.operatorPilot||attemptKey===null||attemptKey===nt.attemptKey(form)))return readBack(attempt);
-  if(attempt){forget()}
+  if(attempt)return readBack(attempt);
   send();
  };
  const startOver=()=>{
-  if(sending.current||api.operatorPilot){return}
-  sending.current=true;forget();setError('');send();
+  if(sending.current||api.operatorPilot||!attempt||!nt.changedAttempt(form,attemptKey))return;
+  // Keep the previous recovery handle until the new request gets its own ID.
+  sending.current=true;send();
  };
  // Reopened after the app closed (#320): read the same request back once; a miss is explained, not retried.
  const begin=useRef(null);
@@ -538,7 +583,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   setBusy(true);
   api.jobStatus(id).then(st=>follow(st,id,0)).catch(e=>{
    if(gj.routeMissing(e))return legacyResume(id);
-   if(e?.status===404)return stopJob(gj.NOT_FOUND);
+   if(e?.status===404)return missingJob();
    setError(api.operatorPilot?PILOT_PENDING:nt.resumeError(e));setStep('basics');
   }).finally(()=>setBusy(false));
  };
@@ -685,11 +730,12 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    {formError&&form.destination.trim()!==''&&<Txt style={s.caption}>{formError}</Txt>}
    {previewOnly&&!form.choices&&previewControl}
    {!previewOnly&&<>
+   {attempt?<PendingActions busy={busy} recover={checkPrevious} sendChanged={startOver}
+    changed={!api.operatorPilot&&nt.changedAttempt(form,attemptKey)} notice={api.chargeNotice}/>:<>
    {api.chargeNotice&&<Banner tone="info" text={api.chargeNotice}/>}
    <Button title="اقترح البرنامج" disabled={busy||!!formError} onPress={generate}/>
    <Txt style={s.caption}>{nt.SEND_NOTE}</Txt>
-   {attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={checkPrevious}/>}
-   {!api.operatorPilot&&attempt&&error===nt.UNVERIFIED&&<Button variant="quiet" title="ابدأ طلبًا جديدًا" disabled={busy||!!formError} onPress={startOver}/>}</>}</>}
+   </>}</>}</>}
 
   {step==='generating'&&<GenerationProgress wait={wait} onCancel={onCancel}/>}
 

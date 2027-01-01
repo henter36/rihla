@@ -33,7 +33,7 @@ def fill(page):
     page.get_by_role('button',name='2026-12-23').last.click()
     click('زيادة البالغون')
     click('أعدّ رحلتي')
-    page.get_by_label('أين ستقيم؟',exact=True).fill('مبيت اصطناعي')
+    page.get_by_label('نقطة بداية اليوم والعودة',exact=True).fill('مبيت اصطناعي')
     click('تفاصيل إضافية','button',False)
     click('ثقافة','checkbox')
     click('مكثف','radio')

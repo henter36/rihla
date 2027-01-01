@@ -51,7 +51,11 @@ test('real server: an unknown or ended draft answers 404 GENERATION_DRAFT_UNAVAI
 test('screens: kept on generate, cleared on save or dismiss and on sign-out; resume reads once, never generates', () => {
   const flow = read('mobile/ui/screens/NewTripFlow.js'), shell = read('mobile/ui/AppShell.js'), store = read('mobile/ui/offline-store.js'), trips = read('mobile/ui/screens/TripsScreen.js');
   // Kept (and, on the synthetic web host, written to the tab) before the request is sent (#607).
-  assert.match(flow, /setAttempt\(requestId\);setAttemptKey\(key\);const body=nt\.buildRequest\(form,requestId\);return Promise\.resolve\(onAttempt\?\.\(requestId,form\.destination\)\)\.then\(\(\)=>submit\(body\)\)/);
+  const start = flow.slice(flow.indexOf(' const start=async({requestId})'),flow.indexOf('  call(api.requestId().then(start)'));
+  assert.match(start, /const body=nt\.buildRequest\(form,requestId\);/);
+  assert.match(start, /const record=nt\.pendingRecord\(requestId,form\.destination\);/);
+  assert.match(start, /await remember\(record,key\);\s*submitted=true;\s*return submit\(body\);/);
+  assert.match(flow, /setAttempt\(record\?\.requestId\?\?null\);setAttemptKey\(key\);\s*return onAttempt\?\.\(record\?\.requestId\?\?null,record\?\.destination,null,record\);/);
   assert.match(flow, /onAttempt\?\.\(null\);onSaved\(/);
   const resume = flow.slice(flow.indexOf('begin.current=()=>{'), flow.indexOf('useEffect(()=>begin.current(),[]);'));
   assert.match(resume, /api\.jobStatus\(id\)/);

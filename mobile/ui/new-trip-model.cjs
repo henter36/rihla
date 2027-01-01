@@ -69,8 +69,12 @@ function attemptKey(form, now = Date.now()) {
   // Use the exact serialized request, with a constant placeholder for the per-attempt id.
   return JSON.stringify(buildRequest(form, '00000000-0000-4000-8000-000000000000', now));
 }
+// A resumed attempt stores no original fields. Never infer a change from defaults.
+function changedAttempt(form, key, now = Date.now()) {
+  return key != null && !check(form, now) && attemptKey(form, now) !== key;
+}
 const SEND_NOTE = 'عند الضغط، تُرسل بيانات الرحلة الحالية لإعداد البرنامج.';
-const UNVERIFIED = 'تعذّر التحقق من طلبك السابق، ولم نرسل طلبًا جديدًا. استرجعه بعد قليل، أو ابدأ طلبًا جديدًا.';
+const UNVERIFIED = 'تعذّر التحقق من طلبك السابق، ولم نرسل طلبًا جديدًا. حاول استرجاعه بعد قليل.';
 
 function buildRequest(form, requestId, now = Date.now()) {
   return buildFields(form, requestId, now, form.wholeJourney ? gf.buildWholeGeneration : gf.buildGeneration);
@@ -284,6 +288,13 @@ function readPending(text, now = Date.now()) {
   const age = now - p.savedAt;
   return age >= 0 && age <= PENDING_TTL_MS ? p : null;
 }
+// Only the immediate predecessor, with its original expiry, while a replacement is uncertain.
+function previousPending(record, now = Date.now()) {
+  const p = record?.previous;
+  if (!p || p.requestId === record.requestId || p.savedAt > record.savedAt) return null;
+  const valid = readPending(JSON.stringify(p), now);
+  return valid ? pendingRecord(valid.requestId, valid.destination, valid.savedAt) : null;
+}
 function pendingView(p) {
   const where = p.destination ? `«${p.destination}»` : 'رحلتك';
   return {title: `برنامج ${where} كان قيد الإعداد`, text: 'نتحقق من حالة طلبك ونسترجع البرنامج دون إعادة البحث.', cta: 'استرجعه', dismiss: 'تجاهله'};
@@ -301,5 +312,5 @@ function resumeError(e) {
   return generationError(e);
 }
 
-module.exports = {previewRequest,MAX_PARTY, initialForm, buildRequest, attemptKey, SEND_NOTE, UNVERIFIED, check, endDate, zoneFor, zoneOf, draftView, draftSummary, generationError, editError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS,
-  PENDING_TTL_MS, pendingRecord, dayHours, setDayHour, readPending, pendingView, resumeError, reopenOnReturn};
+module.exports = {previewRequest,MAX_PARTY, initialForm, buildRequest, attemptKey, changedAttempt, SEND_NOTE, UNVERIFIED, check, endDate, zoneFor, zoneOf, draftView, draftSummary, generationError, editError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS,
+  PENDING_TTL_MS, pendingRecord, previousPending, dayHours, setDayHour, readPending, pendingView, resumeError, reopenOnReturn};

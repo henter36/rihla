@@ -65,18 +65,28 @@ test('one attempt per set of sent values', () => {
 test('a second press reads the same attempt back; only a refusal or new inputs start another', () => {
   const generate = flow.slice(flow.indexOf(' const generate=()=>{'), flow.indexOf(' const startOver='));
   assert.match(generate, /if\(sending\.current\)return;\n[^]*?if\(problem\)\{setError\(problem\);return\}\n {2}sending\.current=true;/);
-  assert.match(generate, /if\(attempt&&\(api\.operatorPilot\|\|attemptKey===null\|\|attemptKey===nt\.attemptKey\(form\)\)\)return readBack\(attempt\);/);
-  assert.match(flow, /else if\(refused\(e\)\)\{forget\(\)\}\s*setStep\('basics'\);/);
+  assert.match(generate, /if\(attempt\)return readBack\(attempt\);/);
+  assert.match(flow, /if\(attempt&&!id\)/);
+  assert.match(flow, /if\(\(!submitted\|\|refused\(e\)\)&&!restorePrevious\(\)\)\{forget\(\)\}/);
   assert.match(flow, /const refused=e=>e!=null&&e\.status>=400&&e\.status<500&&e\.status!==408&&e\.status!==429;/);
   const readBack = flow.slice(flow.indexOf(' const readBack=id=>{'), flow.indexOf(' const send=()=>{'));
   assert.doesNotMatch(readBack, /requestId\(|acceptJob|generate\(/, 'reading back never sends');
   assert.match(readBack, /\.catch\(\(\)=>\{setError\(api\.operatorPilot\?PILOT_PENDING:nt\.UNVERIFIED\);setStep\('basics'\)\}\)/);
 });
 
-test('an unverifiable attempt is said plainly; a new one starts only from its own button', () => {
+test('only a validated change to the transmitted payload offers a separate new request', () => {
   assert.match(nt.UNVERIFIED, /لم نرسل طلبًا جديدًا/);
-  assert.match(flow, /\{!api\.operatorPilot&&attempt&&error===nt\.UNVERIFIED&&<Button variant="quiet" title="ابدأ طلبًا جديدًا"/);
-  assert.match(flow, /const startOver=\(\)=>\{\n {2}if\(sending\.current\|\|api\.operatorPilot\)\{return\}\n {2}sending\.current=true;forget\(\);setError\(''\);send\(\);\n \};/);
+  const form = {...nt.initialForm(NOW), destination: 'إسطنبول', basePlace: 'فندق'};
+  const key = nt.attemptKey(form, NOW);
+  assert.equal(nt.changedAttempt(form, key, NOW), false);
+  assert.equal(nt.changedAttempt({...form, basePlace: 'فندق '}, key, NOW), false);
+  assert.equal(nt.changedAttempt({...form, destination: ''}, key, NOW), false);
+  assert.equal(nt.changedAttempt(form, null, NOW), false);
+  assert.equal(nt.changedAttempt({...form, adults: 2}, key, NOW), true);
+  assert.equal(nt.changedAttempt({...form, adults: 2}, key, Date.parse(form.startDate+'T23:00:00Z')), false);
+  const changed = flow.slice(flow.indexOf(' const startOver='), flow.indexOf(' // Reopened after'));
+  assert.match(changed, /sending\.current\|\|api\.operatorPilot\|\|!attempt\|\|!nt\.changedAttempt/);
+  assert.doesNotMatch(changed, /forget\(/);
 });
 
 test('a press re-checks the form first, so a stale enabled button never locks or throws', () => {
@@ -88,4 +98,14 @@ test('a press re-checks the form first, so a stale enabled button never locks or
   assert.throws(() => nt.attemptKey(form, later));
   const g = flow.slice(flow.indexOf('const generate=()=>{'));
   assert.match(g, /^const generate=\(\)=>\{\n {2}if\(sending\.current\)return;\n(?: {2}\/\/[^\n]*\n)+ {2}const problem=nt\.check\(form\);\n {2}if\(problem\)\{setError\(problem\);return\}\n {2}sending\.current=true;/);
+});
+
+test('replacement fallback has no form data, nested history or extended expiry', () => {
+  const old = nt.pendingRecord('11111111-1111-4111-8111-111111111111', 'Madrid', NOW);
+  const current = nt.pendingRecord('22222222-2222-4222-8222-222222222222', 'Seville', NOW + 1000);
+  const record = {...current, previous: {...old, previous: old, body: 'private'}};
+  assert.deepEqual(nt.previousPending(record, NOW+2000), old);
+  assert.equal(nt.previousPending(record, NOW+nt.PENDING_TTL_MS+1), null);
+  assert.equal(nt.previousPending({...current,previous:current}, NOW+2000), null);
+  assert.equal(nt.previousPending({...current,previous:{...old,requestId:'bad'}}, NOW+2000), null);
 });

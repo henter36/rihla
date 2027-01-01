@@ -428,8 +428,8 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
   try{store?.saveChecks?.(next)}catch{/* device storage unavailable: the tick lasts until the app closes */}
  };
  // flexible: the exact flexible request body, so it is read back as sent (unified-fixture-client).
- const pending={record:pendingRecord,remember:(requestId,destination,flexible=null)=>{
-  const record=requestId?{...nt.pendingRecord(requestId,destination),...(flexible?{flexible:{body:flexible}}:{})}:null;
+ const pending={record:pendingRecord,remember:(requestId,destination,flexible=null,dated=null)=>{
+  const record=dated??(requestId?{...nt.pendingRecord(requestId,destination),...(flexible?{flexible:{body:flexible}}:{})}:null);
   setPendingRecord(record);
   const text=record&&JSON.stringify(record);
   try{if(record)store?.savePending(text);else store?.clearPending()}catch{/* device storage unavailable: the flow still works */}

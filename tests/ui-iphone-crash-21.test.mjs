@@ -28,7 +28,9 @@ test('a resume of an unknown request explains, keeps the destination and sends n
   const flow = src('mobile/ui/screens/NewTripFlow.js');
   // The resumed form starts from the saved destination; a 404 stops the job, it does not generate.
   assert.match(flow, /resume\?\{\.\.\.nt\.initialForm\(\),destination:resume\.destination\}/);
-  assert.match(flow, /if\(e\?\.status===404\)return stopJob\(gj\.NOT_FOUND\);/);
+  const resume = flow.slice(flow.indexOf('begin.current=()=>{'), flow.indexOf('useEffect(()=>begin.current(),[]);'));
+  assert.match(resume, /if\(e\?\.status===404\)return missingJob\(\);/);
+  assert.match(flow, /const missingJob=\(\)=>\{if\(!restorePrevious\(\)\)stopJob\(gj\.NOT_FOUND\)\}/);
 });
 
 test('a render error in the new-trip flow or the saved model trip shows a message, not a closed app', () => {
