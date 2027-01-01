@@ -108,6 +108,8 @@ test('native archive replay saves a draft and exercises alternatives, fixed visi
  const proof=await replay(f);
  assert.equal(proof.status,'passed');assert.equal(proof.source,'synthetic_archive');
  assert.equal(proof.savedPreviously,false);assert.equal(proof.initialRevision,2);
+ assert.deepEqual(proof.sourceAnswerContent,{...claim.review.content,reopenedProjectionUnchanged:true,initialSavedViewMatched:true});
+ assert.deepEqual(proof.sourceAnswerContent.program.scheduledPrices,{pricesProvided:0,pricesUnknown:4,pricesZero:0,pricesWithoutObservedAt:0});
  assert.equal(proof.finalRevision,6);assert.equal(proof.days,3);
  assert.equal(proof.travel.status,'saved');assert.equal(proof.lodging.status,'saved');assert.equal(proof.visitTime.status,'saved');
  assert.deepEqual(proof.appointments,{owned:1,represented:1,rejected:1,structuralRejected:1,unresolved:0});
@@ -121,6 +123,9 @@ test('native archive replay saves a draft and exercises alternatives, fixed visi
 test('existing edited trip is opened at its actual revision; exercises do not overwrite its source revision',async t=>{
  const f=await setup(t,{saved:true}),before=contents(f.directory),proof=await replay(f);
  assert.equal(proof.savedPreviously,true);assert.equal(proof.initialRevision,f.trip.revision);
+ assert.equal(proof.sourceAnswerContent.originalFieldsPreserved,true);
+ assert.equal(proof.sourceAnswerContent.reopenedProjectionUnchanged,true);
+ assert.equal(proof.sourceAnswerContent.initialSavedViewMatched,null);
  assert.equal(proof.finalRevision,proof.initialRevision+proof.exactReplays);
  assert.deepEqual(contents(f.directory),before);assert.equal(f.calls(),1);
 });
@@ -327,11 +332,14 @@ test('shared copy capability is bounded to selected request, hides other saved t
   assert.deepEqual(api.trips.list(),[trip]);
   const command={tripId:trip.id,baseRevision:trip.revision,activityId:choice.id,proposedStart:choice.proposedStart};
   const edit=api.trips.previewEdit(command),applied=api.trips.approveEdit(command,edit.previewFingerprint);
-  const final=api.trips.get(trip.id),raw=api.result(f.requestId).response;
+  const final=api.trips.get(trip.id),raw=api.result(f.requestId);
+  assert.deepEqual(trip.view,raw.travelerAnswer.view);
   settings.reopen();
   assert.deepEqual(api.trips.list(),[final]);
   assert.deepEqual(api.trips.approveEdit(command,edit.previewFingerprint),applied);
-  assert.deepEqual(api.result(f.requestId).response,raw);
+  const recoveredRaw=api.result(f.requestId);
+  assert.deepEqual(recoveredRaw.response,raw.response);
+  assert.deepEqual(recoveredRaw.travelerAnswer.view,raw.travelerAnswer.view);
   assertScoped(settings,f);
   await Promise.resolve();
   return {revision:final.revision};
