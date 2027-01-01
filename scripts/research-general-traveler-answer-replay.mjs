@@ -15,9 +15,11 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
 import {readGeneralOperatorStore} from './research-general-operator-readback.mjs';
+import {nativeAnswerContentDiagnostics} from './research-native-answer-diagnostics.mjs';
 import {openGeneralOperatorAccess} from '../server/reference-general-operator-access.mjs';
 import {fail,jsonHash,uuid} from '../server/reference-general-rehearsal-record.mjs';
 import {readTravelerAnswerTripRecord} from '../server/reference-traveler-trip-record.mjs';
+import {readTravelerAnswer} from '../server/reference-traveler-answer-read.mjs';
 
 const invalid=()=>fail('GENERAL_NATIVE_REPLAY_INVALID');
 const mismatch=()=>fail('GENERAL_NATIVE_REPLAY_SOURCE_CHANGED');
@@ -101,8 +103,8 @@ function copiedState(directory,file,owner,requestId){
   // No new request, receipt, reservation, diagnostic or grant on the copy.
   const claims=db.prepare('SELECT * FROM general_operator_requests ORDER BY request_id').all();
   const grants=db.prepare('SELECT * FROM general_operator_grants ORDER BY grant_id').all();
-  const current=saved[0];
-  return {model:JSON.parse(row.snapshot).requestBody.model,appointments:JSON.parse(row.snapshot).context.ownedAppointments,
+  const current=saved[0],snapshot=JSON.parse(row.snapshot);
+  return {model:snapshot.requestBody.model,appointments:snapshot.context.ownedAppointments,taskIdentity:snapshot.taskIdentity,
    saved:current?{id:current.id,revision:current.revision}:null,converted:convertedLink(db,owner,current),ledger:jsonHash({claims,grants})};
  }finally{db.close()}
 }
@@ -350,6 +352,7 @@ function exerciseCopy({access,owner,reopen},initial,row,phase,fullOptions,conver
   const api=access.forOwner(owner),state=api.recover(row.requestId),raw=api.result(row.requestId);
   assert.equal(state.receipt.receiptId,row.receiptId);
   assert.equal(raw.travelerAnswer.status,'projected');
+  const sourceAnswerContent=nativeAnswerContentDiagnostics(readTravelerAnswer(initial,raw.response),raw.travelerAnswer.view);
   phase('save_read');
   const saved=api.trips.save(row.requestId,state.binding,'draft');
   const first=api.trips.get(saved.trip.id);
@@ -381,13 +384,17 @@ function exerciseCopy({access,owner,reopen},initial,row,phase,fullOptions,conver
   for(const {replay} of edits)if(replay)assert.deepEqual(
    reopened.trips.approveEdit(replay.command,replay.fingerprint),replay.saved);
   assert.deepEqual(reopened.trips.get(first.id),final);
-  assert.deepEqual(reopened.result(row.requestId).response,raw.response);
+  const recoveredRaw=reopened.result(row.requestId);
+  assert.deepEqual(recoveredRaw.response,raw.response);
+  assert.deepEqual(recoveredRaw.travelerAnswer.view,raw.travelerAnswer.view);
   assert.equal(reopened.recover(row.requestId).receipt.receiptId,row.receiptId);
   assert.equal(reopened.trips.save(row.requestId,state.binding,'draft').trip.id,first.id);
   assert.deepEqual(currentArchiveView(final,raw,initial,row,convertedProjection),originalView);
   return {savedPreviously:initial.saved!==null,initialRevision:first.revision,finalRevision:final.revision,
    ...(initial.converted?{convertedFromSavedDraft:true}:{}),
    days:final.view.days.length,entries:entries(final).length,
+   // An already edited or converted draft is not required to equal the original projection.
+   sourceAnswerContent:{...sourceAnswerContent,reopenedProjectionUnchanged:true,initialSavedViewMatched:initial.saved===null?true:null},
    ...(fullOptions?{optionMode:'all_groups_sequential'}:{}),travel:travelEdit.proof,lodging:lodgingEdit.proof,visitTime:timeEdit.proof,
    activityEdit:{...activityEdit.proof,kind:activityEdit.replay?.command.kind??null},appointments:fixed,
    conflicts:codes(final.review.conflicts),unresolved:codes(final.review.unresolved),

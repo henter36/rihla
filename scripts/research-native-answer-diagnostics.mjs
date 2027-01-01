@@ -20,6 +20,7 @@ function originalFieldsMatch(original,projection){
 function prices(rows,key){
  const given=rows.map(row=>row[key]).filter(price=>price!==null);
  return {pricesProvided:given.length,pricesUnknown:rows.length-given.length,
+  pricesZero:given.filter(price=>price.amount===0).length,
   pricesWithoutObservedAt:given.filter(price=>!text(price.observedAt)).length};
 }
 function segmentCounts(segment){
@@ -58,10 +59,11 @@ function evidenceCounts(answer){
  return totals;
 }
 export function nativeAnswerContentDiagnostics(answer,view){
+ const schedule=answer.days.flatMap(day=>day.schedule),ideas=answer.days.flatMap(day=>day.optionalIdeas);
  return {originalFieldsPreserved:originalFieldsMatch(answer,view),
   travel:{outbound:segmentCounts(answer.outbound),return:segmentCounts(answer.return),intercity:answer.intercity.map(segment=>segmentCounts(segment))},
   lodging:lodgingCounts(answer.lodging),
-  program:{entries:answer.days.reduce((count,day)=>count+day.schedule.length,0),
-   optionalIdeas:answer.days.reduce((count,day)=>count+day.optionalIdeas.length,0),reportedUnknowns:answer.unresolved.length},
+  program:{entries:schedule.length,optionalIdeas:ideas.length,reportedUnknowns:answer.unresolved.length,
+   scheduledPrices:prices(schedule,'price'),optionalPrices:prices(ideas,'price')},
   evidence:evidenceCounts(answer)};
 }
