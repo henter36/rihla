@@ -17,7 +17,7 @@ export function periodDisplay(model,input){
 export function answerSummary(model){
  const {id,revision,requestId,view}=model;
  const progress={done:null,total:null};
- return {id,revision,requestId,kind:'private_reference_trip',phase:'before',...(model.proposedDates?{proposedDates:true}:{}),
+ return {id,revision,requestId,...(model.readOnly?{readOnly:true}:{}),kind:'private_reference_trip',phase:'before',...(model.proposedDates?{proposedDates:true}:{}),
   destination:view.stops.map(s=>s.city).join(' — ')||model.destination||view.days[0]?.city||'رحلتي',
   startDate:model.startDate,endDate:model.endDate,zone:view.days[0]?.zone??null,
   draftStage:'draft',travelers:null,travelerParty:null,actionCount:0,image:null,stages:{plan:progress,book:progress,link:progress,manage:progress}};

@@ -26,6 +26,18 @@ async function deniedWrites(page,base,id,requestId){
   assert.equal(response.status(),403,path);
  }
 }
+async function checkOriginal(page,button,shot){
+ await button('العودة إلى رحلاتي').click();
+ await button('عرض المسودة الأصلية').click();
+ await page.getByText('المسودة الأصلية قبل اعتماد التواريخ',{exact:true}).waitFor();
+ await page.getByText('تواريخ السفر غير محددة',{exact:true}).waitFor();
+ assert.equal(await button('احفظ في رحلاتي').count(),0);
+ await shot('original');
+ await button('العودة إلى رحلاتي').click();
+ await button('افتح البرنامج').click();
+ await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
+ await button('عرض اليوم 1').click();
+}
 async function verifyPage(page,web,{width,loss,id,requestId,stamp}){
  const posts=[],errors=[];
  page.on('request',r=>{if(r.method()==='POST')posts.push(new URL(r.url()).pathname)});
@@ -41,6 +53,8 @@ async function verifyPage(page,web,{width,loss,id,requestId,stamp}){
  assert.equal(await button('افتح البرنامج').count(),1);
  assert.equal(await page.getByText('فترة مقترحة',{exact:true}).count(),0);
  const listMs=Math.round(performance.now()-start);
+ assert.equal(await button('+ رحلة جديدة').count(),0);
+ await button('عرض المسودة الأصلية').waitFor();
  await shot('recovered-list');
  const opened=performance.now();
  await button('افتح البرنامج').click();
@@ -52,6 +66,8 @@ async function verifyPage(page,web,{width,loss,id,requestId,stamp}){
  assert.equal(await page.getByRole('button',{name:/^(غيّر وقت|تعديل |راجع اختيار|اختيار تواريخ|احفظ في)/}).count(),0);
  await visit.evaluate(el=>el.scrollIntoView({block:'center'}));
  await shot('recovered-visit');
+ await checkOriginal(page,button,shot);
+ await visit.waitFor();
  assert.deepEqual(posts.filter(p=>p!=='/general/sessions'),[]);
  const draft=await page.request.get(web.base+'/itineraries/'+requestId);
  assert.equal((await draft.json()).readOnly,true);
@@ -75,5 +91,5 @@ export async function checkConvertedRecovery(input){
   finally{await page.close();await web.close()}
  }});
  assert.deepEqual(snapshot(directory),before);
- console.log(JSON.stringify({width,loss,...times,clicks:2,recoveredRevision:4,denied:6,unchanged:true,paidCalls:0}));
+ console.log(JSON.stringify({width,loss,...times,clicks:2,originalRoundTripClicks:5,recoveredRevision:4,denied:6,unchanged:true,paidCalls:0}));
 }

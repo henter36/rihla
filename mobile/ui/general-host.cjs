@@ -80,8 +80,11 @@ async function openGeneralWebSource(host){
   preview:input=>checked(post('/general/preview',{input})),run,
   recover:()=>checked(get('/general/sessions/'+encodeURIComponent(active.requestId))),
   read:()=>get('/itineraries/'+active.requestId)};
- const hasTrip=session.locked&&(await get('/me/trips')).trips.length>0;
- return {get,post,generalPreview,generalSaved:hasTrip,visitEdit:editApi(call),
+ const savedTrips=session.locked?(await get('/me/trips')).trips:[];
+ const hasTrip=savedTrips.length>0;
+ const recoveredOriginal=session.recoveryOnly===true&&session.travelerAnswer===true&&
+  savedTrips.some(trip=>trip.requestId===session.requestId&&trip.readOnly===true);
+ return {get,post,generalPreview,generalSaved:hasTrip,recoveredOriginal,visitEdit:editApi(call),
   get travelerAnswer(){return active.mode==='operator'&&active.locked&&active.status==='completed'&&active.travelerAnswer===true}};
 }
 module.exports={openGeneralWebSource};
