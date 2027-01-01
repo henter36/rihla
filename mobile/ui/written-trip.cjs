@@ -99,7 +99,7 @@ function suggestions(text,manual){
  const negative=/(?:^|\s)و?(?:بدون|دون|بلا|لا|ما|مو|غير|ليس|تجنب|استبعد|مابي|مابغى|ممنوع)(?:\s|$)/u.test(clean);
  const result={};
  if(!manual.when)Object.assign(result,{tentative:null,writtenWhen:null,startDate:undefined,lastDate:undefined,days:null,when:null},when(clean));
- if(!manual.durationDays)result.durationDays=duration(cleanWords(text.replace(/(\d)[.,](?=\d)/gu,'$1٫')));
+ if(!manual.durationDays)result.durationHint=duration(cleanWords(text.replace(/(\d)[.,](?=\d)/gu,'$1٫')));
  if(!manual.party){
   const group=companions(clean);
   const mentions=childWords(group);

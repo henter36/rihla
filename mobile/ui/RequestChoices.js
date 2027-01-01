@@ -134,6 +134,8 @@ function routeLabel(form){
 }
 export default function RequestChoices({form:f,onChange:change,Field,Fixed,More}){
  const notice=durationNotice(f);
+ const hint=f.manual?.durationDays?null:f.durationHint;
+ const durationLabel=hint?daysCount(hint)+' · من النص، غير مؤكدة':f.durationDays&&daysCount(f.durationDays);
  const put=(k,patch)=>change(manual(f,k,patch));
  const common={form:f,change},controls={form:f,put,Field};
  return <View style={s.body}>
@@ -149,7 +151,8 @@ export default function RequestChoices({form:f,onChange:change,Field,Fixed,More}
   {f.writing&&f.routeHint&&<Button title="تأكيد المسار" onPress={()=>change(confirmRoute(f))}/>}
   <Group {...common} name="تاريخ السفر" value={f.writtenWhen||f.month||[fullDate(f.startDate),fullDate(f.lastDate)].filter(Boolean).join(' — ')||f.when}><Dates {...controls}/></Group>
   {!!notice&&<Txt weight="semibold">{notice}</Txt>}
-  {!(f.startDate&&f.lastDate)&&<Group {...common} name="كم المدة؟" value={f.durationDays&&daysCount(f.durationDays)}>
+  {!(f.startDate&&f.lastDate)&&<Group {...common} name="كم المدة؟" value={durationLabel}>
+   {!!hint&&<Button variant="outline" title={'تأكيد المدة · '+daysCount(hint)} onPress={()=>put('durationDays',{durationDays:hint})}/>}
    <Grid items={Object.keys(days)} selected={Object.keys(days).filter(k=>days[k]===f.durationDays)} pick={key=>put('durationDays',{durationDays:days[key]})}/>
    {!!f.durationDays&&<Stepper label="مدة الرحلة بالأيام" min={1} max={14} value={f.durationDays} onChange={durationDays=>put('durationDays',{durationDays})}/>}
   </Group>}
