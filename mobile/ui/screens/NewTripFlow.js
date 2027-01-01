@@ -413,6 +413,18 @@ function DraftReview({dv,busy,startEdit,startRoute,onReset}){
  </>;
 }
 
+function PendingActions({busy,recover,changed,sendChanged,notice}){
+ return <Card style={s.gap}>
+  <Txt>لم نتأكد من نتيجة الطلب السابق. يمكنك استرجاعه ببياناته الأصلية.</Txt>
+  <Button title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={recover}/>
+  {changed&&<>
+   <Txt style={s.caption}>إرسال التعديلات يبدأ طلبًا جديدًا ولا يلغي الطلب السابق.</Txt>
+   {notice&&<Banner tone="info" text={notice}/>}
+   <Button variant="outline" title="أرسل طلبًا جديدًا بالتعديلات" disabled={busy} onPress={sendChanged}/>
+  </>}
+ </Card>;
+}
+
 export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
  const [fields,setFields]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
  const [step,setStep]=useState(initialStep(resume));// basics → generating → draft → route → review
@@ -521,13 +533,13 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   if(problem){setError(problem);return}
   sending.current=true;
   // A request reopened after a reload has no key here: it is read back too, never replaced unasked.
-  if(attempt&&(api.operatorPilot||attemptKey===null||attemptKey===nt.attemptKey(form)))return readBack(attempt);
-  if(attempt){forget()}
+  if(attempt)return readBack(attempt);
   send();
  };
  const startOver=()=>{
-  if(sending.current||api.operatorPilot){return}
-  sending.current=true;forget();setError('');send();
+  if(sending.current||api.operatorPilot||!attempt||!nt.changedAttempt(form,attemptKey))return;
+  // Keep the previous recovery handle until the new request gets its own ID.
+  sending.current=true;send();
  };
  // Reopened after the app closed (#320): read the same request back once; a miss is explained, not retried.
  const begin=useRef(null);
@@ -685,11 +697,12 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    {formError&&form.destination.trim()!==''&&<Txt style={s.caption}>{formError}</Txt>}
    {previewOnly&&!form.choices&&previewControl}
    {!previewOnly&&<>
+   {attempt?<PendingActions busy={busy} recover={checkPrevious} sendChanged={startOver}
+    changed={nt.changedAttempt(form,attemptKey)} notice={api.chargeNotice}/>:<>
    {api.chargeNotice&&<Banner tone="info" text={api.chargeNotice}/>}
    <Button title="اقترح البرنامج" disabled={busy||!!formError} onPress={generate}/>
    <Txt style={s.caption}>{nt.SEND_NOTE}</Txt>
-   {attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={checkPrevious}/>}
-   {!api.operatorPilot&&attempt&&error===nt.UNVERIFIED&&<Button variant="quiet" title="ابدأ طلبًا جديدًا" disabled={busy||!!formError} onPress={startOver}/>}</>}</>}
+   </>}</>}</>}
 
   {step==='generating'&&<GenerationProgress wait={wait} onCancel={onCancel}/>}
 

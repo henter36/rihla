@@ -1,6 +1,7 @@
 """#607 (owner, 17 Dec) on the web: no consent tick, the press sends the current inputs, and one
 attempt keeps one id (double press, lost reply, unverifiable state, reload). Synthetic Madrid host.
 Run from repo root with an Expo web export as first argument and Playwright installed."""
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -13,7 +14,7 @@ OUT.mkdir(exist_ok=True)
 BASE = 'http://127.0.0.1:8788'
 JOBS = '/itineraries/jobs'
 NOTE = 'عند الضغط، تُرسل بيانات الرحلة الحالية لإعداد البرنامج.'
-UNVERIFIED = 'تعذّر التحقق من طلبك السابق، ولم نرسل طلبًا جديدًا. استرجعه بعد قليل، أو ابدأ طلبًا جديدًا.'
+UNVERIFIED = 'تعذّر التحقق من طلبك السابق، ولم نرسل طلبًا جديدًا. حاول استرجاعه بعد قليل.'
 SRC = Path('tests/partial_web_603.py').read_text(encoding='utf8')
 SHARED = {}
 exec(compile(SRC.split('\ndef home_checks')[0].replace('ROOT = Path(sys.argv[1]).resolve()', 'ROOT = None'), 'partial_web_603', 'exec'), SHARED)
@@ -31,7 +32,7 @@ def run(browser, width, case):
             page.set_default_timeout(9000)
             page.clock.set_fixed_time('2026-12-15T12:00:00Z')
             posts, reads, errors, ids = [], [], [], []
-            state = {'drop_post': case in ('lost', 'spacing', 'unverified', 'reload'), 'drop_read': case == 'unverified'}
+            state = {'drop_post': case in ('lost', 'changed', 'spacing', 'unverified', 'reload'), 'drop_read': case == 'unverified'}
 
             def route(r):
                 if not r.request.url.startswith(BASE + '/'):
@@ -64,37 +65,46 @@ def run(browser, width, case):
             page.get_by_label('أين ستقيم؟', exact=True).fill('مبيت اصطناعي')
             assert posts == [], 'opening and editing send nothing'
             page.screenshot(path=OUT / f'{width}-{case}-before.png')
+            recover = page.get_by_role('button', name='استرجع الطلب السابق دون بحث جديد', exact=True)
+            changed = page.get_by_role('button', name='أرسل طلبًا جديدًا بالتعديلات', exact=True)
+            if case != 'double':
+                go.click()
+                recover.wait_for(timeout=20000)
+                assert go.count() == changed.count() == 0
+                assert page.get_by_text(NOTE, exact=True).count() == 0
+                assert posts == [JOBS]
             if case == 'double':
                 go.dblclick()
                 page.get_by_text(PALACE, exact=False).first.wait_for(timeout=20000)
                 assert posts == [JOBS], posts
-            elif case in ('lost', 'spacing'):
-                go.click()
-                go.wait_for(timeout=20000)
+            elif case in ('lost', 'spacing', 'changed'):
                 assert posts == [JOBS]
                 if case == 'spacing':
                     lodging = page.get_by_label('أين ستقيم؟', exact=True)
                     lodging.fill('مبيت اصطناعي ')
                     assert lodging.input_value().endswith(' ')
-                go.click()
+                    assert changed.count() == 0
+                if case == 'changed':
+                    page.get_by_label('أين ستقيم؟', exact=True).fill('فندق آخر')
+                    changed.wait_for()
+                    assert recover.bounding_box()['y'] < changed.bounding_box()['y']
+                    assert posts == [JOBS] and not reads
+                    assert page.get_by_text('ولا يلغي الطلب السابق', exact=False).is_visible()
+                recover.click()
                 page.get_by_text(PALACE, exact=False).first.wait_for(timeout=20000)
                 assert posts == [JOBS] and reads, (posts, reads)
                 assert all(path == JOBS + '/' + ids[0] for path in reads), reads
             elif case == 'unverified':
-                go.click()
-                go.wait_for(timeout=20000)
-                go.click()
+                recover.click()
                 page.get_by_text(UNVERIFIED, exact=True).wait_for(timeout=20000)
                 assert posts == [JOBS] and reads, (posts, reads)
-                assert page.get_by_role('button', name='ابدأ طلبًا جديدًا', exact=True).is_visible()
+                assert changed.count() == go.count() == 0
                 page.screenshot(path=OUT / f'{width}-{case}-warning.png')
                 state['drop_read'] = False
                 page.get_by_role('button', name='استرجع الطلب السابق دون بحث جديد', exact=True).click()
                 page.get_by_text(PALACE, exact=False).first.wait_for(timeout=20000)
                 assert posts == [JOBS]
             elif case == 'reload':
-                go.click()
-                go.wait_for(timeout=20000)
                 assert posts == [JOBS]
                 page.reload()
                 connect(page, token)
@@ -112,8 +122,8 @@ def run(browser, width, case):
 
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(executable_path='/usr/bin/google-chrome')
+    browser = p.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
     for width in (320, 390):
-        for case in ('double', 'lost', 'spacing', 'unverified', 'reload'):
+        for case in ('double', 'lost', 'changed', 'spacing', 'unverified', 'reload'):
             run(browser, width, case)
     browser.close()

@@ -65,7 +65,7 @@ test('one attempt per set of sent values', () => {
 test('a second press reads the same attempt back; only a refusal or new inputs start another', () => {
   const generate = flow.slice(flow.indexOf(' const generate=()=>{'), flow.indexOf(' const startOver='));
   assert.match(generate, /if\(sending\.current\)return;\n[^]*?if\(problem\)\{setError\(problem\);return\}\n {2}sending\.current=true;/);
-  assert.match(generate, /if\(attempt&&\(api\.operatorPilot\|\|attemptKey===null\|\|attemptKey===nt\.attemptKey\(form\)\)\)return readBack\(attempt\);/);
+  assert.match(generate, /if\(attempt\)return readBack\(attempt\);/);
   assert.match(flow, /else if\(refused\(e\)\)\{forget\(\)\}\s*setStep\('basics'\);/);
   assert.match(flow, /const refused=e=>e!=null&&e\.status>=400&&e\.status<500&&e\.status!==408&&e\.status!==429;/);
   const readBack = flow.slice(flow.indexOf(' const readBack=id=>{'), flow.indexOf(' const send=()=>{'));
@@ -73,10 +73,19 @@ test('a second press reads the same attempt back; only a refusal or new inputs s
   assert.match(readBack, /\.catch\(\(\)=>\{setError\(api\.operatorPilot\?PILOT_PENDING:nt\.UNVERIFIED\);setStep\('basics'\)\}\)/);
 });
 
-test('an unverifiable attempt is said plainly; a new one starts only from its own button', () => {
+test('only a validated change to the transmitted payload offers a separate new request', () => {
   assert.match(nt.UNVERIFIED, /لم نرسل طلبًا جديدًا/);
-  assert.match(flow, /\{!api\.operatorPilot&&attempt&&error===nt\.UNVERIFIED&&<Button variant="quiet" title="ابدأ طلبًا جديدًا"/);
-  assert.match(flow, /const startOver=\(\)=>\{\n {2}if\(sending\.current\|\|api\.operatorPilot\)\{return\}\n {2}sending\.current=true;forget\(\);setError\(''\);send\(\);\n \};/);
+  const form = {...nt.initialForm(NOW), destination: 'إسطنبول', basePlace: 'فندق'};
+  const key = nt.attemptKey(form, NOW);
+  assert.equal(nt.changedAttempt(form, key, NOW), false);
+  assert.equal(nt.changedAttempt({...form, basePlace: 'فندق '}, key, NOW), false);
+  assert.equal(nt.changedAttempt({...form, destination: ''}, key, NOW), false);
+  assert.equal(nt.changedAttempt(form, null, NOW), false);
+  assert.equal(nt.changedAttempt({...form, adults: 2}, key, NOW), true);
+  assert.equal(nt.changedAttempt({...form, adults: 2}, key, Date.parse(form.startDate+'T23:00:00Z')), false);
+  const changed = flow.slice(flow.indexOf(' const startOver='), flow.indexOf(' // Reopened after'));
+  assert.match(changed, /sending\.current\|\|api\.operatorPilot\|\|!attempt\|\|!nt\.changedAttempt/);
+  assert.doesNotMatch(changed, /forget\(/);
 });
 
 test('a press re-checks the form first, so a stale enabled button never locks or throws', () => {
