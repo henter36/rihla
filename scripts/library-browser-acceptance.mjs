@@ -3,10 +3,11 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtempSync,rmSync,readFileSync,existsSync} from 'node:fs';
+import {mkdtempSync,rmSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createLibraryFixture} from '../server/library-fixture.mjs';
+import {readDevToolsPort} from './library-browser-port.mjs';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,label,timeout=15000){
  const end=Date.now()+timeout;
@@ -44,9 +45,12 @@ try{
  child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-extensions','--no-first-run','--no-default-browser-check','--no-proxy-server','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','pipe'],detached:grouped});
  let startupLog='';child.stderr.on('data',chunk=>{startupLog=(startupLog+chunk.toString()).slice(-4000)});
  let exited=false;child.on('error',()=>{exited=true});child.on('exit',()=>{exited=true});
- const portFile=join(profile,'DevToolsActivePort');
- try{await until(()=>{if(exited)throw Error('Browser failed to start');return existsSync(portFile)},'Chrome startup',45000)}catch(e){console.error('Chromium startup diagnostics:',startupLog);throw e}
- const port=readFileSync(portFile,'utf8').split('\n')[0];
+ const portFile=join(profile,'DevToolsActivePort');let port=null;
+ try{await until(()=>{
+  if(exited)throw new Error('Browser failed to start');
+  port=readDevToolsPort(portFile);
+  return port!==null;
+ },'Chrome startup',45000)}catch(e){console.error('Chromium startup diagnostics:',startupLog);throw e}
  const pages=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
  const target=pages.find(x=>x.type==='page');assert.ok(target);
  ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true})});
