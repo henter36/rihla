@@ -44,7 +44,7 @@ function Comparison({row}){
  </View>;
 }
 export default function DayRouteMap({day}){
- const [open,setOpen]=useState(false),[active,select]=useState(null);
+ const [open,setOpen]=useState(false),[active,setActive]=useState(null);
  if(!day.schedule.length)return null;
  const rows=routeRows(day);
  return <View>
@@ -62,7 +62,7 @@ export default function DayRouteMap({day}){
      <Txt>{clockRange(r)}{r.leg?' · '+modeLabel(r.mode):''}</Txt>
      {r.leg&&!simulation&&<Txt>لا تتوفر مقارنة للوسائل</Txt>}
      {r.leg&&simulation&&<Button variant="quiet" title={(active===r.id?'إخفاء تفاصيل المقطع ':'تفاصيل المقطع ')+(i+1)}
-      onPress={()=>select(active===r.id?null:r.id)}/>}
+      onPress={()=>setActive(active===r.id?null:r.id)}/>}
      {r.leg&&active===r.id&&<Comparison key={JSON.stringify(r)} row={r}/>}
     </View>
    </View>)}
