@@ -207,7 +207,14 @@ async function submit(page,click,flexible){
  const last=await suggest.boundingBox();
  assert.ok(last.y>=0&&last.y+last.height<=page.viewportSize().height);
  const start=performance.now();
- await click('اقترح البرنامج');
+ if(flexible){
+  // Arm the listener just before the click so form entry never consumes the response timeout.
+  const [response]=await Promise.all([
+   page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/general/preview')),
+   click('اقترح البرنامج')
+  ]);
+  assert.ok(response.ok());
+ }else await click('اقترح البرنامج');
  return start;
 }
 async function checkTransferClock(card){
@@ -297,11 +304,7 @@ async function exercise(browser,loss,viewport,{owner='web-owner',sharedIndex,aft
   if(requestId)assert.equal(initial.requestId,requestId);
   else{
    requestId=initial.requestId;
-   if(flexible){
-    const response=page.waitForResponse(r=>r.url().endsWith('/general/preview'));
-    await submit(page,click,flexible);
-    assert.ok((await response).ok());
-   }else submittedAt=await submit(page,click);
+   submittedAt=await submit(page,click,flexible);
   }
  }
  async function activityFlow(){
