@@ -58,8 +58,8 @@ test('an unqualified date range never supplies a year or a family count',()=>{
  assert.equal(request.party,'عائلة');
  assert.equal(request.partySelected,false);
  const full=fields.infer({},'مدريد مع زوجتي من 4 إلى 8 مايو 2027');
- assert.equal(full.startDate,'2027-05-04');
- assert.equal(full.days,5);
+ assert.equal(full.startDate,undefined);
+ assert.deepEqual(full.tentative,{year:2027,month:5,from:4,to:8});
  assert.equal(full.adults,2);
  assert.equal(fields.infer({},'أسبوع في مايو').durationDays,7);
  assert.equal(fields.infer({},'خمسة أيام في دبي').durationDays,5);
@@ -253,4 +253,38 @@ test('the fixed appointment stays in the summary and payload until explicitly re
  assert.deepEqual(flexibleRequest(fields.forSubmission(form),'id').fixedAppointments,
   [{date:'2027-05-05',title:'Museum',place:'Museum',start:600,duration:60}]);
  assert.equal(fields.bookingSummary({...form,fixed:[]}), '');
+});
+
+test('a year in free text is a calendar hint, never an implicit travel commitment',()=>{
+ const fixed=[{date:'2027-05-05',title:'Museum',place:'Museum',start:'10:00',duration:60}];
+ const input=form=>flexibleRequest(fields.forSubmission(form),'id');
+ for(const text of [
+  'لا أريد السفر من 4 إلى 8 مايو 2027',
+  'سأكون مشغولاً من 4 إلى 8 مايو 2027، اقترح رحلة بعد ذلك',
+  'موعد المؤتمر من 4 إلى 8 مايو 2027 لكن أريد رحلة أطول',
+  'رحلة من 4 إلى 8 مايو 2027 أو بعده',
+  'رحلة من 4 إلى 8 مايو 2027']){
+  const form=fields.infer({choices:true,fixed},text);
+  const proposed=nextRange(form.tentative,'2027-01-01');
+  assert.deepEqual(proposed,{start:'2027-05-04',end:'2027-05-08'});
+  assert.equal(nextRange(form.tentative,'2027-05-05'),null);
+  assert.match(form.writtenWhen,/2027.*غير مؤكد/);
+  const original=input(form);
+  assert.equal(original.travelerScenario.preferences,text);
+  assert.equal(Object.hasOwn(original,'startDate'),false);
+  assert.equal(Object.hasOwn(original,'endDate'),false);
+  assert.equal(original.fixedAppointments[0].start,600);
+  const chosen=fields.manual(form,'when',{startDate:proposed.start,lastDate:proposed.end});
+  const edited=input(fields.infer(chosen,'من ٢ إلى ٦ يونيو ٢٠٢٨'));
+  assert.equal(edited.startDate,proposed.start);
+  assert.equal(edited.endDate,proposed.end);
+  assert.deepEqual(edited.fixedAppointments,original.fixedAppointments);
+ }
+});
+test('explicit years never roll forward or turn invalid dates into valid trips',()=>{
+ const hint=text=>fields.infer({},text).tentative;
+ assert.equal(hint('من ٢٧ إلى ٢٩ فبراير ٢٠٢٧'),null);
+ const leap=hint('من ٢٧ إلى ٢٩ فبراير ٢٠٢٨');
+ assert.equal(nextRange(leap,'2027-01-01').end,'2028-02-29');
+ assert.equal(nextRange(leap,'2029-01-01'),null);
 });

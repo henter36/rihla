@@ -30,8 +30,7 @@ function when(text){
  const from=Number(range[1]),to=Number(range[2]);
  if(from<1||to<from||to>new Date(Date.UTC(explicit?Number(year):2000,month,0)).getUTCDate())return {};
  if(!explicit)return {tentative:{month,from,to},writtenWhen:from+'–'+to+' '+name+' · السنة غير محددة'};
- const iso=day=>new Date(Date.UTC(Number(year),month-1,day)).toISOString().slice(0,10);
- return {startDate:iso(from),lastDate:iso(to),days:to-from+1,when:'تاريخ محدد'};
+ return {tentative:{month,from,to,year:Number(year)},writtenWhen:from+'–'+to+' '+name+' '+year+' · من النص، غير مؤكد'};
 }
 const dual=new Set('طفلين طفلان طفلتين طفلتان ولدين ولدان بنتين بنتان ابنين ابنان ابنتين ابنتان'.split(' '));
 const single=new Set('طفل طفلة طفلي طفلتي ابني ابنتي ولدي بنتي'.split(' '));
@@ -90,8 +89,9 @@ function likes(text){
 function nextRange(hint,today){
  if(!hint)return null;
  const {month,from,to}=hint;
- const firstYear=Number(today.slice(0,4));
- for(let year=firstYear;year<=firstYear+8;year++){
+ const firstYear=hint.year??Number(today.slice(0,4));
+ const lastYear=hint.year??(firstYear+8);
+ for(let year=firstYear;year<=lastYear;year++){
   const date=day=>new Date(Date.UTC(year,month-1,day)).toISOString().slice(0,10);
   const start=date(from),end=date(to);
   if(start>=today&&Number(end.slice(5,7))===month)return {start,end};
