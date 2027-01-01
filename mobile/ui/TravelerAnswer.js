@@ -198,6 +198,9 @@ function savedNotice({kind,activityId,optionId}){
  if(kind==='remove_activity')return {removed:true,text:'حُذفت الزيارة من البرنامج. راجع التنقلات المتبقية.'};
  return {id:activityId||optionId,text:activityId?'حُفظ تعديل الزيارة.':'حُفظ الاختيار دون حجز.'};
 }
+function draftTitle(model){
+ return model.readOnly?'المسودة الأصلية قبل اعتماد التواريخ':'مسودة البرنامج';
+}
 export default function TravelerAnswer({source,trip,onSaved,onBack,onBegin}){
  const [model,setModel]=useState(null),[error,setError]=useState(false),[busy,setBusy]=useState(false);
  const [dates,setDates]=useState(false);
@@ -255,7 +258,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack,onBegin}){
    setNotice(savedNotice(command));
   });
  }
- const controls={reviewActivity,warnings:model?.review.unresolved,activityChoices:trip?model?.activityChoices:null,view:model?.view,pending,notice,busy,saved:!!trip,preview,approve,cancel:()=>{setPending(null);setNotice(null)}};
+ const controls={reviewActivity,warnings:model?.review.unresolved,activityChoices:trip?model?.activityChoices:null,view:model?.view,pending,notice,busy,saved:!!trip&&!model?.readOnly,preview,approve,cancel:()=>{setPending(null);setNotice(null)}};
  useEffect(()=>{
   let live=true;
   setModel(null);setReadFailed(false);setNotice(null);
@@ -281,7 +284,8 @@ export default function TravelerAnswer({source,trip,onSaved,onBack,onBegin}){
   </>}
   {error&&!error.read&&<Txt style={s.error}>تعذر التحقق من النسخة. راجع رحلاتي قبل المحاولة مجددًا.</Txt>}
   {model?.status==='projected'?<View testID="traveler-program" style={s.stack}>
-   <Title>{trip?'مسودة محفوظة':'مسودة البرنامج'}</Title>
+   <Title>{trip?'مسودة محفوظة':draftTitle(model)}</Title>
+   {model.readOnly&&<Txt>للاطلاع فقط في جلسة الاسترجاع</Txt>}
    {trip&&model.dateChoice&&!pending&&<Button title="اختيار تواريخ السفر" disabled={busy} onPress={()=>{onBegin?.();setDates(true)}}/>}
    <VisitMediaProvider key={model.requestId} value={model.activityMedia}>
     <Program controls={controls} model={model} editing={trip&&!pending&&model.choices?{choices:model.choices,busy,change}:null}/>
@@ -295,7 +299,7 @@ export default function TravelerAnswer({source,trip,onSaved,onBack,onBegin}){
    <Button title={retrying?'جارٍ التحقق…':'تحقق من الحفظ دون إعادة الإرسال'} disabled={retrying} onPress={recheck}/>
   </View>}
   {notice?.removed&&<View style={s.footer} accessibilityLiveRegion="polite"><Txt style={s.line}>{notice.text}</Txt></View>}
-  {model&&!trip&&!error&&canSave(model)&&<View style={s.footer}><Button title="احفظ في رحلاتي" disabled={busy} onPress={save}/></View>}
+  {model&&!model.readOnly&&!trip&&!error&&canSave(model)&&<View style={s.footer}><Button title="احفظ في رحلاتي" disabled={busy} onPress={save}/></View>}
  </View>;
 }
 const block={padding:12,borderRadius:radius.card,gap:5};

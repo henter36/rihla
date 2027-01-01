@@ -10,7 +10,7 @@ import {join,resolve} from 'node:path';
 
 import {openSessions} from '../../server/account-sessions.mjs';
 import {conversionWeb} from './date-conversion-web.mjs';
-import {sessionTrips} from './general-session-trips.mjs';
+import {sessionTrips,hasConversion} from './general-session-trips.mjs';
 import {operatorSession,rehearsalSession} from './general-operator-session.mjs';
 import {startFlexiblePilotStaticWeb} from '../../server/flexible-pilot-web-static.mjs';
 
@@ -37,6 +37,8 @@ function travelerApi(host){
   throw denied(404);
  }
  async function post(path,body){
+  if(path==='/general/sessions')return present(await host.recover());
+  if(host.recoveryOnly&&await hasConversion(host))throw denied(403);
   if(dates&&path.startsWith('/general/dates/'))return dates.post(path.slice('/general/dates/'.length),body);
   if(path==='/general/trips/edit-preview')return optionEdit(host,id=>trips.model(id,false),false,body);
   if(path==='/general/trips/edit-approve')return optionEdit(host,id=>trips.model(id,false),true,body);
@@ -45,7 +47,6 @@ function travelerApi(host){
   if(path==='/itineraries/'+host.id+'/approve')return trips.save(body);
   const match=/^\/trips\/([a-f0-9-]+)\/reference-visit-edit\/(preview|approve)$/.exec(path);
   if(match)return trips.edit(match[1],match[2],body);
-  if(path==='/general/sessions')return present(await host.recover());
   if(host.recoveryOnly)throw denied(403);
   if(path==='/general/preview')return present(await host.preview(body.input));
   if(path==='/general/finalize')return present(await host.finalize(body));

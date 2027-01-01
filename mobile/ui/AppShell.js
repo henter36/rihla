@@ -122,6 +122,20 @@ function ReferenceDays({program,plan,onBack,onOpenUrl:onError,source,onUpdated,o
   onOpenVisit={item=>setVisit({dayId:view.dayId,id:item.activityId})}
   lodgingLine={view.empty?null:`من ${view.startPlace} إلى ${view.endPlace}`}/>;
 }
+function useRecoveryFocus(source,load,setNewTrip){
+ useEffect(()=>{
+  const initial=source.generalPreview?.initial;
+  if(Platform.OS!=='web'||!initial?.recoveryOnly||!initial.travelerAnswer)return;
+  let mounted=true;
+  const refresh=async()=>{
+   const before=source.recoveredOriginal;
+   await load();
+   if(mounted&&!before&&source.recoveredOriginal)setNewTrip(false);
+  };
+  window.addEventListener('focus',refresh);
+  return ()=>{mounted=false;window.removeEventListener('focus',refresh)};
+ },[source,load,setNewTrip]);
+}
 function TripsArea(props){
  const {newTrip,source,setNewTrip,onRefresh,onSaved}=props;
  if(newTrip&&source.travelerAnswer){
@@ -129,9 +143,10 @@ function TripsArea(props){
   return <ScreenBoundary onBack={back}><TravelerAnswer key={newTrip.answerTrip?.id??'draft'}
    onBegin={props.onBegin} source={source} trip={newTrip.answerTrip} onSaved={onSaved} onBack={back}/></ScreenBoundary>;
  }
- return <TripFlows {...props}/>;
+ const onOriginal=source.recoveredOriginal?()=>setNewTrip({original:true}):null;
+ return <TripFlows {...props} onOriginal={onOriginal}/>;
 }
-function TripFlows({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction,onForward,account,flexible,onFlexibleSaved,onOpenFlexible,fixture}){
+function TripFlows({newTrip,setNewTrip,onOriginal,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction,onForward,account,flexible,onFlexibleSaved,onOpenFlexible,fixture}){
  const fromBooking=offline?null:id=>{const initial=mail.formFor(id);if(initial)setNewTrip({initial})};
  // «ابدأ من أي شيء» (#583): a new trip starts here; a dated request continues in the form below.
  // A flexible plan in flight when the app closed (#320) resumes here too, read back, not started again.
@@ -145,10 +160,10 @@ function TripFlows({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,o
   fixture={fixture} onSaved={onFlexibleSaved} resume={flexResume} onAttempt={pending.remember}/></ScreenBoundary>;
  // A render error here shows a message instead of closing the app (#21); the saved request stays.
  if(newTrip)return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source,setNewTrip)} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
- const start=offline||source.calibrationReadOnly||source.calibrationRepair?null:()=>setNewTrip(source.operatorPilot&&pending.record?{resume:pending.record}:{});
+ const start=offline||source.recoveredOriginal||source.calibrationReadOnly||source.calibrationRepair?null:()=>setNewTrip(source.operatorPilot&&pending.record?{resume:pending.record}:{});
  // A new trip still being built when the app closed (#320); reading it back needs the server.
  const resume=pending.record&&!offline?{...(source.operatorPilot?pilotReminder(pending.record):nt.pendingView(pending.record)),onResume:()=>setNewTrip({resume:pending.record}),onDismiss:source.operatorPilot?null:()=>pending.remember(null)}:null;
- return <TripsScreen view={view} onOpenTrip={onOpen} onAction={onAction} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking} resume={resume} onForward={onForward} flexible={flexible} onOpenFlexible={onOpenFlexible}/>;
+ return <TripsScreen onOriginal={onOriginal} view={view} onOpenTrip={onOpen} onAction={onAction} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking} resume={resume} onForward={onForward} flexible={flexible} onOpenFlexible={onOpenFlexible}/>;
 }
 // A saved flexible plan (#615), read back without a new search. Read-only until dates are set.
 function FlexibleTrip({trip,onBack}){
@@ -459,17 +474,17 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
   if(rv.isReferenceSummary(summary)&&model.revision<summary.revision)throw new Error('لم تصل أحدث نسخة من الرحلة. أعد فتحها من «رحلاتي».');
   return model;
  };
+ const openPartial=target=>{
+  if(target.error){setNote(target.error);return}
+  setProgram({partial:target});
+ };
  const openProgram=async(tripId,title,wholeRevision,reviewedJourney,list=data.trips.trips)=>{
   const t0=list.find(x=>x.id===tripId);
   if(source.travelerAnswer&&t0?.requestId===source.generalPreview.requestId){
    setNewTrip({answerTrip:t0});return;
   }
   const target=readPartial&&partialTarget(t0,tripId,offline);
-  if(target){
-   if(target.error){setNote(target.error);return}
-   setProgram({partial:target});
-   return;
-  }
+  if(target){openPartial(target);return}
   if(offline){
    const stored=snapshotRef.current.models?.[tripId];
    if(stored?.referencePlan?.version===3&&source.readPartial){setNote('اتصل بالإنترنت للتحقق من سجل الموعد.');return}
@@ -561,6 +576,7 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
   }
  },[source,store,readPartial]);
  useEffect(()=>{load()},[load]);
+ useRecoveryFocus(source,load,setNewTrip);
 
  const views=useMemo(()=>data&&{
   trips:{...vm.tripsView({trips:data.trips,actions:data.actions,today,actionsUnavailable:data.unavailable?.includes('actions')}),bookingAttention:brm.attentionItems(data.requests)},
@@ -791,7 +807,7 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
  };
  const soon=label=>setNote(`«${label}» يأتي في المرحلة التالية من التنفيذ.`);
  // «البداية» and «المزيد» open a new trip in «رحلاتي», where the flow and its draft live.
- const startTrip=offline||source.calibrationRepair?null:({stage='hub',destination=''}={})=>{setNote('');setProgram(null);setFlexTrip(null);setDest('trips');setNewTrip(source.operatorPilot&&pendingRecord?{resume:pendingRecord}:{stage,destination})};
+ const startTrip=offline||source.recoveredOriginal||source.calibrationRepair?null:({stage='hub',destination=''}={})=>{setNote('');setProgram(null);setFlexTrip(null);setDest('trips');setNewTrip(source.operatorPilot&&pendingRecord?{resume:pendingRecord}:{stage,destination})};
  const openFlexible=id=>{
   setNote('');setProgram(null);setNewTrip(false);setDest('trips');setFlexTrip({id,loading:true});
   fixture.read(id).then(t=>setFlexTrip({id,view:fx.savedView(t)}),e=>setFlexTrip({id,error:fx.errorView(e,'read').text}));

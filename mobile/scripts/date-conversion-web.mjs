@@ -10,7 +10,7 @@ function exact(value,keys){
  check(value&&equal(new Set(Object.keys(value)),new Set(keys)));
 }
 export function savedForSession(host,id,revision){
- const saved=host.dates.readSavedForSource(host.id,id,revision);
+ const saved=host.readSaved?host.readSaved(id,revision):host.dates.readSavedForSource(host.id,id,revision);
  const {trip,currentRequestId,dateContext}=saved;
  check(saved.sourceRequestId===host.id&&trip.id===id&&trip.requestId===currentRequestId&&dateContext.requestId===currentRequestId);
  check(Number.isSafeInteger(trip.revision)&&(revision===undefined||trip.revision===revision));
@@ -51,6 +51,15 @@ function review(host,attempt,state){
  attempt.seal=allowed?preview.previewFingerprint:null;
  return {status:'compared',summary,allowed};
 }
+async function runOnce(bridge,attempt,state){
+ try{
+  return await bridge.run({requestId:state.requestId,snapshotFingerprint:state.snapshotFingerprint});
+ }catch(error){
+  if(error?.code!=='REFERENCE_CONVERSION_PERIOD_ENDED')throw error;
+  attempt.ended=true;
+  return null;
+ }
+}
 export function conversionWeb(host){
  const bridge=host.dates;
  let current;
@@ -72,6 +81,7 @@ export function conversionWeb(host){
   const attempt=attemptFor(token);
   const state=verifyState(attempt,bridge.recover(attempt.canonical??attempt.binding.command.requestId));
   if(state.receipt)return review(host,attempt,state);
+  if(attempt.ended)return {status:'period_ended'};
   return {status:attempt.running?'running':'locked'};
  }
  async function post(action,body){
@@ -92,8 +102,10 @@ export function conversionWeb(host){
   const state=verifyState(attempt,bridge.recover(attempt.canonical));
   if(state.receipt)return review(host,attempt,state);
   savedForSession(host,attempt.trip.id,attempt.trip.revision);
-  attempt.running??=bridge.run({requestId:state.requestId,snapshotFingerprint:state.snapshotFingerprint});
-  return review(host,attempt,verifyState(attempt,await attempt.running));
+  attempt.running??=runOnce(bridge,attempt,state);
+  const result=await attempt.running;
+  if(attempt.ended)return {status:'period_ended'};
+  return review(host,attempt,verifyState(attempt,result));
  }
  return {post,recover};
 }

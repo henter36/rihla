@@ -51,6 +51,8 @@ function Comparison({result}){
 }
 function Selection({range,setRange}){
  const pickingEnd=!!range.start&&!range.end;
+ let label=pickingEnd?'اختر النهاية':'اختر البداية';
+ if(range.start&&range.end)label='لتغيير التواريخ اختر بداية جديدة';
  function select(date){
   if(pickingEnd&&date>=range.start)setRange({...range,end:date});
   else setRange({start:date,end:null});
@@ -59,12 +61,13 @@ function Selection({range,setRange}){
   <Txt weight="bold" style={s.heading}>اختر تواريخ السفر</Txt>
   <Txt>البداية · {fullDate(range.start)||'لم تحدد بعد'}</Txt>
   <Txt>النهاية · {fullDate(range.end)||'لم تحدد بعد'}</Txt>
-  <DatePicker label={pickingEnd?'اختر النهاية':'اختر البداية'} value={range.end||range.start||''}
+  <DatePicker label={label} value={range.end||range.start||''}
    range={range} min={localToday()} onChange={select}/>
   <Txt>تجربة اصطناعية مجانية. سنعرض المقارنة أولًا دون تغيير رحلتك أو إجراء حجز.</Txt>
  </View>;
 }
 export default function DateConversion({source,model,onClose,onSaved,onBack}){
+ const [ended,setEnded]=useState(false);
  const [range,setRange]=useState(model.dateChoice);
  const [result,setResult]=useState(null);
  const [error,setError]=useState(false);
@@ -75,6 +78,12 @@ export default function DateConversion({source,model,onClose,onSaved,onBack}){
   running.current=true;setBusy(true);setError(false);
   try{
    const next=await action();
+   if(next.status==='period_ended'){
+    change();
+    setRange({start:null,end:null});
+    setEnded(true);
+    return;
+   }
    if(next.status==='saved'&&next.trip.id===model.id&&next.trip.revision===model.revision+1){
     onSaved(model.id,model.destination||'رحلتي',true,next.trip.revision);
     return;
@@ -88,6 +97,11 @@ export default function DateConversion({source,model,onClose,onSaved,onBack}){
   token.current=null;setResult(null);setError(false);
  }
  const canRead=error&&!!token.current;
+ function selectRange(value){
+  if(running.current||canRead)return;
+  setEnded(false);
+  setRange(value);
+ }
  if(canRead&&result)return <View style={s.stack}>
   <Txt weight="bold" style={s.heading}>نتيجة الحفظ غير مؤكدة</Txt>
   <Txt>قد تكون التواريخ حُفظت بالفعل. تحقّق من الرحلة دون إعادة إرسال الاعتماد.</Txt>
@@ -95,7 +109,8 @@ export default function DateConversion({source,model,onClose,onSaved,onBack}){
   <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy} onPress={onBack}/>
  </View>;
  return <View style={s.stack}>
-  {result?<Comparison result={result}/>:<Selection range={range} setRange={value=>{if(!running.current&&!canRead)setRange(value)}}/>}
+  {ended&&<Txt accessibilityLiveRegion="polite" style={s.error}>انتهت فترة السفر المختارة. مسودتك محفوظة. اختر تواريخ جديدة للمقارنة.</Txt>}
+  {result?<Comparison result={result}/>:<Selection range={range} setRange={selectRange}/>}
   {busy&&<Txt accessibilityLiveRegion="polite">جارٍ التحقق من الرحلة…</Txt>}
   {error&&<Txt style={s.error}>{canRead?'تعذر التحقق من النتيجة. استرجعها دون إعادة الإرسال.':'تعذّر إعداد المقارنة. راجع التواريخ والمواعيد الثابتة.'}</Txt>}
   {canRead&&<Button title="استرجع نتيجة التواريخ" disabled={busy} onPress={()=>perform(()=>resumeDates(source,token.current))}/>}
