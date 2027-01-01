@@ -145,6 +145,17 @@ function link(db,leftId,rightId){
  const pending=db.proposeIdentityLink(editor,{leftId,rightId,basis:'verified_branch_identity'});
  return db.decideIdentityLink(approver,pending.id,{decision:'approve',confirmSameEntity:true}).canonicalId;
 }
+test('trusted date refresh leaves a currently reviewed cross-source identity intact',t=>{
+ const h=setup(t),[a,b]=h.db.importBatch(batch([venue(),venue('two')])).venues;
+ link(h.db,a,b);
+ const before=h.db.lookup('City',dates).venues,identity=h.db.placeIdentityForObservation(a);
+ h.advance(DAY);
+ const result=h.db.ingestTrustedPublicVenueObservations([venue('one','branch-1',{checkedAt:h.stamp()})]);
+ assert.equal(result.reviewRequired,1);assert.equal(result.refreshed,0);
+ assert.deepEqual(h.db.placeIdentityForObservation(a),identity);
+ assert.deepEqual(h.db.lookup('City',dates).venues,before);
+});
+
 test('approved cross-source identity survives freshness, re-observation, and review with new legacy group ID',t=>{
  const h=setup(t),[a,b]=h.db.importBatch(batch([venue(),venue('two')])).venues;
  const first=forId(h.db,a),second=forId(h.db,b);

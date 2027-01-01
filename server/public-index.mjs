@@ -364,12 +364,28 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
    norm(b.name)===norm(x.body.name)&&norm(b.city)===norm(x.body.city)&&norm(b.country)===norm(x.body.country)&&
    JSON.stringify(b.aliases.map(a=>norm(a)).sort())===JSON.stringify(x.body.aliases.map(a=>norm(a)).sort())&&!excluded(old,now);
  }
+ // Existing snapshot-bound independent reviews must not be invalidated or
+ // extended by automatic intake. Keep their current review path intact.
+ function refreshModelVenue(old,x,now){
+  if(!unchangedModelVenue(old,x,now))return 'reviewRequired';
+  if(x.checked<=old.checked)return 'unchanged';
+  if(groupOf(old.id)||db.prepare("SELECT 1 FROM public_index_badges WHERE item_id=? AND status='approved'").get(old.id)||
+   db.prepare("SELECT 1 FROM public_badge_evidence WHERE item_id=? AND status='confirmed'").get(old.id))return 'reviewRequired';
+  // A catalog opened without image grants cannot tell whether existing image
+  // approvals may be carried forward. Do not destroy them on refresh.
+  if(imagePolicy===undefined&&db.prepare("SELECT 1 FROM public_images WHERE item_id=? AND status='approved' AND expires_at>?").get(old.id,now))return 'reviewRequired';
+  // Keep the previously stored values (even case/alias ordering). The trusted
+  // observation supplies only its newer time; writeItems already bounds
+  // expiry by policy and preserves eligible images without extending rights.
+  writeItems([{...x,body:{...JSON.parse(old.body),checkedAt:x.body.checkedAt}}]);
+  return 'refreshed';
+ }
  function ingestModelVenue(venue,now,labels){
   let x;
   try{[x]=validateBatch({version:1,venues:[venue],sessions:[]},policies,now)}
   catch{return 'rejected'}
   const old=itemRow(x.id);
-  if(old)return unchangedModelVenue(old,x,now)?'unchanged':'reviewRequired';
+  if(old)return refreshModelVenue(old,x,now);
   const keys=modelVenueLabelKeys(x.body);
   // Same labels/locality across source keys can be distinct branches.
   // Do not overwrite a reviewed/excluded entity or create a shadow copy.
@@ -924,12 +940,13 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
    return transaction(()=>{purge(current());return db.prepare('SELECT draft_id AS draftId,actor,action,reason,at FROM public_index_review_audit ORDER BY seq DESC LIMIT 500').all()});
   },
   // Trusted internal callers only; never an HTTP or raw model import.
-  // Rights are rechecked; reviewed rows, badges and exclusions are unchanged.
+  // Rights are rechecked; unchanged ordinary observations may refresh without
+  // altering reviewed identities, badges or exclusions.
   ingestTrustedPublicVenueObservations(venues){
    if(!Array.isArray(venues)||venues.length>200)throw fail('INDEX_BATCH_INVALID');
    return transaction(()=>{
     const n=current();purge(n);
-    const result={status:'index_ingested',inserted:0,unchanged:0,reviewRequired:0,rejected:0,canApprove:false};
+    const result={status:'index_ingested',inserted:0,refreshed:0,unchanged:0,reviewRequired:0,rejected:0,canApprove:false};
     const labels=new Set(db.prepare("SELECT body FROM public_index_items WHERE kind='venue'").all()
      .flatMap(row=>modelVenueLabelKeys(JSON.parse(row.body))));
     for(const venue of venues)result[ingestModelVenue(venue,n,labels)]++;

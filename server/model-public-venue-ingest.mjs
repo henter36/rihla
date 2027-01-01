@@ -121,14 +121,14 @@ function eligibleVenues(candidates,observations){
 // The caller supplies observations already obtained by a trusted public
 // source adapter (not model-produced citations or traveler/HTTP input).
 // A storage failure must not fail or regenerate the itinerary.
-const empty={status:'not_ingested',candidates:0,eligible:0,inserted:0,unchanged:0,reviewRequired:0,rejected:0};
+const empty={status:'not_ingested',candidates:0,eligible:0,inserted:0,refreshed:0,unchanged:0,reviewRequired:0,rejected:0};
 function writeVenues(libraryIndex,candidates,venues){
  const counts={...empty,status:'index_ingested',candidates:candidates.length,eligible:venues.length};
  try{
   // Existing index batch size is not a limit on the number of model results.
   for(let offset=0;offset<venues.length;offset+=200){
    const saved=libraryIndex.ingestTrustedPublicVenueObservations(venues.slice(offset,offset+200));
-   for(const key of ['inserted','unchanged','reviewRequired','rejected'])counts[key]+=saved[key];
+   for(const key of ['inserted','refreshed','unchanged','reviewRequired','rejected'])counts[key]+=saved[key];
   }
  }catch{counts.status='partial_or_unavailable'}
  return counts;
