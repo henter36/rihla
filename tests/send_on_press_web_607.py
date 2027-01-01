@@ -115,7 +115,6 @@ def run(browser, width, case):
                 recover.click()
             elif case == 'double':
                 go.dblclick()
-                assert posts == [JOBS], posts
             elif case in ('lost', 'spacing', 'changed'):
                 assert posts == [JOBS]
                 if case == 'spacing':
@@ -149,12 +148,12 @@ def run(browser, width, case):
                 page.get_by_role('button', name='استرجعه', exact=True).click()
                 assert posts == [JOBS], 'a reload reads the same attempt back'
             # The fixed appointment is already on the form. Only the draft has this visit.
-            page.get_by_text('حديقة الريتيرو', exact=False).first.wait_for(timeout=20000)
+            page.get_by_text('متحف البرادو', exact=False).first.wait_for(timeout=20000)
             assert go.count() == recover.count() == 0
             if case != 'double':
                 assert successful_reads and all(path == JOBS + '/' + ids[0] for path in successful_reads)
                 assert reads[-1] == JOBS + '/' + ids[0]
-                assert posts == [JOBS] * (2 if case in ('submit', 'interrupted') else 1)
+            assert posts == [JOBS] * (2 if case in ('submit', 'interrupted') else 1)
             assert page.evaluate('document.documentElement.scrollWidth') == width
             assert not errors, errors
             page.screenshot(path=OUT / f'{width}-{case}-after.png')
@@ -167,6 +166,6 @@ def run(browser, width, case):
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
     for width in (320, 390):
-        for case in ('double', 'lost', 'changed', 'submit', 'allocation', 'interrupted', 'spacing', 'unverified', 'reload'):
+        for case in ('submit', 'allocation', 'interrupted', 'double', 'lost', 'changed', 'spacing', 'unverified', 'reload'):
             run(browser, width, case)
     browser.close()
