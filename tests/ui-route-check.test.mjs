@@ -18,7 +18,7 @@ const TODAY = '2027-01-02';
 const trip = date => ({days: [{id: 'd1', date, zone: 'Europe/Madrid', startPlace: 'fixture-base', endPlace: 'fixture-base', start: 540, end: 1080, mode: 'walk', activities: [{id: 'a1', title: 'Park', place: 'fixture-park', start: 600, duration: 30}, {id: 'a2', title: 'Museum', place: 'fixture-museum', start: 780, duration: 60}]}]});
 
 async function setup(t) {
-  const f = createOwnedSessionFixture({syntheticMaps: true});
+  const f = createOwnedSessionFixture({syntheticMaps: true, planningClock: () => Date.parse(TODAY + 'T06:00:00Z')});
   f.server.listen(0, '127.0.0.1');
   await once(f.server, 'listening');
   t.after(() => new Promise(resolve => f.server.close(resolve)));
