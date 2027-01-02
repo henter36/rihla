@@ -41,6 +41,7 @@ test('trusted synthetic ingress persists private review cards, deduplicates exac
  const receipt=a.generatePrivacyExport({kind:'export',confirm:true}),exported=a.readPrivacyExport(receipt.id);
  assertSchema('PrivacyExport',exported);assert.equal(exported.bookingInboxItems.length,3);
  assert.ok(!JSON.stringify(exported).includes('dedup_key'));
+ assert.ok(!JSON.stringify(exported).includes('correlation_key'));
  const reopened=openOwnedStore(path,{ownerId:'owner_A',clock:()=>now});handles.push(reopened);
  assert.equal(reopened.listBookingInboxItems().length,3);
  const rotated=a.issueBookingMailAlias(null,domain);
@@ -54,4 +55,76 @@ test('trusted synthetic ingress persists private review cards, deduplicates exac
  assert.equal(sanitizeFixtureBackup(staged,{backupCreatedAt:start,now,journalPath,key}).removedAccounts,1);
  const restored=new DatabaseSync(staged);handles.push(restored);
  assert.deepEqual(restored.prepare('SELECT owner_id FROM owned_booking_inbox').all().map(x=>x.owner_id),['owner_B']);
+ for(const db of [raw,restored]){
+  const correlations=db.prepare('SELECT owner_id,correlation_key FROM owned_booking_state_correlations').all();
+  assert.equal(correlations.length,1);
+  assert.equal(correlations[0].owner_id,'owner_B');
+  const correlationKey=correlations[0].correlation_key;
+  if(typeof correlationKey!=='string'){assert.fail('expected a textual correlation key')}
+  assert.match(correlationKey,/^[a-f0-9]{64}$/);
+  assert.ok(!JSON.stringify(exported).includes(correlationKey));
+ }
+});
+
+test('cancellation suppresses only the same referenced booking, not another room with identical display facts',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-state-correlation-')),path=join(dir,'live.sqlite'),handles=[];
+ t.after(()=>{for(const h of handles.toReversed()){h.close()}rmSync(dir,{recursive:true,force:true})});
+ let now=start;
+ const sessions=openSessions(path,{clock:()=>now});handles.push(sessions);sessions.provision('owner_A');sessions.provision('owner_B');
+ const a=openOwnedStore(path,{ownerId:'owner_A',clock:()=>now}),b=openOwnedStore(path,{ownerId:'owner_B',clock:()=>now});handles.push(a,b);
+ const aa=a.issueBookingMailAlias(null,domain),bb=b.issueBookingMailAlias(null,domain);
+ const raw=new DatabaseSync(path);handles.push(raw);
+ const key=Buffer.alloc(32,9);
+ const send=(recipient,deliveryId,data,issuerKey='synthetic-issuer',channel='forward')=>{
+  now+=1000;
+  assert.deepEqual(ingestBookingMail(raw,{recipient,channel,deliveryId,issuerKey,html:html(data)},{domain,key,clock:()=>now}),{added:1,duplicate:false});
+ };
+ send(aa.address,'confirmed-a',hotel);
+ const original=a.listBookingInboxItems()[0].id;
+ send(aa.address,'confirmed-b',{...hotel,reservationNumber:'DISTINCT-456'});
+ const separate=a.listBookingInboxItems()[0].id;
+ send(bb.address,'confirmed-a',hotel);
+ send(aa.address,'cancel-a',{...hotel,reservationStatus:'ReservationCancelled'},'synthetic-issuer','gmail');
+ const current=id=>a.listBookingInboxItems().find(x=>x.id===id);
+ assert.equal(current(original).tripSuggestion,null);
+ assert.ok(current(separate).tripSuggestion,'same display facts but different reservation reference');
+ assert.ok(b.listBookingInboxItems()[0].tripSuggestion,'different owner');
+ send(aa.address,'cancel-b-untrusted-issuer',{...hotel,reservationNumber:'DISTINCT-456',reservationStatus:'ReservationCancelled'},null);
+ send(aa.address,'cancel-b-different-issuer',{...hotel,reservationNumber:'DISTINCT-456',reservationStatus:'ReservationCancelled'},'different-issuer');
+ send(aa.address,'cancel-b-different-date',{...hotel,reservationNumber:'DISTINCT-456',reservationStatus:'ReservationCancelled',checkoutTime:'2027-01-20'});
+ assert.ok(current(separate).tripSuggestion,'missing issuer, different issuer and different dates cannot match');
+ send(aa.address,'cancel-b-no-reference',{...hotel,reservationNumber:undefined,reservationStatus:'ReservationCancelled'});
+ assert.ok(current(separate).tripSuggestion,'missing reservation reference cannot match');
+ const reopened=openOwnedStore(path,{ownerId:'owner_A',clock:()=>now});handles.push(reopened);
+ assert.equal(reopened.listBookingInboxItems().find(x=>x.id===original).tripSuggestion,null);
+ assert.ok(reopened.listBookingInboxItems().find(x=>x.id===separate).tripSuggestion);
+ assert.deepEqual(a.list(),[]);
+ assert.ok(a.listBookingInboxItems().filter(x=>x.reportedState==='reported_cancelled').every(x=>x.status==='pending_link'));
+ assert.ok(!JSON.stringify(a.listBookingInboxItems()).includes('correlation_key'));
+});
+
+test('historical rows are not guessed; exact redelivery backfills state evidence without rewriting cards',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-state-legacy-')),path=join(dir,'live.sqlite'),handles=[];
+ t.after(()=>{for(const h of handles.toReversed()){h.close()}rmSync(dir,{recursive:true,force:true})});
+ const sessions=openSessions(path,{clock:()=>start});handles.push(sessions);sessions.provision('owner_A');
+ const a=openOwnedStore(path,{ownerId:'owner_A',clock:()=>start});handles.push(a);
+ const raw=new DatabaseSync(path);handles.push(raw);
+ const key=Buffer.alloc(32,9),recipient=a.issueBookingMailAlias(null,domain).address;
+ const send=(deliveryId,data)=>ingestBookingMail(raw,{recipient,channel:'forward',deliveryId,issuerKey:'synthetic-issuer',html:html(data)},{domain,key,clock:()=>start});
+ const cancelled={...hotel,reservationStatus:'ReservationCancelled'};
+ assert.equal(send('cancel-first',cancelled).added,1);
+ assert.equal(send('confirmed-late',hotel).added,1);
+ const initial=raw.prepare('SELECT * FROM owned_booking_inbox ORDER BY id').all();
+ assert.equal(a.listBookingInboxItems().find(x=>x.reportedState==='reported_confirmed').tripSuggestion,null);
+ // Simulate a database from before the private state-correlation migration.
+ raw.exec('DROP TABLE owned_booking_state_correlations');
+ const reopened=openOwnedStore(path,{ownerId:'owner_A',clock:()=>start});handles.push(reopened);
+ assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM owned_booking_state_correlations').get().n,0);
+ assert.ok(reopened.listBookingInboxItems().find(x=>x.reportedState==='reported_confirmed').tripSuggestion);
+ assert.equal(send('replay-confirmed',hotel).duplicate,true);
+ assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM owned_booking_state_correlations').get().n,1);
+ assert.equal(send('replay-cancelled',cancelled).duplicate,true);
+ assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM owned_booking_state_correlations').get().n,2);
+ assert.equal(reopened.listBookingInboxItems().find(x=>x.reportedState==='reported_confirmed').tripSuggestion,null);
+ assert.deepEqual(raw.prepare('SELECT * FROM owned_booking_inbox ORDER BY id').all(),initial);
 });

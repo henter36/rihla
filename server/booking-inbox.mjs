@@ -7,6 +7,7 @@ import {resolveBookingMailRecipient} from './booking-mail-aliases.mjs';
 import {extractStructuredBookingMail} from './booking-mail-extraction.mjs';
 import {bookingTripSuggestion} from './booking-trip-suggestion.mjs';
 import {bookingReviewAccess} from './booking-review.mjs';
+import {bookingStateCorrelationKey,initializeBookingStateCorrelation,rememberBookingStateCorrelation} from './booking-state-correlation.mjs';
 import {bookingFactIdentity} from './booking-fact-identity.mjs';
 import {flightCorrelationKey,initializeFlightCorrelation,rememberFlightCorrelation,hasFlightCorrelation,flightCorrelationAccess} from './booking-flight-correlation.mjs';
 import {proposeBookingAssociation} from './booking-association.mjs';
@@ -30,6 +31,7 @@ export function initializeBookingInbox(db){
  CREATE INDEX IF NOT EXISTS owned_booking_delivery_received ON owned_booking_mail_deliveries(owner_id,received_at);`);
  initializeBookingPlaceEvidence(db);
  initializeFlightCorrelation(db);
+ initializeBookingStateCorrelation(db);
 }
 // The existing overlap guard needs only dates, not legacy itinerary semantics.
 // Native dated records use different paths; a flexible plan is not a dated trip.
@@ -50,11 +52,11 @@ export function bookingInboxAccess(db,ownerId,{clock=Date.now}={}){
   ...bookingPlaceEvidenceAccess(db,ownerId),
   ...flightCorrelationAccess(db,ownerId),
   listBookingInboxItems(){
-   const rows=db.prepare('SELECT trip_id,body FROM owned_booking_inbox WHERE owner_id=? ORDER BY received_at DESC,id LIMIT 500').all(ownerId);
+   const rows=db.prepare('SELECT i.trip_id,i.body,c.correlation_key FROM owned_booking_inbox i LEFT JOIN owned_booking_state_correlations c ON c.owner_id=i.owner_id AND c.booking_item_id=i.id WHERE i.owner_id=? ORDER BY i.received_at DESC,i.id LIMIT 500').all(ownerId);
    if(!rows.length){return []}
-   const items=rows.map(row=>({tripId:row.trip_id,item:JSON.parse(row.body)}));
+   const items=rows.map(row=>({tripId:row.trip_id,item:JSON.parse(row.body),correlationKey:row.correlation_key}));
    const windows=bookingTripWindows(db,ownerId);
-   return items.map(({tripId,item})=>({...item,tripSuggestion:item.association&&item.association.state!=='unmatched'?null:bookingTripSuggestion(item,{tripId,windows,items,now:clock()})}));
+   return items.map(({tripId,item,correlationKey})=>({...item,tripSuggestion:item.association&&item.association.state!=='unmatched'?null:bookingTripSuggestion(item,{tripId,windows,items,correlationKey,now:clock()})}));
   }
  });
 }
@@ -179,6 +181,13 @@ function observationCorrelation(db,{key,ownerId,input,includeFlightSegments},obs
  if(known)rememberFlightCorrelation(db,ownerId,known.id,correlation);
  return {key:correlation,reviewOnly:match.reviewOnly||hasFlightCorrelation(db,ownerId,correlation)};
 }
+function backfillStateCorrelation(db,ownerId,prior,candidate,stateKey){
+ if(stateKey===null)return;
+ const stored=JSON.parse(prior.body);
+ if(stored.reportedState===candidate?.reservationState&&JSON.stringify(stored.extracted)===JSON.stringify(candidate?.extracted)){
+  rememberBookingStateCorrelation(db,ownerId,prior.id,stateKey);
+ }
+}
 function storeBookingObservations(db,candidates,{key,ownerId,tripId,input,deliveryKey,at,count,trips,canRetainPlaceEvidence,includeFlightSegments}){
  const existing=db.prepare('SELECT i.id,i.body,p.body AS place_body FROM owned_booking_inbox i LEFT JOIN owned_booking_place_evidence p ON p.owner_id=i.owner_id AND p.booking_item_id=i.id WHERE i.owner_id=? AND i.dedup_key=?');
  const groupExists=db.prepare('SELECT 1 FROM owned_booking_inbox WHERE owner_id=? AND dedup_key GLOB ? LIMIT 1');
@@ -189,7 +198,9 @@ function storeBookingObservations(db,candidates,{key,ownerId,tripId,input,delive
   const match=findBookingObservation(existing,groupExists,{key,ownerId,tripId,input,deliveryKey},candidate,index);
   const {fingerprint,prior}=match;
   const correlation=observationCorrelation(db,{key,ownerId,input,includeFlightSegments},observed,match);
+  const stateKey=bookingStateCorrelationKey(key,{ownerId,issuerKey:input.issuerKey,candidate});
   if(prior){
+   backfillStateCorrelation(db,ownerId,prior,candidate,stateKey);
    if(backfillOriginalPlaces(db,ownerId,prior,observed,input.issuerKey,canRetainPlaceEvidence))backfilled=true;
    continue;
   }
@@ -198,6 +209,7 @@ function storeBookingObservations(db,candidates,{key,ownerId,tripId,input,delive
   const {item,placeEvidence}=buildInboxObservation(candidate,{at,id,ownerId,issuerKey:input.issuerKey,canRetainPlaceEvidence,trips,tripId,reviewOnly:correlation.reviewOnly});
   insert.run(ownerId,id,tripId,at,fingerprint,JSON.stringify(item));
   rememberFlightCorrelation(db,ownerId,id,correlation.key);
+  rememberBookingStateCorrelation(db,ownerId,id,stateKey);
   if(placeEvidence.length){insertReceivedBookingPlaceEvidence(db,ownerId,item,placeEvidence)}
   added++;
  }

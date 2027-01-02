@@ -4806,7 +4806,7 @@
         },
         {
           "file": "server/privacy-delete-runner.mjs",
-          "contains": "'owned_booking_place_evidence','owned_booking_flight_correlations','owned_booking_inbox'"
+          "contains": "'owned_booking_place_evidence','owned_booking_flight_correlations','owned_booking_state_correlations','owned_booking_inbox'"
         },
         {
           "file": "server/privacy-exports.mjs",
@@ -5170,6 +5170,35 @@
         {
           "file": "server/providers.mjs",
           "contains": "AbortSignal.any([signal,timeout])"
+        }
+      ]
+    },
+    {
+      "id": "booking.state-correlation",
+      "area": "الحجز عن المسافر",
+      "rule": "لا يحجب إلغاء مذكور في رسالة اقتراح بدء رحلة بسبب تطابق اسم المكان أو المدينة أو التاريخ وحده. يتطلب الربط بصمة HMAC خاصة لنفس المالك والمصدر الذي يمرره الموصل الموثوق والمرجع والحقائق المنظمة الدقيقة، دون حالة التأكيد أو الإلغاء. لا تربط مستخرجات النموذج أو المقاطع الجوية القديمة الناقصة؛ يشترط للمقطع الجوي وقتا الإقلاع والوصول المطلقان. تعاد قراءة البصمة داخليًا فقط، ولا تصدر أو تستبدل، وتحذف عند حذف البطاقة أو حساب المالك بما فيه نسخة الاستعادة. لا يتغير الحجز أو الرحلة ولا حالة البطاقة. لا تستنتج بصمة لسجل تاريخي من بيانات العرض؛ يمكن إضافتها عند إعادة تسليم دليل مطابق بدقة لبطاقته.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#184",
+        "why": "منع حجب حجز مستقل مع إبقاء الإلغاء المبلغ عنه للمراجعة، وعدم تخزين المرجع الخام."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-state-correlation.mjs",
+          "contains": "['booking-state-correlation-v1',ownerId,issuerKey,candidate.reference,candidate.extracted]"
+        },
+        {
+          "file": "server/booking-state-correlation.mjs",
+          "contains": "otherKey===correlationKey"
+        },
+        {
+          "file": "server/booking-inbox.mjs",
+          "contains": "JSON.stringify(stored.extracted)===JSON.stringify(candidate?.extracted)"
+        },
+        {
+          "file": "server/privacy-delete-runner.mjs",
+          "contains": "'owned_booking_state_correlations'"
         }
       ]
     },
