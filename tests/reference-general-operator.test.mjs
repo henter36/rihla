@@ -15,6 +15,9 @@ import {DatabaseSync} from 'node:sqlite';
 import {spawnSync} from 'node:child_process';
 import {calibrationLoopback} from '../server/providers.mjs';
 import {createServer} from 'node:http';
+import {openSessions} from '../server/account-sessions.mjs';
+import {openOwnedStore} from '../server/owned-store.mjs';
+import {ingestBookingMail} from '../server/booking-inbox.mjs';
 
 const model='gpt-test-only',owner='owner',other='other';
 const rates={inputUsdPerMillion:1,cachedUsdPerMillion:0.1,outputUsdPerMillion:2,searchUsdPerCall:0.01};
@@ -753,4 +756,39 @@ test('readback associates a receipt-bound metered attempt even after another own
   const [invalid]=readGeneralOperatorStore(dir,owner,{testOnly:true}).claims;
   assert.deepEqual(invalid.usage,{association:'attempt_not_found',event:null,candidates:0});
  }
+});
+
+test('historical V5 operator save, edit and explicit approval refresh the same pending booking revision',async t=>{
+ const dir=directory(t),destination='وجهة اختبار الحجوزات',form={...free,destination};let calls=0;
+ const host=open({directory:dir,testOnly:true,model,env,grant:grant(dir),owners:[owner,other],
+  testTransport:async body=>{calls++;return syntheticResponse(body)}});
+ t.after(()=>host.close());
+ const base=await host.listen(),token=host.accounts[0].token;
+ const path=join(dir,'general-operator-test.sqlite'),domain='mail.rihla.invalid';
+ const sessions=openSessions(path);sessions.provision(owner);
+ const store=openOwnedStore(path,{ownerId:owner}),db=new DatabaseSync(path);
+ t.after(()=>{db.close();store.close();sessions.close()});
+ const recipient=store.issueBookingMailAlias(null,domain).address;
+ const markup={'@context':'https://schema.org','@type':'LodgingReservation',reservationNumber:'V5-SYNTHETIC',reservationStatus:'ReservationConfirmed',
+  reservationFor:{'@type':'Hotel',name:'Synthetic stay',address:{addressLocality:destination}},checkinTime:form.startDate,checkoutTime:form.endDate};
+ assert.equal(ingestBookingMail(db,{recipient,deliveryId:'v5-hotel',channel:'forward',issuerKey:'synthetic',html:'<script type="application/ld+json">'+JSON.stringify(markup)+'</script>'},{domain,key:Buffer.alloc(32,7),prepareAssociations:true}).added,1);
+ const association=()=>store.listBookingInboxItems()[0].association;
+ assert.equal(association().state,'unmatched');
+ const command=await lock(base,token,form);await call(base,token,'/general/run',command);
+ const original=await call(base,token,'/general/sessions/'+command.requestId+'/result');
+ const saved=await call(base,token,'/general/trips',{...command,intent:'draft'}),tripId=saved.trip.id;
+ const expected=revision=>({state:'auto_linked_needs_review',candidates:[{tripId,baseRevision:revision,reason:'lodging_overlap'}],issues:[],reviewRequired:true,associationRevision:revision});
+ assert.deepEqual(association(),expected(2));
+ const trip=await call(base,token,'/general/trips/'+tripId),flex=trip.plan.days.flatMap(d=>d.visits).find(v=>v.kind==='place');
+ const edit={tripId,baseRevision:2,activityId:flex.id,proposedStart:flex.start+15};
+ const preview=await call(base,token,'/general/trips/edit-preview',edit);
+ await call(base,token,'/general/trips/edit-approve',{command:edit,previewFingerprint:preview.previewFingerprint});
+ assert.deepEqual(association(),expected(3));
+ const approve={...command,intent:'approve',baseRevision:3};
+ const receipt=await call(base,token,'/general/trips',approve);
+ assert.deepEqual(association(),expected(4));
+ assert.deepEqual(await call(base,token,'/general/trips',approve),receipt);
+ assert.deepEqual(association(),expected(4));
+ assert.deepEqual(await call(base,token,'/general/sessions/'+command.requestId+'/result'),original);
+ assert.equal(calls,1);
 });

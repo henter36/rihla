@@ -4,6 +4,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {reviewGeneralJourneyResponse} from './reference-general-journey-review.mjs';
 import {randomUUID} from 'node:crypto';
 import {ownedTripRecordReader} from './owned-trip-record-reader.mjs';
+import {refreshBookingAssociations} from './booking-inbox.mjs';
 import {isGeneralReferenceTrip,prepareGeneralReferenceTrip,readGeneralReferenceTripRecord,reviewStoredGeneralPlan} from './reference-general-trip-record.mjs';
 import {safeGeneralDraftEdit} from './reference-general-draft-edit.mjs';
 import {wholeVisitEditCommand} from './reference-whole-visit-edit.mjs';
@@ -82,6 +83,7 @@ export function generalRehearsalTripAccess(db,owner,recover,receiptScope='single
   const {trip}=record;
   const promoted=readGeneralReferenceTripRecord({...record,trip:{...trip,revision:trip.revision+1,readiness:'conditional'}});
   if(update.run(promoted.trip.revision,JSON.stringify(promoted),owner,trip.id,trip.revision).changes!==1)throw conflict();
+  refreshBookingAssociations(db,owner);
   return saved(promoted.trip);
  }
  function save(requestId,binding,intent='legacy',baseRevision=null){
@@ -95,6 +97,7 @@ export function generalRehearsalTripAccess(db,owner,recover,receiptScope='single
    if(intent==='approve')throw fail('REFERENCE_EDIT_STALE');
    const record=prepareGeneralReferenceTrip({id:randomUUID(),state,receiptScope,intent:intent==='legacy'?'approve':intent});
    insert.run(record.trip.id,owner,record.trip.revision,JSON.stringify(record));
+   refreshBookingAssociations(db,owner);
    return saved(record.trip);
   });
  }
@@ -112,6 +115,7 @@ export function generalRehearsalTripAccess(db,owner,recover,receiptScope='single
    if(preview.previewFingerprint!==fingerprint)throw fail('REFERENCE_EDIT_STALE');
    const {trip}=candidate;
    if(update.run(trip.revision,JSON.stringify(candidate),owner,trip.id,preview.baseRevision).changes!==1)throw conflict();
+   refreshBookingAssociations(db,owner);
    return {status:'visit_edit_saved',trip:{id:trip.id,revision:trip.revision},activityId:preview.activityId,proposedStart:preview.proposedStart,bookingExecuted:false};
   })});
 }

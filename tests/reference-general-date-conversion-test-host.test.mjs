@@ -8,6 +8,9 @@ import {generalOperatorLaunchOptions,launchConfiguredOwnerGeneralWeb} from '../s
 import {attachDateConversionTestHost} from '../scripts/research-general-date-conversion-test-host.mjs';
 import {syntheticTravelerAnswerTransport} from '../scripts/research-general-traveler-answer-fixture.mjs';
 import {openGeneralOperatorAccess} from '../server/reference-general-operator-access.mjs';
+import {openSessions} from '../server/account-sessions.mjs';
+import {openOwnedStore} from '../server/owned-store.mjs';
+import {ingestBookingMail} from '../server/booking-inbox.mjs';
 
 const owner='test-conversion-host-owner',model='synthetic-only';
 const privateDirectory=t=>{
@@ -55,6 +58,22 @@ function counts(directory){
    trips:db.prepare('SELECT id,revision FROM owned_trips').all()};
  }finally{db.close()}
 }
+function importConversionBooking(directory){
+ const path=join(directory,'general-operator-test.sqlite'),domain='mail.rihla.invalid';
+ const sessions=openSessions(path);sessions.provision(owner);
+ const store=openOwnedStore(path,{ownerId:owner}),db=new DatabaseSync(path);
+ try{
+  const recipient=store.issueBookingMailAlias(null,domain).address;
+  const markup={'@context':'https://schema.org','@type':'LodgingReservation',reservationNumber:'CONVERSION-SYNTHETIC',reservationStatus:'ReservationConfirmed',
+   reservationFor:{'@type':'Hotel',name:'Synthetic stay',address:{addressLocality:sourceForm.destination}},checkinTime:'2027-06-02',checkoutTime:'2027-06-03'};
+  assert.equal(ingestBookingMail(db,{recipient,deliveryId:'conversion-hotel',channel:'forward',issuerKey:'synthetic',html:'<script type="application/ld+json">'+JSON.stringify(markup)+'</script>'},{domain,key:Buffer.alloc(32,9),prepareAssociations:true}).added,1);
+  return store.listBookingInboxItems()[0];
+ }finally{db.close();store.close();sessions.close()}
+}
+function conversionBooking(directory){
+ const store=openOwnedStore(join(directory,'general-operator-test.sqlite'),{ownerId:owner});
+ try{return store.listBookingInboxItems()[0]}finally{store.close()}
+}
 function archive(directory,receipt){
  return readFileSync(join(directory,'general-operator-response-single_operator_test_request-'+receipt+'.json'));
 }
@@ -68,6 +87,9 @@ test('actual test-answer owner launcher bridges saved edited draft through exact
   const api=access.forOwner(owner),host=api.dateConversion;
   assert.ok(host);assert.equal(access.forOwner('foreign-owner').dateConversion,undefined);
   saved=await saveSource(api,requestId);
+  const pending=importConversionBooking(directory);
+  assert.equal(pending.association.state,'unmatched');
+  assert.equal(pending.association.associationRevision,1);
   const originalRead=host.readSavedForSource(requestId,saved.trip.id,saved.trip.revision);
   assert.equal(originalRead.sourceRequestId,requestId);assert.equal(originalRead.currentRequestId,requestId);
   assert.deepEqual(api.readSavedForSource(requestId,saved.trip.id,saved.trip.revision),originalRead);
@@ -123,6 +145,9 @@ test('actual test-answer owner launcher bridges saved edited draft through exact
   approval={command,previewFingerprint:preview.previewFingerprint};
   // Discard approval response; next owner launcher must recover it.
   host.approve(approval);
+  const matched=conversionBooking(directory);
+  assert.deepEqual(matched.association.candidates,[{tripId:saved.trip.id,baseRevision:saved.trip.revision+1,reason:'lodging_overlap'}]);
+  assert.equal(matched.association.associationRevision,2);
   assert.equal(api.trips.get(saved.trip.id).revision,saved.trip.revision+1);
   const current=host.readSavedForSource(saved.state.requestId,saved.trip.id,saved.trip.revision+1);
   assert.equal(current.currentRequestId,locked.requestId);assert.equal(current.sourceRequestId,saved.state.requestId);
@@ -139,6 +164,8 @@ test('actual test-answer owner launcher bridges saved edited draft through exact
   const receipt=host.previewApproval(approval.command);
   assert.equal(receipt.status,'date_conversion_saved');
   assert.deepEqual(host.approve(approval),receipt);
+  const matched=conversionBooking(directory);
+  assert.equal(matched.association.associationRevision,2);
   const trip=api.trips.get(saved.trip.id);assert.equal(trip.endDate,'2027-06-04');
   assert.equal(trip.revision,saved.trip.revision+1);
   assert.deepEqual(api.trips.save(saved.state.requestId,saved.state.binding,'draft').trip,{id:trip.id,revision:trip.revision});
@@ -154,7 +181,11 @@ test('actual test-answer owner launcher bridges saved edited draft through exact
   const choice=trip.choices[0];
   const edit={tripId:trip.id,baseRevision:trip.revision,activityId:choice.id,proposedStart:choice.proposedStart};
   api.trips.approveEdit(edit,api.trips.previewEdit(edit).previewFingerprint);
+  const refreshed=conversionBooking(directory);
+  assert.deepEqual(refreshed.association.candidates,[{tripId:trip.id,baseRevision:trip.revision+1,reason:'lodging_overlap'}]);
+  assert.equal(refreshed.association.associationRevision,3);
   assert.deepEqual(host.approve(approval),receipt);
+  assert.deepEqual(conversionBooking(directory),refreshed);
   const edited=host.readSavedForSource(saved.state.requestId,trip.id,trip.revision+1);
   assert.equal(edited.trip.revision,trip.revision+1);assert.deepEqual(edited.dateContext,current.dateContext);
   assert.throws(()=>host.readSavedForSource(saved.state.requestId,trip.id,trip.revision),{code:'REFERENCE_CONVERSION_STALE'});

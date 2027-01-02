@@ -1,3 +1,4 @@
+import {readNativeBookingTrip} from './booking-trip-window.mjs';
 import {isNativeUnifiedTrip} from './unified-trip-record.mjs';
 import {isNativeReferenceTrip} from './owned-trip-record-reader.mjs';
 // The owner confirms the displayed facts; this is not provider verification.
@@ -24,7 +25,7 @@ function eligible(item){
  return e.kind==='lodging'?date(e.endDate)&&e.endDate>e.startDate:e.endDate===null||date(e.endDate)&&e.endDate>=e.startDate;
 }
 function fits(e,trip){
- const first=trip.days?.[0]?.date,last=trip.days?.at(-1)?.date;
+ const first=trip.bookingWindow?.startDate??trip.days?.[0]?.date,last=trip.bookingWindow?.endDate??trip.days?.at(-1)?.date;
  if(!date(first)||!date(last)||last<first){return false}
  return e.kind==='lodging'?first<last&&e.startDate<last&&e.endDate>first:e.startDate>=first&&e.startDate<=last&&(e.endDate===null||e.endDate<=last);
 }
@@ -53,12 +54,25 @@ function assertNoLinkedObservation(db,ownerId,row,item){
  const conflict=db.prepare("SELECT 1 FROM owned_booking_inbox WHERE owner_id=? AND id<>? AND (dedup_key=? OR dedup_key GLOB ?) AND json_extract(body,'$.status')='linked' LIMIT 1").get(ownerId,row.id,group,group+':*');
  if(conflict)throw fail('BOOKING_REVIEW_TRIP_CONFLICT',409);
 }
-function tripRow(db,ownerId,id){
+function findTripRow(db,ownerId,id){
  const row=db.prepare('SELECT revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(ownerId,id);
  if(!row){throw fail('BOOKING_REVIEW_TRIP_NOT_FOUND',404)}
+ return row;
+}
+// Replacement remains limited to the legacy flow. Explicit booking linking
+// can use the read-only native date projection without changing the trip.
+function tripRow(db,ownerId,id){
+ const row=findTripRow(db,ownerId,id);
  if(isNativeReferenceTrip(JSON.parse(row.body))){throw fail('REFERENCE_TRIP_REQUIRES_NATIVE_READER',409)}
  if(isNativeUnifiedTrip(JSON.parse(row.body))){throw fail('UNIFIED_TRIP_REQUIRES_NATIVE_READER',409)}
  return row;
+}
+function reviewTrip(db,ownerId,id){
+ const row=findTripRow(db,ownerId,id),record=JSON.parse(row.body);
+ if(!isNativeReferenceTrip(record)&&!isNativeUnifiedTrip(record))return {...record.trip,revision:row.revision};
+ const trip=readNativeBookingTrip(db,ownerId,id);
+ if(!trip)throw fail('BOOKING_REVIEW_TRIP_CONFLICT',409);
+ return trip;
 }
 function validated(input){
  return input&&typeof input==='object'&&!Array.isArray(input)&&Object.keys(input).length===5&&text(input.id,128)&&text(input.tripId,200)&&Number.isSafeInteger(input.baseRevision)&&input.baseRevision>=1&&typeof input.reviewToken==='string'&&/^[a-f0-9]{64}$/.test(input.reviewToken)&&input.confirm===true;
@@ -159,8 +173,8 @@ export function bookingReviewAccess(db,ownerId,{clock=Date.now}={}){
     if(token(row)!==input.reviewToken||!eligible(item)){throw fail('BOOKING_REVIEW_STALE',409)}
     assertNoLinkedObservation(db,ownerId,row,item);
     if(row.trip_id!==null&&row.trip_id!==input.tripId){throw fail('BOOKING_REVIEW_TRIP_CONFLICT',409)}
-    const trip=tripRow(db,ownerId,input.tripId);
-    if(trip.revision!==input.baseRevision||!fitsReviewedBooking(item,JSON.parse(trip.body).trip,row.place_body)){throw fail('BOOKING_REVIEW_TRIP_CONFLICT',409)}
+    const trip=reviewTrip(db,ownerId,input.tripId);
+    if(trip.revision!==input.baseRevision||!fitsReviewedBooking(item,trip,row.place_body)){throw fail('BOOKING_REVIEW_TRIP_CONFLICT',409)}
     const now=clock();
     if(!Number.isSafeInteger(now)||now<0||now>8640000000000000){throw fail('BOOKING_REVIEW_CLOCK_INVALID',500)}
     // A tentative association is a separate state, not a confirmed booking.
