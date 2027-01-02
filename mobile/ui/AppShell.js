@@ -308,7 +308,7 @@ function homeBookingProps(offline,mail,openTripList,setNewTrip){
   const initial=mail.formFor(id);
   if(initial){openTripList();setNewTrip({initial})}
  };
- return {arrival:mail.arrivals?.find(card=>card.cta),onStartFrom};
+ return {arrival:mm.firstStartableArrival(mail.arrivals),onStartFrom};
 }
 
 function tripActions(offline,focus,runAction,openFlexible,fixture){

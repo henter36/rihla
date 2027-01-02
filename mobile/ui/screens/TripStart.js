@@ -25,6 +25,7 @@ const LENGTHS=['نهاية أسبوع','أسبوع','أسبوعان'].map(m=>({v
 const tomorrow=()=>pm.localToday(new Date(Date.now()+86400000));
 // The v28 doors (owner, 14 Dec): the same list as «البداية»; the ones not built yet are named as coming.
 const hm=require('../home-model.cjs');
+const {firstStartableArrival}=require('../mail-model.cjs');
 const DOOR=Object.fromEntries(hm.DOORS.map(d=>[d.id,d]));
 const SOON=hm.DOORS.filter(d=>!d.ready).map(d=>d.title).join('، ')+'.';
 
@@ -219,7 +220,7 @@ function Flexible({req,account,fixture,onSaved,onDates,onBack,resume,onAttempt})
 }
 
 function Hub({onRequest,arrivals,onStartFrom,onForward,onCancel}){
- const first=arrivals?.[0];
+ const first=firstStartableArrival(arrivals);
  return <View style={s.gap16}>
   <Pressable accessibilityRole="button" onPress={onCancel} style={s.back}><Txt style={{color:c.primary}}>→ رحلاتي</Txt></Pressable>
   <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>كيف تحب تبدأ؟</Txt>

@@ -41,3 +41,17 @@ test('eligible cards retain priority even when an arrival was received first', (
   assert.deepEqual(result[0], mail.arrivalsView({items:[hotel]})[0]);
   assert.equal(result[1].cta, null);
 });
+
+// Home and New Trip must offer forwarding when there is no usable booking.
+test('a read-only arrival leaves the new-trip booking door available for forwarding', () => {
+  assert.equal(mail.firstStartableArrival(cards(arrival)), undefined);
+  assert.equal(mail.firstStartableArrival([]), undefined);
+});
+
+test('new trip skips a preview before an eligible booking without reordering My Trips', () => {
+  const [preview] = cards(arrival);
+  const [hotel] = cards({id:'stay', kind:'lodging', status:'pending_link', tripSuggestion:{}});
+  const mixed = [preview, hotel];
+  assert.equal(mail.firstStartableArrival(mixed), hotel);
+  assert.equal(mixed[0], preview);
+});

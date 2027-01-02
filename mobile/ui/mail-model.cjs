@@ -59,6 +59,10 @@ function bookingForm(item, now = Date.now()) {
   return form;
 }
 
+function firstStartableArrival(cards) {
+  return cards?.find(card => card.cta);
+}
+
 function arrivalsView(inbox) {
   return (inbox?.items ?? []).filter(item => canStartFromBooking(item)).map(i => ({
     id: i.id,
@@ -324,4 +328,4 @@ function mailError(e) {
   return e?.message || 'تعذر إكمال العملية.';
 }
 
-module.exports = {bookingForm, canStartFromBooking, associationView, unlinkBody, UNLINKED, connectionsView, tripArrivalsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, receivedView, bookingReviewView, confirmBody, reviewable, mailError, PROVIDERS};
+module.exports = {bookingForm, canStartFromBooking, associationView, unlinkBody, UNLINKED, connectionsView, firstStartableArrival, tripArrivalsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, receivedView, bookingReviewView, confirmBody, reviewable, mailError, PROVIDERS};
