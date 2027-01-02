@@ -1,0 +1,169 @@
+name: Chrome booking conflict review
+on:
+  push:
+    branches: ['ui/184-refresh-web']
+    paths: ['.github/workflows/refresh-web.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 711534711e9f89f01c18b53255741ba4199c5e80
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 5a2dbab1c4b9895e46caadd394481ad055601770
+          persist-credentials: false
+          path: review992
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Confirm tree and run synthetic traveler web
+        run: |
+          test "$(git rev-parse 'HEAD^{tree}')" = 09acf480d962f6b181ea3dbd83f717f031696875
+          npm --prefix core ci --no-audit --no-fund
+          npm run build
+          cd mobile
+          npm ci --no-audit --no-fund
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.57.0
+          cat >index.js <<'ENTRY'
+          import React from 'react';
+          import {registerRootComponent} from 'expo';
+          import AppShell from './ui/AppShell';
+          import {createApiSource} from './ui/api-source.cjs';
+          const source=createApiSource({base:location.origin,token:sessionStorage.getItem('session')});
+          registerRootComponent(()=> <AppShell source={source} today="2027-01-01" onExit={()=>{}}/>);
+          ENTRY
+          ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/web"
+          export CHROME_BIN="$(which google-chrome)"
+          google-chrome --version
+          mkdir -p "$RUNNER_TEMP/shots"
+          cat >proof.mjs <<'EOF'
+          import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
+          import {ingestBookingMail} from '../server/booking-inbox.mjs';
+          import {DatabaseSync} from 'node:sqlite';
+          import {randomBytes} from 'node:crypto';
+          import {chromium} from 'playwright-core';
+          import {createServer,request} from 'node:http';
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          import {join,extname} from 'node:path';
+          const start=Date.parse('2027-01-01T08:00:00Z'),domain='mail.rihla.invalid';
+          const hotel={'@context':'https://schema.org','@type':'LodgingReservation',reservationNumber:'PRIVATE-123',reservationStatus:'ReservationConfirmed',underName:{name:'Private Person'},reservationFor:{'@type':'Hotel',name:'Example Hotel',address:{addressLocality:'Istanbul',addressCountry:'TR'}},checkinTime:'2027-01-15',checkoutTime:'2027-01-19'};
+          const html=x=>'<script type="application/ld+json">'+JSON.stringify(x)+'</script>';
+          const flight={'@context':'https://schema.org','@type':'FlightReservation',reservationNumber:'PRIVATE-REF',reservationStatus:'ReservationConfirmed',reservationFor:{'@type':'Flight',departureAirport:{iataCode:'RUH',address:{addressLocality:'Riyadh',addressCountry:'SA'}},arrivalAirport:{iataCode:'MAD',address:{addressLocality:'Madrid',addressCountry:'ES'}},departureTime:'2027-01-15T08:00:00+03:00',arrivalTime:'2027-01-15T13:00:00+01:00'}};
+          
+          const label='stale',tmp=process.env.RUNNER_TEMP;
+          const fixture=createOwnedSessionFixture({privacyClock:()=>start,bookingAssociationPreview:true});
+          const key=randomBytes(32);
+          import {randomUUID} from 'node:crypto';
+          import {readTravelerAnswerTripRecord} from '../server/reference-traveler-trip-record.mjs';
+          function travelerTrip(startDate,endDate,destination='Madrid'){
+           const trip={id:randomUUID(),revision:2,requestId:randomUUID(),receiptId:randomUUID(),requestFingerprint:'a'.repeat(64),archiveSha256:'b'.repeat(64),destination,startDate,endDate,readiness:'draft',bookingExecuted:false,edits:[]};
+           return readTravelerAnswerTripRecord({kind:'private_reference_trip',schemaVersion:6,trip});
+          }
+          
+          
+          
+          const seeds=fixture.accounts.map(owner=>fixture.inspectOwner(owner.id,(store,file)=>{
+           const db=new DatabaseSync(file);
+           try{
+            const record=travelerTrip('2027-01-15','2027-01-19','Istanbul');
+            db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)').run(record.trip.id,owner.id,record.trip.revision,JSON.stringify(record));
+            const recipient=store.issueBookingMailAlias(null,domain).address;
+            ingestBookingMail(db,{recipient,channel:'forward',deliveryId:'proof',html:html(hotel),issuerKey:'synthetic-issuer'},{domain,key,clock:()=>start,prepareAssociations:true});
+            const [item]=store.listBookingInboxItems();
+            assert.equal(item.association.candidates[0].tripId,record.trip.id);
+            return {owner,item,record};
+           }finally{db.close()}
+          }));
+          let active;
+          const listen=s=>new Promise(resolve=>s.listen(0,'127.0.0.1',()=>resolve(s.address().port)));
+          const port=await listen(fixture.server);
+          const http=createServer((req,res)=>{
+           if(req.url.startsWith('/me/')||req.url==='/health'||req.url.startsWith('/trips')){
+            if(req.url.endsWith('/association/unlink')&&req.method==='POST'){
+            fixture.inspectOwner(active.owner.id,store=>{
+             const id=active.item.id;
+             const {item,reviewToken}=store.readBookingAssociation(id);
+             store.unlinkBookingAssociation({id,reviewToken,associationRevision:item.association.associationRevision,confirm:true});
+            });
+           }
+           req.pipe(request({hostname:'127.0.0.1',port,path:req.url,method:req.method,headers:req.headers},r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res)}));return;
+           }
+           try{
+            const path=new URL(req.url,'http://localhost').pathname;
+            const file=join(tmp,'web',path==='/'?'index.html':path);
+            const data=readFileSync(file);
+            res.setHeader('content-type',({'.html':'text/html','.js':'application/javascript','.css':'text/css','.ttf':'font/ttf'})[extname(file)]||'application/octet-stream');
+            res.end(data);
+           }catch{res.writeHead(404);res.end()}
+          });
+          const base='http://127.0.0.1:'+await listen(http);
+          const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,args:['--no-sandbox']});
+          try{
+           for(const width of [320,390]){
+           active=seeds.shift();
+           const {owner,item,record}=active;
+           const page=await browser.newPage({viewport:{width,height:844}});
+           page.setDefaultTimeout(10000);
+           await page.addInitScript(t=>sessionStorage.setItem('session',t),owner.token);
+           let external=0,writes=0,reads=0;
+           page.on('response',r=>{if(r.url().endsWith('/me/booking-inbox'))reads++});
+           await page.route('**/*',r=>{
+            if(!r.request().url().startsWith(base+'/')){external++;return r.abort()}
+            if(r.request().method()!=='GET'){writes++;if(!r.request().url().endsWith('/association/unlink'))return r.abort()}
+            return r.continue();
+           });
+           page.on('pageerror',e=>console.log(e.message.slice(0,200)));
+           const before=Date.now();
+           try{
+           const inbox=page.waitForResponse(r=>r.url().endsWith('/me/booking-inbox'));
+           await page.goto(base);
+           assert.equal((await inbox).status(),200);
+           await page.getByText('المزيد',{exact:true}).first().click();
+           await page.getByText('حسابي',{exact:true}).first().click();
+           const unlink=page.getByText('افكّ الربط',{exact:true});
+           await unlink.waitFor();
+           await page.screenshot({path:tmp+'/shots/before'+width+'.png'});
+           const review=page.waitForResponse(r=>r.url().endsWith('/review'));
+           await page.getByText('أكّد',{exact:true}).click();
+           console.log('review HTTP', (await review).status());
+           const response=page.waitForResponse(r=>r.url().endsWith('/association/unlink'));
+           const reload=page.waitForResponse(r=>r.url().endsWith('/me/booking-inbox'));
+           const began=Date.now();
+           await unlink.click();
+           assert.equal((await response).status(),409);
+           assert.equal((await reload).status(),200);
+           await page.getByText(/فككتَ ربطه/).waitFor();
+           const elapsed=Date.now()-began;
+           assert.equal(await unlink.count(),0);
+           assert.equal(writes,1);
+           assert.equal(reads,2);
+           assert.equal(external,0);
+           fixture.inspectOwner(owner.id,store=>assert.deepEqual(store.readStoredTripRecord(record.trip.id),record));
+           await page.screenshot({path:tmp+'/shots/after'+width+'.png'});
+           console.log('PASS',label,width,elapsed,'ms after click, writes',writes,'inbox reads',reads,'external',external);
+           }catch(e){console.log((await page.locator('body').innerText()).slice(0,650));throw e}
+           finally{await page.close()}
+           }
+          }finally{await browser.close();http.close();fixture.server.close();fixture.cleanup()}
+          EOF
+          mv ../server ../original-server
+          mv ../review992/server ../server
+          node proof.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: refresh-shots
+          path: ${{ runner.temp }}/shots/*.png
+          retention-days: 1
