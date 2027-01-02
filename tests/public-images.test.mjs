@@ -158,3 +158,67 @@ test('failed image preservation rolls back the venue refresh and original approv
   assert.deepEqual(h.db.listDisplayImages(h.itemId),before);
  }finally{raw.close()}
 });
+
+function assertRefreshDeferred(h){
+ h.advance(DAY);
+ const result=h.db.ingestTrustedPublicVenueObservations(batch('2027-01-04T00:00:00Z').venues);
+ assert.equal(result.reviewRequired,1);
+ assert.equal(result.refreshed,0);
+ h.reopen();
+ assert.equal(h.db.lookup('City',dates).venues[0].checkedAt,'2027-01-03T00:00:00Z');
+}
+test('trusted refresh preserves a pending exclusion until independent decision',t=>{
+ const h=setup(t);
+ const e=h.db.proposeExclusion(libraryEditor,{itemId:h.itemId,reason:'safety_review',until:'2027-01-08T00:00:00Z'});
+ assertRefreshDeferred(h);
+ h.db.decideExclusion(libraryApprover,e.id,{decision:'approve',confirmScope:true});
+ h.reopen();
+ assert.deepEqual(h.db.lookup('City',dates).venues,[]);
+});
+test('trusted refresh preserves a pending image for independent approval',t=>{
+ const h=setup(t),p=h.propose();
+ assertRefreshDeferred(h);
+ assert.equal(h.approve(p.id).displayable,true);
+ h.reopen();
+ assert.equal(h.db.listDisplayImages(h.itemId)[0].id,p.id);
+});
+for(const kind of ['venue','session']){
+ for(const state of ['pending','approved']){
+  test('trusted refresh preserves '+state+' partner match for '+kind,t=>{
+   const h=setup(t);
+   const itemId=kind==='venue'?h.itemId:h.db.importBatch({version:1,venues:[],sessions:[{
+    policyId:'local',sourceKey:'event',destination:'City',name:'Workshop',venueId:h.itemId,date:'2027-01-06',
+    zone:'Europe/Madrid',start:'10:00',end:'11:00',sourceUrl:'https://example.org/culture/event',checkedAt:'2027-01-03T00:00:00Z'
+   }]}).sessions[0];
+   const p=h.db.stagePartnerMatch(libraryEditor,{itemId,partnerId:'fixture',productRef:'entry',dossierRef:'dossier-'+randomUUID()});
+   const approve=()=>h.db.decidePartnerMatch(libraryApprover,p.id,{decision:'approve',confirmMatch:true});
+   if(state==='approved')approve();
+   const before=h.db.listPartnerMatches(libraryApprover);
+   assertRefreshDeferred(h);
+   assert.deepEqual(h.db.listPartnerMatches(libraryApprover),before);
+   if(state==='pending')approve();
+   h.reopen();
+   assert.equal(h.db.approvedPartnerMatches([itemId]).length,1);
+  });
+ }
+}
+test('trusted refresh protects a pending evidence assessment',t=>{
+ const h=setup(t);
+ const e=h.db.submitEvidence({id:'evidence-editor',roles:['evidence_editor']},{itemId:h.itemId,kind:'verified',scope:['identity'],occurredAt:'2027-01-03T00:00:00Z',basis:'official_source_checked',dossierRef:'dossier-'+randomUUID()});
+ assertRefreshDeferred(h);
+ const approver={id:'evidence-approver',roles:['evidence_approver']};
+ assert.equal(h.db.listEvidence(approver)[0].id,e.id);
+ h.db.decideEvidence(approver,e.id,{decision:'confirm',confirmDossierReviewed:true});
+ h.reopen();
+ assert.equal(h.db.listEvidence(approver)[0].status,'confirmed');
+});
+test('expired partner or image reviews do not block a newer exact observation',t=>{
+ const h=setup(t);
+ h.db.stagePartnerMatch(libraryEditor,{itemId:h.itemId,partnerId:'fixture',productRef:'entry',dossierRef:'dossier-'+randomUUID()});
+ h.propose();
+ h.advance(8*DAY);
+ const result=h.db.ingestTrustedPublicVenueObservations(batch('2027-01-11T00:00:00Z').venues);
+ assert.equal(result.refreshed,1);
+ h.reopen();
+ assert.equal(h.db.lookup('City',dates).venues[0].checkedAt,'2027-01-11T00:00:00Z');
+});

@@ -93,3 +93,15 @@ test('changed evidence cannot be approved on the original proposal; removed sour
  h.badge(id,'verified','source','source_checked');
  h.reopen({version:1,policies:[]});assert.equal(h.db.lookup('City',dates).venues.length,0);assert.equal(h.db.listBadges(approver).length,0);
 });
+
+test('trusted newer observation does not delete a pending badge review',t=>{
+ const h=setup(t),id=h.db.importBatch(batch([v()])).venues[0];
+ h.evidence('source',id,'verified',['identity']);
+ const p=h.propose(id,'verified','source','source_checked');
+ h.advance(DAY);
+ const r=h.db.ingestTrustedPublicVenueObservations([v('museum','2027-01-04T00:00:00Z')]);
+ assert.equal(r.reviewRequired,1);assert.equal(r.refreshed,0);
+ h.reopen();
+ h.db.decideBadge(approver,p.id,accept);
+ assert.equal(h.db.lookup('City',dates).venues[0].badges.length,1);
+});

@@ -3,19 +3,47 @@ const months=['يناير','فبراير','مارس','أبريل','مايو','ي
 const plain=s=>s.replace(/[أإآ]/g,'ا');
 const durations=new Map([['ثلاثة',3],['اربعة',4],['خمسة',5],['ستة',6],['سبعة',7],['ثمانية',8],['تسعة',9],['عشرة',10]]);
 const offsets=new Set(['بعد','قبل','خلال','منذ']);
+const stayWords=new Map([['يومين',2],['يومان',2],['اسبوع',7],['اسبوعا',7],['اسبوعين',14],['اسبوعان',14]]);
+const dayUnits=new Set(['ايام','يوما','يوم']);
+const connectors=new Set(['الى','حتى','و','-','–','—']);
+function stayLength(count,next){
+ if(stayWords.has(count))return stayWords.get(count);
+ if(count==='يوم'&&next==='واحد')return 1;
+ const joined=/^(\d{1,2})(?:ايام|يوما|يوم)$/u.exec(count);
+ if(joined)return Number(joined[1]);
+ if(!dayUnits.has(next))return null;
+ return durations.get(count)??(/^\d+$/u.test(count)?Number(count):null);
+}
+const qualifiers=new Set(['او','ليس','لا','مو','غير','بعدها','بدون','دون','مرور']);
+const quantity=word=>word==='يوم'||durations.has(word)||/^\d+$/u.test(word);
+function uncertainLength(words,index,word){
+ const previous=words[index-1];
+ const next=words[index+1];
+ const hasUnit=dayUnits.has(next)||next==='واحد';
+ const start=index+(hasUnit?2:1);
+ const after=words[start];
+ const suffix=words.slice(start,start+2).join(' ');
+ if(qualifiers.has(previous)||['حوالي','قرابة','تقريبا'].includes(previous))return true;
+ if(previous==='من'&&['اقل','اكثر'].includes(words[index-2]))return true;
+ if(['او','الا','تقريبا','ونصف','ونص','وربع'].includes(after))return true;
+ if(['على الاقل','على الاكثر','بحد اقصى','بحد ادنى','و نصف','و نص'].includes(suffix))return true;
+ return connectors.has(previous)&&quantity(words[index-2])||word.startsWith('و')&&quantity(previous);
+}
 function duration(text){
- const words=text.split(/\s+/);
+ const words=text.replace(/[-–—]/gu,' $& ').split(/\s+/);
+ let days=null;
  for(const [index,word] of words.entries()){
-  if(offsets.has(words[index-1]?.replace(/^و/u,'')))continue;
-  const count=word.replace(/^ل(?=اسبوع|\d)/u,'');
-  if(count==='اسبوعين'||count==='اسبوعان')return 14;
-  if(count==='اسبوع'||count==='اسبوعا')return 7;
-  const joined=/^(\d{1,2})(?:ايام|يوما|يوم)$/u.exec(count);
-  if(!joined&&!['ايام','يوما','يوم'].includes(words[index+1]))continue;
-  const number=durations.get(count)??Number(joined?.[1]??count);
-  if(Number.isInteger(number)&&number>=1&&number<=14)return number;
+  const previous=words[index-1];
+  if(offsets.has(previous?.replace(/^و/u,'')))continue;
+  const count=word.replace(/^و/u,'').replace(/^ل(?=اسبوع|يوم|\d)/u,'');
+  const length=stayLength(count,words[index+1]);
+  if(length===null)continue;
+  // A range or separate stays belong in the prose, not a single binding trip duration.
+  if(days!==null||length<1||length>14)return null;
+  if(uncertainLength(words,index,word))return null;
+  days=length;
  }
- return null;
+ return days;
 }
 function when(text){
  const words=text.split(/\s+/);
@@ -30,8 +58,7 @@ function when(text){
  const from=Number(range[1]),to=Number(range[2]);
  if(from<1||to<from||to>new Date(Date.UTC(explicit?Number(year):2000,month,0)).getUTCDate())return {};
  if(!explicit)return {tentative:{month,from,to},writtenWhen:from+'–'+to+' '+name+' · السنة غير محددة'};
- const iso=day=>new Date(Date.UTC(Number(year),month-1,day)).toISOString().slice(0,10);
- return {startDate:iso(from),lastDate:iso(to),days:to-from+1,when:'تاريخ محدد'};
+ return {tentative:{month,from,to,year:Number(year)},writtenWhen:from+'–'+to+' '+name+' '+year+' · من النص، غير مؤكد'};
 }
 const dual=new Set('طفلين طفلان طفلتين طفلتان ولدين ولدان بنتين بنتان ابنين ابنان ابنتين ابنتان'.split(' '));
 const single=new Set('طفل طفلة طفلي طفلتي ابني ابنتي ولدي بنتي'.split(' '));
@@ -63,12 +90,15 @@ function party(text,mentions){
  if(/اصدقاء|اصدقائي|اصحاب/.test(text))return 'أصدقاء';
  return /وحدي|لحالي/.test(text)?'وحدي':null;
 }
+function cleanWords(text){
+ return text.replace(/[،,.!?؟؛]/g,' ').replace(/[ً-ْ]/g,'');
+}
 function suggestions(text,manual){
- const clean=text.replace(/[،,.!?؟؛]/g,' ').replace(/[ً-ْ]/g,'');
+ const clean=cleanWords(text);
  const negative=/(?:^|\s)و?(?:بدون|دون|بلا|لا|ما|مو|غير|ليس|تجنب|استبعد|مابي|مابغى|ممنوع)(?:\s|$)/u.test(clean);
  const result={};
  if(!manual.when)Object.assign(result,{tentative:null,writtenWhen:null,startDate:undefined,lastDate:undefined,days:null,when:null},when(clean));
- if(!manual.durationDays)result.durationDays=duration(clean);
+ if(!manual.durationDays)result.durationHint=duration(cleanWords(text.replace(/(\d)[.,](?=\d)/gu,'$1٫')));
  if(!manual.party){
   const group=companions(clean);
   const mentions=childWords(group);
@@ -90,8 +120,9 @@ function likes(text){
 function nextRange(hint,today){
  if(!hint)return null;
  const {month,from,to}=hint;
- const firstYear=Number(today.slice(0,4));
- for(let year=firstYear;year<=firstYear+8;year++){
+ const firstYear=hint.year??Number(today.slice(0,4));
+ const lastYear=hint.year??(firstYear+8);
+ for(let year=firstYear;year<=lastYear;year++){
   const date=day=>new Date(Date.UTC(year,month-1,day)).toISOString().slice(0,10);
   const start=date(from),end=date(to);
   if(start>=today&&Number(end.slice(5,7))===month)return {start,end};

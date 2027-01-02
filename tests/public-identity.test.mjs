@@ -64,3 +64,14 @@ test('changed observations and group membership invalidate old approval requests
  h.reopen({version:1,policies:sources.filter(x=>x.id!=='two')});
  const q=h.db.lookup('City',dates);assert.equal(q.venues.length,2);assert.ok(q.venues.every(x=>x.canonicalId===null));
 });
+
+test('trusted exact refresh does not stale a pending cross-source identity review',t=>{
+ const h=setup(t),[a,b]=h.db.importBatch(batch([v('one'),v('two')])).venues;
+ const p=h.propose(a,b);
+ h.advance(DAY);
+ const r=h.db.ingestTrustedPublicVenueObservations([{...v('one'),checkedAt:'2027-01-02T00:00:00Z'}]);
+ assert.equal(r.reviewRequired,1);assert.equal(r.refreshed,0);
+ h.reopen();
+ assert.equal(h.db.listIdentityLinks(approver)[0].status,'pending');
+ assert.ok(h.db.decideIdentityLink(approver,p.id,approve).canonicalId);
+});
