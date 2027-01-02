@@ -11,6 +11,9 @@ import {generalSnapshotDuplicateKey} from '../server/reference-general-flexible-
 import {travelerAnswerSnapshot} from '../server/reference-traveler-answer-snapshot.mjs';
 import {checkedSnapshot,jsonHash} from '../server/reference-general-rehearsal-record.mjs';
 import {openGeneralOperatorArchive} from '../server/reference-general-operator-archive.mjs';
+import {openSessions} from '../server/account-sessions.mjs';
+import {openOwnedStore} from '../server/owned-store.mjs';
+import {ingestBookingMail} from '../server/booking-inbox.mjs';
 
 const model='gpt-test-only',owner='owner',other='other',now=Date.now();
 const rates={inputUsdPerMillion:1,cachedUsdPerMillion:0.1,outputUsdPerMillion:2,searchUsdPerCall:0.01};
@@ -508,4 +511,39 @@ test('structural activity edits replay across restart, preserve later slot IDs a
   const receipt=JSON.parse(db.prepare('SELECT receipt FROM general_operator_requests WHERE request_id=?').get(command.requestId).receipt);
   assert.deepEqual(openGeneralOperatorArchive(dir).read(receipt).bytes,bytes);
  }finally{db.close()}
+});
+
+test('a real saved traveler answer accepts a reviewed imported reservation without changing its protected visit or archived bytes',async t=>{
+ const dir=directory(t),response=raw(),bytes=Buffer.from(JSON.stringify(response,null,2));let calls=0;
+ const options={directory:dir,testOnly:true,model,env,grant:grant(dir),owners:[owner,other],travelerAnswer:true,
+  testTransport:async(_body,callbacks)=>{calls++;callbacks.onRawResponse(bytes,{httpStatus:200,providerRequestId:null});return response}};
+ let host=open(options);t.after(()=>host.close());
+ let base=await host.listen(),token=host.accounts[0].token;
+ const request=await lock(base,token);
+ await call(base,token,'/general/run',request);
+ const saved=await call(base,token,'/general/trips',{...request,intent:'draft'}),tripId=saved.trip.id,route='/general/trips/'+tripId;
+ const original=await call(base,token,route);
+ assert.equal(original.view.days[0].schedule[0].start,'10:00');
+ await host.close();
+ const path=join(dir,'general-operator-test.sqlite'),domain='mail.rihla.invalid';
+ const sessions=openSessions(path,{clock:()=>now});sessions.provision(owner);
+ const store=openOwnedStore(path,{ownerId:owner,clock:()=>now}),db=new DatabaseSync(path);
+ try{
+  const before=db.prepare('SELECT body FROM owned_trips WHERE owner_id=? AND id=?').get(owner,tripId).body;
+  const recipient=store.issueBookingMailAlias(null,domain).address;
+  const markup={'@context':'https://schema.org','@type':'LodgingReservation',reservationNumber:'SYNTHETIC-ARCHIVE-LINK',reservationStatus:'ReservationConfirmed',reservationFor:{'@type':'Hotel',name:'Synthetic stay',address:{addressLocality:input.destination}},checkinTime:input.startDate,checkoutTime:input.endDate};
+  const result=ingestBookingMail(db,{recipient,deliveryId:'archive-link',channel:'forward',issuerKey:'synthetic',html:'<script type="application/ld+json">'+JSON.stringify(markup)+'</script>'},{domain,key:Buffer.alloc(32,8),clock:()=>now,prepareAssociations:true});
+  assert.equal(result.added,1);
+  const [item]=store.listBookingInboxItems();
+  assert.deepEqual(item.association.candidates,[{tripId,baseRevision:2,reason:'lodging_overlap'}]);
+  const linked=store.confirmBookingReview({id:item.id,tripId,baseRevision:2,reviewToken:store.readBookingReview(item.id).reviewToken,confirm:true});
+  assert.equal(linked.status,'linked');
+  assert.equal(db.prepare('SELECT body FROM owned_trips WHERE owner_id=? AND id=?').get(owner,tripId).body,before);
+  const receipt=JSON.parse(db.prepare('SELECT receipt FROM general_operator_requests WHERE request_id=?').get(request.requestId).receipt);
+  assert.deepEqual(openGeneralOperatorArchive(dir).read(receipt).bytes,bytes);
+ }finally{db.close();store.close();sessions.close()}
+ host=open({...options,reopen:true});base=await host.listen();token=host.accounts[0].token;
+ assert.deepEqual(await call(base,token,route),original);
+ assert.deepEqual((await call(base,token,'/general/sessions/'+request.requestId+'/result')).response,response);
+ assert.equal(calls,1);
 });
