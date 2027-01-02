@@ -37,16 +37,16 @@ function setup(t){
  const grant={grantId:randomUUID(),scope:'operator_test',storageDirectory:dir,ownerId:owner,decisionRef:'synthetic-only',model,
   approvedAt:now-10000,expiresAt:now+3600000,maxRequests:5,perRequestMicros:10000000,totalMicros:50000000,inputTokenAllowance:500000,
   timeoutMs:900000,requestFingerprints:null,ratesFingerprint:jsonHash(rates)};
- let index,access;
+ let index,access,clock=now;
  function open(testTransport,reopen=false,override){
-  index=openPublicIndex(file,policy,{clock:()=>now});
+  index=openPublicIndex(file,policy,{clock:()=>clock});
   access=openGeneralOperatorAccess(dir,{testOnly:true,travelerAnswer:true,libraryIndex:override?.(index)??index,model,grant,reopen,
-   env:{RIHLA_OPENAI_RATES_JSON:JSON.stringify({[model]:rates})},clock:()=>now,testTransport});
+   env:{RIHLA_OPENAI_RATES_JSON:JSON.stringify({[model]:rates})},clock:()=>clock,testTransport});
   return access.forOwner(owner);
  }
  function close(){access?.close();access=null;index?.close();index=null}
  t.after(()=>{close();rmSync(dir,{recursive:true,force:true})});
- return {dir,open,close,get index(){return index}};
+ return {dir,open,close,advance:ms=>clock+=ms,get index(){return index}};
 }
 function lock(api,input=form){
  const requestId=api.createSession().requestId,request={...input,requestId};
@@ -96,6 +96,51 @@ test('completed archived native response adds independent public observations fo
  const next=lock(second,{...form,startDate:'2027-05-06',endDate:'2027-05-07',fixedAppointments:[]});
  assert.equal((await second.run(next.requestId,next.binding)).status,'completed');
  assert.equal(calls,2);assert.equal(rows(h.index).length,1);
+});
+
+test('a second independent request reads the existing observation then refreshes it from a newer public page',async t=>{
+ const h=setup(t);let calls=0,firstReceipt,secondReceipt,firstBytes,secondBytes;
+ const freshAt=new Date(now+1000).toISOString();
+ const api=h.open(async(body,callbacks)=>{
+  calls++;
+  const hints=JSON.parse(body.input).libraryKnowledge;
+  assert.equal(hints,undefined);
+  const raw=response(body);firstBytes=Buffer.from(JSON.stringify(raw,null,2));
+  firstReceipt=structuredClone(callbacks.receipt);
+  collect(callbacks,[museum.page]);
+  callbacks.onRawResponse(firstBytes,{httpStatus:200,providerRequestId:null});return raw;
+ });
+ const first=lock(api),done=await api.run(first.requestId,first.binding);
+ assert.equal(done.status,'completed');
+ const saved=api.trips.save(first.requestId,done.binding,'draft').trip;
+ const [before]=rows(h.index);
+ assert.equal(before.checkedAt,observedAt);
+ h.close();h.advance(1000);
+ const second=h.open(async(body,callbacks)=>{
+  calls++;
+  const hints=JSON.parse(body.input).libraryKnowledge;
+  const {identityBasis,branchIdentityVerified,...expected}=before;
+  assert.deepEqual(hints.observations,[expected]);
+  const raw=response(body);secondBytes=Buffer.from(JSON.stringify(raw,null,2));
+  secondReceipt=structuredClone(callbacks.receipt);
+  const page=structuredClone(museum.page);page.page.retrievedAt=freshAt;
+  callbacks.onPublicSourcePages({policy,now:now+1000,pages:[page]});
+  callbacks.onRawResponse(secondBytes,{httpStatus:200,providerRequestId:null});return raw;
+ },true);
+ const next=lock(second,{...form,startDate:'2027-05-06',endDate:'2027-05-07',fixedAppointments:[]});
+ const completed=await second.run(next.requestId,next.binding);
+ assert.equal(completed.status,'completed');
+ assert.equal(calls,2);
+ assert.deepEqual(rows(h.index),[{...before,checkedAt:freshAt}]); // authorization already caps expiry
+ const secondSaved=second.trips.save(next.requestId,completed.binding,'draft').trip;
+ assert.notEqual(secondSaved.id,saved.id);
+ assert.equal(second.trips.get(saved.id).id,saved.id);
+ assert.equal(second.trips.get(secondSaved.id).id,secondSaved.id);
+ assert.deepEqual(openGeneralOperatorArchive(h.dir).read(firstReceipt).bytes,firstBytes);
+ assert.deepEqual(openGeneralOperatorArchive(h.dir).read(secondReceipt).bytes,secondBytes);
+ assert.equal((await second.run(next.requestId,completed.binding)).receipt.receiptId,completed.receipt.receiptId);
+ assert.equal(calls,2);
+ assert.doesNotMatch(JSON.stringify(rows(h.index)),/PRIVATE|2027-05-04|2027-05-06/);
 });
 
 test('missing independent pages or catalog write failure does not fail or retry the journey',async t=>{

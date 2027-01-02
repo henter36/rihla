@@ -43,7 +43,7 @@ test('scheduled visits, public preliminary alternatives and every lodging option
  const baseRow=source(day.startPlace,'private-anchor');
  const evidence=[selected,alternative,...hotel,privateRow,eventRow,baseRow];
  const result=ingest(h,plan,evidence);
- assert.deepEqual(result,{status:'index_ingested',candidates:4,eligible:4,inserted:4,unchanged:0,reviewRequired:0,rejected:0});
+ assert.deepEqual(result,{status:'index_ingested',candidates:4,eligible:4,inserted:4,refreshed:0,unchanged:0,reviewRequired:0,rejected:0});
  const rows=h.db.lookup('Madrid',dates).venues;
  assert.equal(rows.length,4);
  assert.deepEqual(new Set(rows.map(x=>x.name)),new Set([selected,alternative,...hotel].map(x=>x.name)));

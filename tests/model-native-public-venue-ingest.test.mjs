@@ -25,9 +25,9 @@ function source(name,key,type='Museum',city='Madrid',alternateName,address='1 Pu
 }
 function setup(t){
  const dir=mkdtempSync(join(tmpdir(),'rihla-native-intake-')),file=join(dir,'index.sqlite');
- let db=openPublicIndex(file,policy,{clock:()=>now});
+ let clock=now,db=openPublicIndex(file,policy,{clock:()=>clock});
  t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true})});
- return {get db(){return db},reopen(){db.close();db=openPublicIndex(file,policy,{clock:()=>now})}};
+ return {get db(){return db},advance:ms=>clock+=ms,reopen(){db.close();db=openPublicIndex(file,policy,{clock:()=>clock})}};
 }
 const run=(h,raw,pages,extra={})=>intake.ingestTravelerAnswerPublicPlaces({snapshot,raw,libraryIndex:h.db,publicSourcePages:{policy,now,pages},...extra});
 
@@ -46,7 +46,7 @@ test('native answer enriches the existing index from eligible scheduled and opti
  const unrelated=source('Unrelated place','unrelated');
  const raw=wrap(answer),before=structuredClone(raw),pages=[museum,alternative,meal,...hotels,anchor,unrelated].map(row=>row.page);
  const fetch=t.mock.method(globalThis,'fetch',()=>{throw new Error('network forbidden')});
- assert.deepEqual(run(h,raw,pages),{status:'index_ingested',candidates:5,eligible:5,inserted:5,unchanged:0,reviewRequired:0,rejected:0});
+ assert.deepEqual(run(h,raw,pages),{status:'index_ingested',candidates:5,eligible:5,inserted:5,refreshed:0,unchanged:0,reviewRequired:0,rejected:0});
  assert.deepEqual(raw,before);assert.equal(fetch.mock.calls.length,0);
  const found=h.db.modelPlaceKnowledge({destination:'Madrid'}).observations;
  assert.deepEqual(new Set(found.map(row=>row.name)),new Set(['Public Museum','Public Gallery','Public Restaurant','Public Hotel 0','Public Hotel 1']));
@@ -55,6 +55,21 @@ test('native answer enriches the existing index from eligible scheduled and opti
  const ids=new Map(found.map(row=>[row.name,row.placeId]));h.reopen();
  const replay=run(h,raw,pages);assert.equal(replay.inserted,0);assert.equal(replay.unchanged,5);
  assert.deepEqual(new Map(h.db.modelPlaceKnowledge({destination:'Madrid'}).observations.map(row=>[row.name,row.placeId])),ids);
+});
+
+test('native intake counts a newer independent observation once, not as a new place',t=>{
+ const h=setup(t),answer=fixture(),row=source('Public Museum','museum');
+ answer.days[0].schedule[0].place=row.place;
+ const raw=wrap(answer),original=structuredClone(raw);
+ assert.equal(run(h,raw,[row.page]).inserted,1);
+ h.advance(1000);
+ const fresh=structuredClone(row.page);fresh.page.retrievedAt=new Date(now+1000).toISOString();
+ const result=run(h,raw,[],{publicSourcePages:{policy,now:now+1000,pages:[fresh]}});
+ assert.equal(result.refreshed,1);assert.equal(result.inserted,0);assert.equal(result.unchanged,0);
+ assert.equal(run(h,raw,[row.page]).unchanged,1);
+ const [place]=h.db.modelPlaceKnowledge({destination:'Madrid'}).observations;
+ assert.equal(place.checkedAt,fresh.page.retrievedAt);
+ assert.deepEqual(raw,original);
 });
 
 test('native ingestion does not require dates, a complete itinerary or traveler input, but requires matching independent public observations',t=>{
