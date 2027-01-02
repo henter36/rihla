@@ -5,6 +5,7 @@ import {Linking} from 'react-native';
 const mm=require('./mail-model.cjs');
 const om=require('./offline-model.cjs');
 const rg=require('./run-guard.cjs');
+const {withBookingRefresh}=require('./booking-refresh.cjs');
 
 export function useMail({source,data,offline,setNote,reload}){
  const [busy,setBusy]=useState(false);
@@ -14,6 +15,7 @@ export function useMail({source,data,offline,setNote,reload}){
  const runner=useRef(null);
  runner.current??=rg.createRunner();
  const run=(start,then)=>runner.current({offline,onBlocked:()=>setNote(om.BLOCKED),onBusy:setBusy,onError:e=>setNote(mm.mailError(e))},start,then);
+ const runBooking=(start,then)=>run(()=>withBookingRefresh(start,()=>setReview(null),reload),then);
  const connections=mm.connectionsView(data?.inbox);
  const homeBase=mm.homeBaseView(data?.preferences);
  const tripName=id=>(data?.trips?.trips??[]).find(t=>t.id===id)?.destination??'رحلتك';
@@ -21,12 +23,12 @@ export function useMail({source,data,offline,setNote,reload}){
  return {
   account:connections||homeBase||received?{
    connections,homeBase,received,busy,review:review?.view??null,
-   onReview:id=>run(()=>source.get(`/me/booking-inbox/${encodeURIComponent(id)}/review`),r=>setReview({id,raw:r,view:mm.bookingReviewView(r)})),
-   onConfirmReview:tripId=>run(()=>source.post(`/me/booking-inbox/${encodeURIComponent(review.id)}/review`,mm.confirmBody(review.raw,tripId)),()=>{setReview(null);setNote('رُبط الحجز بالرحلة.');reload()}),
+   onReview:id=>runBooking(()=>source.get(`/me/booking-inbox/${encodeURIComponent(id)}/review`),r=>setReview({id,raw:r,view:mm.bookingReviewView(r)})),
+   onConfirmReview:tripId=>runBooking(()=>source.post(`/me/booking-inbox/${encodeURIComponent(review.id)}/review`,mm.confirmBody(review.raw,tripId)),()=>{setReview(null);setNote('رُبط الحجز بالرحلة.');reload()}),
    onCloseReview:()=>setReview(null),
    // Unlinking reads the association's own token (not the review, which refuses cancelled or
    // incomplete bookings); the booking stays in the inbox (#401, #422 review).
-   onUnlink:id=>run(()=>source.get(`/me/booking-inbox/${encodeURIComponent(id)}/association`).then(r=>source.post(`/me/booking-inbox/${encodeURIComponent(id)}/association/unlink`,mm.unlinkBody(r))),()=>{setNote(mm.UNLINKED);reload()}),
+   onUnlink:id=>runBooking(()=>source.get(`/me/booking-inbox/${encodeURIComponent(id)}/association`).then(r=>source.post(`/me/booking-inbox/${encodeURIComponent(id)}/association/unlink`,mm.unlinkBody(r))),()=>{setNote(mm.UNLINKED);reload()}),
    // The provider's consent page opens outside the app; the server finishes the link and the inbox reloads.
    onConnect:p=>run(()=>source.post(`/me/mail-connections/${p}`,{}),r=>{
     if(source.preview){setNote('معاينة: رُبط حساب تجريبي دون صفحة المزوّد.');reload();return}
