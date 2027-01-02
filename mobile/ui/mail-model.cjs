@@ -287,7 +287,7 @@ function homeBaseView(prefs) {
 }
 
 function mailError(e) {
-  if (e?.status === 409) return 'تغيّر الحجز أو الرحلة؛ حدّثنا القائمة، راجعه من جديد.';
+  if (e?.status === 409) return 'تغيّر الحجز أو الرحلة. راجع التفاصيل من جديد قبل التأكيد.';
   if (e?.status === 404 || e?.status === 405) return 'هذه الميزة غير متاحة على هذا الخادم بعد.';
   if (e?.offline) return 'لا اتصال؛ حاول لاحقًا.';
   return e?.message || 'تعذر إكمال العملية.';
