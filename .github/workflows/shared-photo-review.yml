@@ -31,12 +31,11 @@ jobs:
           npm run build
           cd mobile
           npm ci --no-audit --no-fund
-          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.57.0
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.57.0 sharp@0.34.5
+          node -e "console.log('Image renderer',require('sharp').versions.sharp)"
           EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/general"
           export CHROME_BIN="$(which google-chrome)"
           google-chrome --version
-          sed -i "/if(withLibrary)await testPhoto(page,loss);/a\  page.on('response',async r=>{if(r.url().includes('/general/test-photo/')) console.log('local image status',r.status());if(r.headers()['content-type']?.includes('json')){const v=await r.json().catch(()=>null);if(v)console.log('media info',Object.keys(v).slice(0,10),JSON.stringify(v).match(/identityVerified/g)?.length)}});" scripts/check-traveler-answer.mjs
-          sed -i "/ const titles=await photo.evaluateAll/i\ console.log('actual image count',await photo.count(),available);" scripts/test-stored-prado.mjs
           node scripts/check-traveler-answer.mjs "$RUNNER_TEMP/general" --activities --stored-prado --shared-photo
       - name: Gate for independently reviewed shared image PR
         env:
