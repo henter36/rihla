@@ -59,14 +59,16 @@ test('trusted synthetic ingress persists private review cards, deduplicates exac
   const correlations=db.prepare('SELECT owner_id,correlation_key FROM owned_booking_state_correlations').all();
   assert.equal(correlations.length,1);
   assert.equal(correlations[0].owner_id,'owner_B');
-  assert.match(correlations[0].correlation_key,/^[a-f0-9]{64}$/);
-  assert.ok(!JSON.stringify(exported).includes(correlations[0].correlation_key));
+  const correlationKey=correlations[0].correlation_key;
+  if(typeof correlationKey!=='string'){assert.fail('expected a textual correlation key')}
+  assert.match(correlationKey,/^[a-f0-9]{64}$/);
+  assert.ok(!JSON.stringify(exported).includes(correlationKey));
  }
 });
 
 test('cancellation suppresses only the same referenced booking, not another room with identical display facts',t=>{
  const dir=mkdtempSync(join(tmpdir(),'rihla-state-correlation-')),path=join(dir,'live.sqlite'),handles=[];
- t.after(()=>{for(const h of handles.toReversed())h.close();rmSync(dir,{recursive:true,force:true})});
+ t.after(()=>{for(const h of handles.toReversed()){h.close()}rmSync(dir,{recursive:true,force:true})});
  let now=start;
  const sessions=openSessions(path,{clock:()=>now});handles.push(sessions);sessions.provision('owner_A');sessions.provision('owner_B');
  const a=openOwnedStore(path,{ownerId:'owner_A',clock:()=>now}),b=openOwnedStore(path,{ownerId:'owner_B',clock:()=>now});handles.push(a,b);
@@ -103,7 +105,7 @@ test('cancellation suppresses only the same referenced booking, not another room
 
 test('historical rows are not guessed; exact redelivery backfills state evidence without rewriting cards',t=>{
  const dir=mkdtempSync(join(tmpdir(),'rihla-state-legacy-')),path=join(dir,'live.sqlite'),handles=[];
- t.after(()=>{for(const h of handles.toReversed())h.close();rmSync(dir,{recursive:true,force:true})});
+ t.after(()=>{for(const h of handles.toReversed()){h.close()}rmSync(dir,{recursive:true,force:true})});
  const sessions=openSessions(path,{clock:()=>start});handles.push(sessions);sessions.provision('owner_A');
  const a=openOwnedStore(path,{ownerId:'owner_A',clock:()=>start});handles.push(a);
  const raw=new DatabaseSync(path);handles.push(raw);
