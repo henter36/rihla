@@ -1,7 +1,8 @@
 import React,{useState} from 'react';
-import {View,Pressable,StyleSheet} from 'react-native';
+import {View,Pressable,StyleSheet,TextInput} from 'react-native';
 import {Txt,Button} from './components';
-const {routeRows,compareLeg,demoRoute}=require('./day-route-map.cjs');
+const {minutes}=require('./format.cjs');
+const {estimate,routeRows,compareLeg,demoRoute}=require('./day-route-map.cjs');
 const {modeLabel}=require('./traveler-answer.cjs');
 const {copy}=require('./answer-copy.cjs');
 const simulation=process.env.EXPO_PUBLIC_RIHLA_ROUTE_DEMO==='1'&&process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-general';
@@ -43,6 +44,41 @@ function Comparison({row}){
   {mode&&<Button variant="quiet" title="إلغاء المعاينة" onPress={()=>setMode(null)}/>}
  </View>;
 }
+const errors={
+ invalid:'أدخل عددًا صحيحًا من الدقائق أكبر من صفر.',
+ unknown:'توقيت الانتقال غير واضح. تعذّر حساب الوصول.',
+ overnight:'يمتد التقدير إلى يوم آخر. تحقّق من تاريخ الوصول.'
+};
+function Margin({value,label}){
+ if(value===null)return <Txt>{label} غير محدد</Txt>;
+ if(value===0)return <Txt>{label} · لا وقت إضافي</Txt>;
+ return value<0?<Txt style={s.warning}>بعد {label} بـ {minutes(-value,true)}</Txt>
+  :<Txt>قبل {label} بـ {minutes(value,true)}</Txt>;
+}
+function Estimate({row}){
+ const [raw,setRaw]=useState('');
+ const result=estimate(row,raw);
+ return <View style={s.options}>
+  <Txt weight="bold">كم تتوقع أن يستغرق الانتقال؟</Txt>
+  <TextInput style={s.field} keyboardType="number-pad" accessibilityLabel="مدة الانتقال بالدقائق"
+   value={raw} onChangeText={setRaw} placeholder="عدد الدقائق"/>
+  <View accessibilityLiveRegion="polite" testID="arrival-estimate">
+   {result?.error&&<Txt style={s.warning}>{errors[result.error]}</Txt>}
+   {result?.arrival&&<>
+    <Txt weight="bold">الوصول حسب تقديرك · {result.arrival}</Txt>
+    {(!row.next||row.next!==row.end)&&<Margin value={result.legMargin} label="نهاية الانتقال"/>}
+    <Margin value={result.nextMargin} label="بدء المحطة التالية"/>
+   </>}
+  </View>
+  <Txt>تقدير بالوقت المحلي لا يغيّر جدولك.</Txt>
+ </View>;
+}
+function LegDetails({row}){
+ return <>
+  <Estimate row={row}/>
+  {simulation&&<Comparison row={row}/>}
+ </>;
+}
 export default function DayRouteMap({day}){
  const [open,setOpen]=useState(false),[active,setActive]=useState(null);
  if(!day.schedule.length)return null;
@@ -60,10 +96,9 @@ export default function DayRouteMap({day}){
     <View style={s.content}>
      <Txt weight="bold">{caption(r)}</Txt>
      <Txt>{clockRange(r)}{r.leg?' · '+modeLabel(r.mode):''}</Txt>
-     {r.leg&&!simulation&&<Txt>لا تتوفر مقارنة للوسائل</Txt>}
-     {r.leg&&simulation&&<Button variant="quiet" title={(active===r.id?'إخفاء تفاصيل المقطع ':'تفاصيل المقطع ')+(i+1)}
+     {r.leg&&<Button variant="quiet" title={(active===r.id?'إخفاء تفاصيل المقطع ':'تفاصيل المقطع ')+(i+1)}
       onPress={()=>setActive(active===r.id?null:r.id)}/>}
-     {r.leg&&active===r.id&&<Comparison key={JSON.stringify(r)} row={r}/>}
+     {r.leg&&active===r.id&&<LegDetails key={JSON.stringify(r)} row={r}/>}
     </View>
    </View>)}
   </View>}
@@ -75,6 +110,7 @@ const s=StyleSheet.create({
  line:{width:2,flex:1,backgroundColor:'#76A79F',marginBottom:-10},
  dot:{width:28,height:28,borderRadius:14,alignItems:'center',justifyContent:'center',backgroundColor:'#105750'},
  transfer:{backgroundColor:'#79511C'},number:{color:'white'},content:{flex:1,minWidth:0,gap:4,paddingBottom:8},
+ field:{backgroundColor:'white',color:'#153e39',borderWidth:1,borderColor:'#76A79F',borderRadius:10,minHeight:46,padding:10,fontSize:17,textAlign:'right'},
  options:{gap:8},choice:{backgroundColor:'white',borderRadius:12,borderWidth:1,borderColor:'#CBDDD7',padding:10},
  selected:{backgroundColor:'#D5EFE7',borderColor:'#105750'},warning:{color:'#912F1E'}
 });

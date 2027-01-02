@@ -33,3 +33,28 @@ test('respect the next event and withhold arrival for ambiguous clocks',()=>{
   assert.ok(first(change).every(o=>o.excess===null&&o.arrival===null));
  }
 });
+
+test('traveler estimates distinguish reserved travel time from the next appointment',()=>{
+ const row=routeRows({schedule:[{...leg,end:'09:50'},fixed]})[0];
+ const original=structuredClone(row);
+ assert.deepEqual(routes.estimate(row,' ٢٥ '),{arrival:'09:55',legMargin:-5,nextMargin:5});
+ assert.deepEqual(routes.estimate(row,'۳۰'),{arrival:'10:00',legMargin:-10,nextMargin:0});
+ assert.deepEqual(routes.estimate(row,'42'),{arrival:'10:12',legMargin:-22,nextMargin:-12});
+ assert.deepEqual(row,original);
+});
+test('empty or invalid estimates cannot become an arrival time',()=>{
+ const row=routeRows({schedule:[leg]})[0];
+ assert.equal(routes.estimate(row,' '),null);
+ for(const value of ['0','-5','1.5','2e1','٣ دقائق','٣:٠٠','999999999999999999']){
+  assert.equal(routes.estimate(row,value).error,'invalid');
+ }
+ assert.equal(routes.estimate({...row,start:null},'15').error,'unknown');
+ assert.equal(routes.estimate({...row,previous:'09:45'},'15').error,'unknown');
+ assert.equal(routes.estimate({...row,start:'23:30',end:'23:55'},'30').error,'overnight');
+});
+test('missing travel end or next time is not treated as a zero buffer',()=>{
+ const row=routeRows({schedule:[{...leg,end:null},fixed]})[0];
+ assert.deepEqual(routes.estimate(row,'10'),{arrival:'09:40',legMargin:null,nextMargin:20});
+ assert.deepEqual(routes.estimate({...row,next:null},'10'),{arrival:'09:40',legMargin:null,nextMargin:null});
+ assert.equal(routes.estimate({...row,end:'01:00'},'10').error,'unknown');
+});

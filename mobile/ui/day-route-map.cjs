@@ -1,3 +1,4 @@
+const {clock}=require('./format.cjs');
 // A view of the existing schedule. Never infer a route between adjacent activities.
 const modes=['car','walk','transit'];
 function minutes(value){
@@ -19,13 +20,32 @@ function demoRoute({mode}){
  const [durationMinutes,distanceMeters]=values[mode];
  return {durationMinutes,distanceMeters,basis:'simulation'};
 }
-function windowFor(row){
+function bounds(row){
  const start=minutes(row.start),end=minutes(row.end),next=minutes(row.next);
- if(start===null||end===null||end<=start)return null;
  const previous=minutes(row.previous);
- if(previous!==null&&previous>start)return null;
+ if(start===null||(previous!==null&&previous>start))return null;
+ if(end!==null&&end<=start)return null;
  if(next!==null&&next<start)return null;
- return Math.min(end,next??end)-start;
+ return {start,end,next};
+}
+function windowFor(row){
+ const times=bounds(row);
+ if(!times||times.end===null)return null;
+ return Math.min(times.end,times.next??times.end)-times.start;
+}
+// Wall-clock preview only. A blank boundary never supplies an implied deadline.
+function estimate(row,raw){
+ const digits=raw.trim().replace(/[٠-٩]/g,n=>'٠١٢٣٤٥٦٧٨٩'.indexOf(n))
+  .replace(/[۰-۹]/g,n=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(n));
+ if(!digits)return null;
+ const duration=Number(digits);
+ if(!/^\d+$/.test(digits)||!Number.isSafeInteger(duration)||duration<=0)return {error:'invalid'};
+ const times=bounds(row);
+ if(!times)return {error:'unknown'};
+ const at=times.start+duration;
+ if(at>=1440)return {error:'overnight'};
+ const margin=limit=>limit===null?null:limit-at;
+ return {arrival:clock(at),legMargin:margin(times.end),nextMargin:margin(times.next)};
 }
 function compareLeg(row,transport){
  if(!row?.leg||!row.from||!row.to||!transport)return [];
@@ -37,8 +57,8 @@ function compareLeg(row,transport){
   const distance=route.distanceMeters;
   const excess=window===null?null:Math.max(0,duration-window);
   const at=minutes(row.start)+duration;
-  const arrival=excess===0?String(Math.floor(at/60)).padStart(2,'0')+':'+String(at%60).padStart(2,'0'):null;
+  const arrival=excess===0?clock(at):null;
   return {mode,duration,arrival,meters:Number.isSafeInteger(distance)&&distance>=0?distance:null,excess,available:true};
  });
 }
-module.exports={routeRows,compareLeg,demoRoute};
+module.exports={estimate,routeRows,compareLeg,demoRoute};
