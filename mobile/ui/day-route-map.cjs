@@ -30,7 +30,7 @@ function bounds(row){
 }
 function windowFor(row){
  const times=bounds(row);
- if(!times||times.end===null)return null;
+ if(times?.end==null)return null;
  return Math.min(times.end,times.next??times.end)-times.start;
 }
 // Wall-clock preview only. A blank boundary never supplies an implied deadline.
