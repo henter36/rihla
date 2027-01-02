@@ -10,6 +10,7 @@ import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
 import {ingestBookingMail} from '../server/booking-inbox.mjs';
 import {assertSchema} from './contract-response-check.mjs';
 const require = createRequire(import.meta.url);
+const {withBookingRefresh} = require('../mobile/ui/booking-refresh.cjs');
 const mm = require('../mobile/ui/mail-model.cjs');
 const {createApiSource} = require('../mobile/ui/api-source.cjs');
 
@@ -75,9 +76,19 @@ test('a stale unlink and another traveler both get the app’s plain message, no
   const read = await app.get(itemPath(id));
   const tripNow = f.inspectOwner(a.id, store => store.get('trip'));
   f.inspectOwner(a.id, store => assert.equal(store.save({...tripNow, revision: 2}, 1), true));
-  const stale = await app.post(itemPath(id) + '/unlink', mm.unlinkBody(read)).then(() => null, e => e);
+  const events = [];
+  const stale = await withBookingRefresh(
+    () => { events.push('post'); return app.post(itemPath(id) + '/unlink', mm.unlinkBody(read)); },
+    () => events.push('close'),
+    async () => {
+      events.push('reload');
+      const inbox = await app.get('/me/booking-inbox');
+      assert.equal(inbox.items[0].association.candidates[0].baseRevision, 2);
+    },
+  ).then(() => null, e => e);
+  assert.deepEqual(events, ['post', 'close', 'reload']);
   assert.equal(stale?.status, 409);
-  assert.equal(mm.mailError(stale), 'تغيّر الحجز أو الرحلة؛ حدّثنا القائمة، راجعه من جديد.');
+  assert.equal(mm.mailError(stale), 'تغيّر الحجز أو الرحلة. راجع التفاصيل من جديد قبل التأكيد.');
   const foreign = await other.get(itemPath(id)).then(() => null, e => e);
   assert.equal(foreign?.status, 404);
   assert.equal(mm.receivedView(await other.get('/me/booking-inbox')), null);

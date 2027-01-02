@@ -84,5 +84,7 @@ test('offline or while another action runs: no request is started', async () => 
   assert.equal(calls, 1);
   assert.equal(run(opts(false), start, () => {}), true, 'free again after it finished');
   const src = read('mobile/ui/use-mail.js');
-  for (const a of ['onReview', 'onConfirmReview', 'onUnlink', 'onConnect', 'onDisconnect']) assert.match(src, new RegExp(`${a}:[A-Za-z]+=>run\\(\\(\\)=>source\\.`), a + ' passes a function, not a started request');
+  assert.ok(src.includes('run(()=>withBookingRefresh(start,()=>setReview(null),reload),then)'), 'booking recovery stays inside the runner');
+  for (const a of ['onReview', 'onConfirmReview', 'onUnlink']) assert.match(src, new RegExp(`${a}:[A-Za-z]+=>runBooking\\(\\(\\)=>source\\.`), a + ' passes a function, not a started request');
+  for (const a of ['onConnect', 'onDisconnect']) assert.match(src, new RegExp(`${a}:[A-Za-z]+=>run\\(\\(\\)=>source\\.`), a + ' passes a function, not a started request');
 });
