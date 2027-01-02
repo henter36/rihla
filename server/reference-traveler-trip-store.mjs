@@ -3,6 +3,7 @@
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {ownedTripRecordReader} from './owned-trip-record-reader.mjs';
+import {refreshBookingAssociations} from './booking-inbox.mjs';
 import {isTravelerAnswerSnapshot} from './reference-traveler-answer-snapshot.mjs';
 import {recoverTravelerAnswer} from './reference-traveler-answer-archive.mjs';
 import {isTravelerAnswerTrip,readTravelerAnswerTripRecord} from './reference-traveler-trip-record.mjs';
@@ -132,6 +133,7 @@ export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope
     readiness:'draft',bookingExecuted:false,edits:[]};
    const record=readTravelerAnswerTripRecord({kind:'private_reference_trip',schemaVersion:6,trip});
    insert.run(trip.id,owner,trip.revision,JSON.stringify(record));
+   refreshBookingAssociations(db,owner);
    return saved(trip);
   });
  }
@@ -210,6 +212,7 @@ export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope
    if(prepared.preview.previewFingerprint!==previewFingerprint)throw fail('REFERENCE_CONVERSION_STALE');
    const {trip}=prepared.record;
    if(update.run(trip.revision,JSON.stringify(prepared.record),owner,trip.id,input.baseRevision).changes!==1)throw conflict();
+   refreshBookingAssociations(db,owner);
    return conversionApprovalSaved(prepared.record);
   });
  }
@@ -229,6 +232,7 @@ export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope
    const {candidate,preview}=derive(input,loaded);
    if(preview.previewFingerprint!==previewFingerprint)throw fail('REFERENCE_EDIT_STALE');
    if(update.run(candidate.trip.revision,JSON.stringify(candidate),owner,trip.id,trip.revision).changes!==1)throw conflict();
+   refreshBookingAssociations(db,owner);
    return editSaved(input,candidate.trip.revision);
   });
  }

@@ -4881,6 +4881,14 @@
           "contains": "refreshBookingAssociations(db,ownerId)"
         },
         {
+          "file": "server/reference-general-trip-store.mjs",
+          "contains": "refreshBookingAssociations(db,owner)"
+        },
+        {
+          "file": "server/reference-traveler-trip-store.mjs",
+          "contains": "refreshBookingAssociations(db,owner)"
+        },
+        {
           "file": "mobile/ui/mail-model.cjs",
           "contains": "return {status: `رُبط تلقائيًا برحلة ${names} · يحتاج تأكيدًا`, issues, confirm: 'أكّد', unlink: 'افكّ الربط', choose: false};"
         },

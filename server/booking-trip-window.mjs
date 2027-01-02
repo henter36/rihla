@@ -39,7 +39,7 @@ function nativeDaySpans(days){
  for(const day of days){
   if(typeof day.city!=='string'||!day.city.trim())continue;
   const prior=spans.at(-1);
-  if(prior?.destination===day.city&&Date.parse(day.date)-Date.parse(prior.bookingWindow.endDate)===86400000){
+  if(prior!==undefined&&prior.destination===day.city&&Date.parse(day.date)-Date.parse(prior.bookingWindow.endDate)===86400000){
    prior.bookingWindow.endDate=day.date;
   }else spans.push({destination:day.city,bookingWindow:pair(day.date,day.date)});
  }
