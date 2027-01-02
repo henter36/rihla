@@ -59,6 +59,10 @@ function bookingForm(item, now = Date.now()) {
   return form;
 }
 
+function firstStartableArrival(cards) {
+  return cards?.find(card => card.cta);
+}
+
 function arrivalsView(inbox) {
   return (inbox?.items ?? []).filter(item => canStartFromBooking(item)).map(i => ({
     id: i.id,
@@ -68,6 +72,37 @@ function arrivalsView(inbox) {
       ? 'استخرجناه آليًا؛ راجع التواريخ قبل المتابعة.' : null,
     cta: 'صمّم الرحلة',
   }));
+}
+
+// A missing suggestion can also mean a conflict. Never derive planning
+// eligibility from the extracted dates or use the message as display copy.
+function partialFlight(item) {
+  const e = item.extracted;
+  const association = item.association;
+  return reviewable(item) && !item.tripSuggestion && item.kind === 'flight' &&
+    e.kind === 'flight' && e.endDate == null &&
+    !['auto_linked_needs_review', 'duplicate'].includes(association?.state) &&
+    !association?.issues?.includes('reported_cancelled');
+}
+
+function tripArrivalsView(inbox) {
+  const cards = arrivalsView(inbox);
+  for (const item of inbox?.items ?? []) {
+    const e = item.extracted;
+    if (!partialFlight(item)) continue;
+    const date = f.fullDate(e.startDate);
+    if (!date) continue;
+    const time = e.startTime < 1440 && f.clock(e.startTime);
+    const destination = [e.city, e.to].filter(Boolean).join(' · ');
+    cards.push({
+      id: item.id,
+      title: destination ? `وصول إلى ${destination}` : 'بيانات الوصول',
+      text: [date, time ? `${time} بالتوقيت المحلي` : 'وقت الوصول غير محدد'].join(' · '),
+      review: 'تاريخ العودة غير محدد في هذه الرسالة. راجع التذكرة للتحقق من البيانات وحالة الحجز.',
+      cta: null,
+    });
+  }
+  return cards;
 }
 
 const hhmm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -293,4 +328,4 @@ function mailError(e) {
   return e?.message || 'تعذر إكمال العملية.';
 }
 
-module.exports = {bookingForm, canStartFromBooking, associationView, unlinkBody, UNLINKED, connectionsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, receivedView, bookingReviewView, confirmBody, reviewable, mailError, PROVIDERS};
+module.exports = {bookingForm, canStartFromBooking, associationView, unlinkBody, UNLINKED, connectionsView, firstStartableArrival, tripArrivalsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, receivedView, bookingReviewView, confirmBody, reviewable, mailError, PROVIDERS};

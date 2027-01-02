@@ -12,7 +12,7 @@ export function Arrivals({items,onStart}){
    <Txt weight="bold">{a.title}</Txt>
    <Txt>{a.text}</Txt>
    {a.review&&<Txt style={s.caption}>{a.review}</Txt>}
-   {onStart&&<Button title={a.cta} accessibilityHint="يعبّئ «رحلة جديدة» من الحجز لتراجعه قبل الاقتراح" onPress={()=>onStart(a.id)}/>}
+   {a.cta&&onStart&&<Button title={a.cta} accessibilityHint="يعبّئ «رحلة جديدة» من الحجز لتراجعه قبل الاقتراح" onPress={()=>onStart(a.id)}/>}
   </Card>)}
  </View>;
 }

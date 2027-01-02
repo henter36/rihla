@@ -35,7 +35,7 @@ export function useMail({source,data,offline,setNote,reload}){
    }),
    onDisconnect:p=>run(()=>source.delete(`/me/mail-connections/${p}`),()=>{setNote('فُصل البريد وتوقفت المزامنة.');reload()}),
   }:null,
-  arrivals:mm.arrivalsView(data?.inbox),
+  arrivals:mm.tripArrivalsView(data?.inbox),
   formFor:id=>{
    const item=data?.inbox?.items.find(i=>i.id===id);
    return mm.bookingForm(item);
