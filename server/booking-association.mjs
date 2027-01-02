@@ -4,7 +4,7 @@
 const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
 const norm=x=>typeof x==='string'?x.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' '):'';
 function window(trip){
- const first=trip.days?.[0]?.date,last=trip.days?.at(-1)?.date;
+ const first=trip.bookingWindow?.startDate??trip.days?.[0]?.date,last=trip.bookingWindow?.endDate??trip.days?.at(-1)?.date;
  return date(first)&&date(last)&&first<=last?{first,last}:null;
 }
 function cityMatches(city,country,trip){
@@ -30,10 +30,14 @@ function flightMatch(e,trip,span,placeEvidence){
  return cityMatches(origin.address?.city,origin.address?.country,trip)&&within(departure.departureLocalDate,span)?'flight_departure':null;
 }
 function tripCandidate(item,trip,placeEvidence){
- const span=window(trip),e=item.extracted;
- if(!span)return null;
- const reason=e.kind==='lodging'?lodgingMatch(e,trip,span):flightMatch(e,trip,span,placeEvidence);
- return reason?{tripId:trip.id,baseRevision:trip.revision,reason}:null;
+ const e=item.extracted;
+ for(const scope of trip.bookingSpans??[trip]){
+  const span=window(scope);
+  if(!span)continue;
+  const reason=e.kind==='lodging'?lodgingMatch(e,scope,span):flightMatch(e,scope,span,placeEvidence);
+  if(reason)return {tripId:trip.id,baseRevision:trip.revision,reason};
+ }
+ return null;
 }
 function validTrip(t){
  return t&&typeof t.id==='string'&&t.id.length>0&&Number.isSafeInteger(t.revision)&&t.revision>=1;

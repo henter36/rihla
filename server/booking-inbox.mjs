@@ -5,6 +5,7 @@ import {extractUnstructuredBookingMail} from './booking-mail-model.mjs';
 import {createHmac,randomUUID} from 'node:crypto';
 import {resolveBookingMailRecipient} from './booking-mail-aliases.mjs';
 import {extractStructuredBookingMail} from './booking-mail-extraction.mjs';
+import {bookingTripWindows,nativeBookingTrips} from './booking-trip-window.mjs';
 import {bookingTripSuggestion} from './booking-trip-suggestion.mjs';
 import {bookingReviewAccess} from './booking-review.mjs';
 import {bookingFactIdentity} from './booking-fact-identity.mjs';
@@ -30,19 +31,6 @@ export function initializeBookingInbox(db){
  CREATE INDEX IF NOT EXISTS owned_booking_delivery_received ON owned_booking_mail_deliveries(owner_id,received_at);`);
  initializeBookingPlaceEvidence(db);
  initializeFlightCorrelation(db);
-}
-// The existing overlap guard needs only dates, not legacy itinerary semantics.
-// Native dated records use different paths; a flexible plan is not a dated trip.
-function bookingTripWindows(db,ownerId){
- return db.prepare(`SELECT json_extract(body,'$.trip.days[0].date') AS startDate,
-  json_extract(body,'$.trip.days[#-1].date') AS endDate FROM owned_trips
-  WHERE owner_id=? AND json_extract(body,'$.kind') IS NOT 'private_reference_trip' AND json_extract(body,'$.kind') IS NOT 'private_unified_trip'
-  UNION ALL SELECT json_extract(body,'$.trip.referencePlan.days[0].date'),
-  json_extract(body,'$.trip.referencePlan.days[#-1].date') FROM owned_trips
-  WHERE owner_id=? AND json_extract(body,'$.kind')='private_reference_trip'
-  UNION ALL SELECT json_extract(body,'$.trip.timing.startDate'),
-  json_extract(body,'$.trip.timing.endDate') FROM owned_trips
-  WHERE owner_id=? AND json_extract(body,'$.kind')='private_unified_trip' AND json_extract(body,'$.trip.kind')='dated'`).all(ownerId,ownerId,ownerId);
 }
 export function bookingInboxAccess(db,ownerId,{clock=Date.now}={}){
  return Object.freeze({
@@ -119,7 +107,8 @@ function retainedOriginalPlaces(ownerId,item,candidate,issuerKey,canRetainPlaceE
 // owner trips in the same transaction as the inbox insert.
 function ownerTrips(db,ownerId,enabled){
  if(enabled!==true)return null;
- return db.prepare("SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND json_extract(body,'$.kind') IS NOT 'private_reference_trip' AND json_extract(body,'$.kind') IS NOT 'private_unified_trip' ORDER BY id").all(ownerId).map(row=>({...JSON.parse(row.body).trip,id:row.id,revision:row.revision}));
+ const legacy=db.prepare("SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND json_extract(body,'$.kind') IS NOT 'private_reference_trip' AND json_extract(body,'$.kind') IS NOT 'private_unified_trip' ORDER BY id").all(ownerId).map(row=>({...JSON.parse(row.body).trip,id:row.id,revision:row.revision}));
+ return [...legacy,...nativeBookingTrips(db,ownerId)].sort((a,b)=>a.id.localeCompare(b.id));
 }
 // Called only in the existing trip-write transaction. Recalculate only
 // records already opted in; never revive a traveler-unlinked association.
