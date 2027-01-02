@@ -27,11 +27,14 @@ test('one-way flight and model-unverified or cancelled records do not invent tri
  assert.equal(bookingTripSuggestion(item,{...opts,tripId:'existing'}),null);
  assert.equal(bookingTripSuggestion(item,{now:Date.parse('2027-01-20')}),null);
 });
-test('existing trip overlap or matching cancellation suppresses suggestion; distinct dates do not',()=>{
+test('existing trip overlap or proven cancellation suppresses suggestion; display facts alone do not',()=>{
  const windows=[{startDate:'2027-01-19',endDate:'2027-01-21'}];
  assert.equal(bookingTripSuggestion(item,{...opts,windows}),null);
  assert.ok(bookingTripSuggestion(item,{...opts,windows:[{startDate:'2027-01-20',endDate:'2027-01-21'}]}));
- assert.equal(bookingTripSuggestion(item,{...opts,items:[{item:{...item,reportedState:'reported_cancelled'}}]}),null);
+ const cancelled={item:{...item,reportedState:'reported_cancelled'},correlationKey:'a'.repeat(64)};
+ assert.ok(bookingTripSuggestion(item,{...opts,items:[cancelled]}));
+ assert.ok(bookingTripSuggestion(item,{...opts,items:[cancelled],correlationKey:'b'.repeat(64)}));
+ assert.equal(bookingTripSuggestion(item,{...opts,items:[cancelled],correlationKey:'a'.repeat(64)}),null);
 });
 test('explicit flight return can prefill a city and dates without fabricating a hotel',()=>{
  const flight={...item,kind:'flight',extracted:{...extracted,kind:'flight',title:'RUH to MAD',from:'RUH',to:'MAD'}};
